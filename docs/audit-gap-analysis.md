@@ -146,6 +146,32 @@ stale-asset fallback rather than the real masks.
 
 ---
 
+## Failure mode 4 — browser-lifecycle behaviour is outside every harness
+
+**The escape (#148):** hiding the browser tab freezes the game (the browser stops
+`requestAnimationFrame`) but the music kept playing — WebAudio is not tied to the frame loop, so
+the looping `AudioBufferSourceNode`s sailed on over the frozen world. User-reported.
+
+**Why nothing caught it:** every headless suite drives `update()`/`draw()` directly inside a
+`node:vm` sandbox with `requestAnimationFrame: () => 0` and no real event loop — the
+*browser-imposed* coupling between rAF, page visibility, and WebAudio simply does not exist in the
+harness, and no ROM-side audit can flag it because the MSX has no equivalent (a cartridge cannot
+lose its screen). This is the same structural shape as failure mode 3: behaviour with **no ROM
+counterpart** is invisible to ROM→port sweeps — but here the counterpart-less side is the browser
+platform itself, not a port abstraction.
+
+**The fix + the check:** the `visibilitychange` handler suspends/resumes the whole `AudioContext`
+in step with the frozen loop; `hud.headless.mjs` now captures `document` listeners (`__D`) and
+asserts the suspend-on-hidden / resume-on-visible transitions (3 checks).
+
+**Standing cause:** any place the port touches a browser lifecycle boundary deserves the same
+question — what happens when the tab hides, the window blurs, or the context suspends? Known
+handled: stuck-key clearing on blur/hidden (the earlier user report), audio suspend (#148).
+Worth a look when touched next: the bug-report `MediaRecorder` pair across a long hidden spell,
+and `AudioContext` interruptions on OS-level focus loss (laptop lid, mobile).
+
+---
+
 ## The sweep, run
 
 Action 4 below, carried out. The ROM dispatches every actor death through `KillActor` →

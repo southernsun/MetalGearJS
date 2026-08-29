@@ -19,6 +19,17 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.4 — 2026-08-29
+
+### Fixed
+- **Music no longer plays over a hidden tab** (#148). The browser stops `requestAnimationFrame`
+  while the tab is hidden (freezing the sim), but WebAudio kept running, so the looping music
+  played on over the frozen game. The `visibilitychange` handler now suspends the whole
+  `AudioContext` on hidden and resumes it on return — every source picks up exactly where it
+  stopped, in step with the world. Browser-lifecycle behaviour; no ROM equivalent.
+
+---
+
 ## 0.11.3 — 2026-08-08
 
 ### Changed

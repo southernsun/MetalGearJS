@@ -29,10 +29,11 @@ const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{a
                     style:{}, blur(){}, width:0, height:0 });
 
 const H = {};              // captured window listeners, exposed to the sandbox as __H
+const D = {};              // captured document listeners, exposed as __D (the #148 visibility check)
 const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
-  document: { getElementById: () => el(), addEventListener(){} },
+  document: { getElementById: () => el(), addEventListener(t, fn) { (D[t] ||= []).push(fn); }, hidden: false },
   window: { addEventListener(t, fn) { (H[t] ||= []).push(fn); }, AudioContext: undefined, webkitAudioContext: undefined },
   location: { search: '', hash: '', href: '' },
   fetch: () => Promise.reject(new Error('no fetch in harness')),
@@ -40,6 +41,7 @@ const sandbox = {
   performance: { now: () => 0 },
 };
 sandbox.__H = H;           // captured window keydown listeners (see the input checks below)
+sandbox.__D = D;           // captured document listeners (visibilitychange, #148)
 sandbox.globalThis = sandbox;
 
 let src = fs.readFileSync(path.join(dir, 'game.js'), 'utf8');
@@ -215,6 +217,24 @@ const test = `
       DEV_KEYS.some((k) => k[0] === '1 - 7' && /do NOT own/.test(k[1])));
     __check('DEV_OPTIONS documents ?showroom and ?help',
       DEV_OPTIONS.some((o) => o[0] === '?showroom') && DEV_OPTIONS.some((o) => o[0] === '?help'));
+  }
+
+  // #148: the browser stops rAF while the tab is hidden (freezing the sim), so the audio context
+  // must suspend in step — and resume, from the same position, when the tab comes back.
+  {
+    const fireVis = () => (__D['visibilitychange'] || []).forEach((fn) => fn());
+    audioCtx = { state: 'running', nSuspend: 0, nResume: 0,
+      suspend() { this.state = 'suspended'; this.nSuspend++; return { catch(){} }; },
+      resume()  { this.state = 'running';   this.nResume++;  return { catch(){} }; } };
+    document.hidden = true;  fireVis();
+    __check('hidden tab suspends the audio context (#148)',
+      audioCtx.nSuspend === 1 && audioCtx.state === 'suspended', 'state='+audioCtx.state);
+    document.hidden = true;  fireVis();   // already suspended: no double-suspend
+    __check('a second hidden event does not re-suspend', audioCtx.nSuspend === 1);
+    document.hidden = false; fireVis();
+    __check('visible tab resumes the audio context (#148)',
+      audioCtx.nResume === 1 && audioCtx.state === 'running', 'state='+audioCtx.state);
+    audioCtx = null; document.hidden = false;
   }
 
 })();

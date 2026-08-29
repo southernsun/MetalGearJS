@@ -27,8 +27,8 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.3';
-const APP_BUILD = '2026-08-08';
+const APP_VERSION = '0.11.4';
+const APP_BUILD = '2026-08-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
 // ---- Display ---------------------------------------------------------------
@@ -3429,7 +3429,21 @@ window.addEventListener('keyup', (e) => {
 // leaving the key latched ("stuck") until the next physical press — clear all held state
 // whenever focus is lost (user-reported).
 window.addEventListener('blur', () => held.clear());
-document.addEventListener('visibilitychange', () => { if (document.hidden) held.clear(); });
+// A hidden tab also stops requestAnimationFrame, freezing the sim — but WebAudio is not tied to
+// the frame loop, so the looping music sailed on over the frozen game (#148, user-reported; no
+// ROM equivalent — an MSX cannot lose its screen). Suspend the whole context in step with the
+// frozen loop; resume() picks every source up exactly where it stopped, and audioCtx.currentTime
+// freezes with it so the SFX throttle timestamps (callRingUntil etc.) stay consistent.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    held.clear();
+    if (audioCtx && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
+  } else if (audioCtx && audioCtx.state === 'suspended') {
+    // Rejected only if the autoplay policy still blocks us (no gesture yet) — then the next
+    // keypress unlocks it as before.
+    audioCtx.resume().catch(() => {});
+  }
+});
 
 // Weapon/item selection. The ROM uses F1-F7 for weapons (ReadFKeys -> SelectWeapon) and a menu for
 // items; browsers reserve the function keys, so this binds weapons to the number keys (1 = handgun)

@@ -388,6 +388,16 @@ const test = `
   alertMode=false; currentRoom=3; previousRoom=0; snake.y=0xC0; buildElevRelief(3);
   __check('room 3 posts the two elevator guards (0x50/0x90) and arms the spawner',
     elevGuards.length===2 && elevGuards[0].x===0x50 && elevGuards[1].x===0x90 && elevSpawner!==null);
+  // #147: ID_GUARD_ELEVATOR is not exported as a plain guard. Room 3's two posted guards exist
+  // ONLY as the elevRelief ceremony (InitGuardElevat), never as stationary patrol guards too.
+  __check('#147 the actor export carries no plain guards for room 3',
+    !actorsData['3'] || !(actorsData['3'].guards || []).length);
+  guardsData = {}; buildGuardRaw(3);
+  __check('#147 room 3 builds no plain patrol guards', guards.length === 0);
+  previousRoom = 2; buildElevRelief(3);
+  __check('#147 ...the two posts are elevRelief guards at X 50h / 90h',
+    elevGuards.length === 2 && elevGuards[0].x === 0x50 && elevGuards[1].x === 0x90);
+  elevGuards = []; elevSpawner = null;
 })();
 `;
 

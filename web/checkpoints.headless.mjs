@@ -150,6 +150,36 @@ const test = `
   restoreProgress(old);
   __check('#125 an older snapshot still loads (falls back to a walk)',
     snake.controlMod === CONTROL_NORMAL && snake.anim === ANIM_NORMAL);
+
+  // #139: RescuedArray sits inside the GameDataArea block StoreGameStat copies, so the rescued
+  // prisoners survive a continue. (They reappeared, letting rank be farmed by dying.)
+  currentRoom = 8; snake.controlMod = CONTROL_NORMAL; snake.x = 100; snake.y = 100;
+  rescuedRooms.clear(); rescuedRooms.add(1); rescuedRooms.add(193);
+  const snapR = serializeProgress();
+  rescuedRooms.add(57); rescuedRooms.delete(1);           // progress after the checkpoint
+  restoreProgress(snapR);
+  __check('#139 the snapshot carries the rescued prisoners', Array.isArray(snapR.rescued) && snapR.rescued.length === 2);
+  __check('#139 a continue restores exactly the checkpoint-time rescues',
+    rescuedRooms.has(1) && rescuedRooms.has(193) && !rescuedRooms.has(57), [...rescuedRooms].join(','));
+  const oldR = serializeProgress(); delete oldR.rescued; rescuedRooms.add(5);
+  restoreProgress(oldR);
+  __check('#139 a pre-#139 snapshot restores with no rescues (no crash)', rescuedRooms.size === 0);
+  rescuedRooms.clear();
+  // Latches whose ROM bytes are inside the StoreGameStat blocks roll back with a continue and
+  // survive a SAVE/LOAD: EquipBagTaken, MachGunStatus/ShotGunnerStat speech bits, DoorBuild2LockedF,
+  // OpenBigBossDoor, JeniRocketF, JeniOpenDoorF.
+  currentRoom = 8; snake.controlMod = CONTROL_NORMAL; snake.x = 100; snake.y = 100;
+  equipBagTaken = true; mgkSpeechDone = true; sgSpeechDone = false; doorBuild2Open = false;
+  openBigBossDoor = false; jeniRocket = true; jeniOpenDoor = false;
+  const snapL = serializeProgress();
+  equipBagTaken = false; mgkSpeechDone = false; sgSpeechDone = true; doorBuild2Open = true;
+  openBigBossDoor = true; jeniRocket = false; jeniOpenDoor = true;          // progress after the checkpoint
+  restoreProgress(snapL);
+  __check('a continue restores the capture-scene latch (EquipBagTaken)', equipBagTaken === true);
+  __check('...the boss speech bits (MachGunStatus / ShotGunnerStat)', mgkSpeechDone === true && sgSpeechDone === false);
+  __check('...and rolls back post-checkpoint door/rocket flags',
+    doorBuild2Open === false && openBigBossDoor === false && jeniRocket === true && jeniOpenDoor === false);
+  equipBagTaken = false; mgkSpeechDone = false; jeniRocket = false;
 })();
 `;
 

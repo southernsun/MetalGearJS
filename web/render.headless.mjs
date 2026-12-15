@@ -170,6 +170,59 @@ for (const st of ['play', 'menu', 'radio', 'title', 'gameover', 'binoculars', 't
 }
 S('gameState', 'play');
 
+// ---- #142 the shotgun blast is ONE frame at (-8,-8) (SprOffsets5), not a spreading fan --------
+S('sgSheet', img('sgunner', 112, 32));
+S('sgMeta', A('sgunner.json'));
+d = scene(59, () => {
+  const b = G('bullets'); b.length = 0;
+  b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 30, srcId: 0x2B });
+});
+check('#142 a shotgun blast is blitted once (the 4 sprites stack via SprOffsets5)',
+  blits(d, 'sgunner').length === 1, 'blits=' + blits(d, 'sgunner').length);
+check('#142 ...at (X-8, Y-8) = (92,72), even late in its flight', blitAt(d, 'sgunner', 92, 72));
+G('bullets').length = 0;
+
+// ---- #142 frame 4: once the sheet carries a 32x32 pellet4 cell it is blitted at (X-16, Y-16) ----
+S('sgMeta', { frames: Object.assign({}, A('sgunner.json').frames, { pellet4: { x: 0, y: 16, w: 32, h: 32 } }) });
+d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
+check('#142 frame 4 (sgAge >= 42) uses pellet4 at (X-16, Y-16) = (84,64)', blitAt(d, 'sgunner', 84, 64));
+S('sgMeta', A('sgunner.json'));
+d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
+check('#142 without pellet4 frame 4 falls back to frame 3 at (X-8, Y-8)', blitAt(d, 'sgunner', 92, 72));
+G('bullets').length = 0;
+
+// ---- #141 goggles: a door with a RoomPalette10 variant draws THAT image, with no CSS filter ----
+d = scene(59, () => {
+  const ds = G('activeDoors'); const door = ds.find((x) => !x.open);
+  if (door) door.img = img('door-normal', 32, 32);
+  if (door) door.gogglesImg = img('door-goggles', 32, 32);
+  S('selectedItem', 4);
+});
+check('#141 room 59 has a closed door to test with', G('activeDoors').some((x) => !x.open));
+check('#141 goggles + exported variant: the door blits its goggles image',
+  blits(d, 'door-goggles').length >= 1, 'blits=' + blits(d, 'door-goggles').length);
+S('selectedItem', 0);
+
+// ---- #140 west/east doors erase along their slant: the clip is applied INSIDE the shear ------
+const shearedWipe = (type) => {
+  const dd = scene(11, () => {
+    const door = G('activeDoors').find((x) => x.type === 3) || G('activeDoors')[0];
+    door.type = type; door.shear = type === 4 ? -4 : 4; door.srect = { x: 40, y: 40, w: 8, h: 32 };
+    door.img = img('door-sheared', 8, 32); door.open = false; door.opening = true;
+    door.openTotal = 36; door.openTimer = 18;          // half way
+  });
+  const t = dd.findIndex((c) => c.op === 'transform' && c.args[1] === (type === 4 ? -4 : 4));
+  const r = dd.slice(t).find((c) => c.op === 'rect');
+  return { t, r };
+};
+let w = shearedWipe(3);
+check('#140 a west door applies its shear BEFORE the erase clip', w.t >= 0 && !!w.r);
+check('#140 west half-open keeps the TOP half of the sheared door (bottom->up)',
+  w.r && w.r.args.join(',') === '0,0,8,16', w.r ? w.r.args.join(',') : 'no rect');
+w = shearedWipe(4);
+check('#140 east half-open keeps the BOTTOM half of the sheared door (top->down)',
+  w.r && w.r.args.join(',') === '0,16,8,16', w.r ? w.r.args.join(',') : 'no rect');
+
 let pass = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.extra ? '  [' + r.extra + ']' : ''));

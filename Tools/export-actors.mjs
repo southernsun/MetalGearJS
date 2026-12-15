@@ -170,9 +170,11 @@ for (let room = 0; room < roomActorLabels.length; room++) {
       // into an alert chaser after 3 cycles or when the player closes in vertically.
       guards.push({ y: a.y, x: a.x, shooter: true, speed: 1.0 });
     } else if (a.id === 'ID_GUARD_ELEVATOR') {
-      // ID_GUARD_ELEVATOR (room 3 relieve ceremony): a stationary guard for now, #147 (LOS + alert +
-      // touch); the ceremony is the room-3 elevRelief overlay. No path slot consumed.
-      guards.push({ y: a.y, x: a.x, speed: 0.5 });
+      // ID_GUARD_ELEVATOR (room 3 only, ActorsRoom003): NOT a plain guard. Both posted guards run
+      // InitGuardElevat/GuardElevator (idle look-around, relieve walk-off, alert/flee), which the
+      // port models as the room-3 elevRelief ceremony (buildElevRelief, web/game.js). Emitting a
+      // stationary stand-in here duplicated them (game.js already ignored it via guardDefsFor(3)
+      // === null). No guard entry, no path slot consumed. (#147)
     } else if (a.id === 'ID_GUARD_SWITCH') {
       // ID_GUARD_SWITCH (room 16): the floor-switch operator — patrols, raises the alarm on
       // sighting, runs to the switch to power the electric floor, then guards it (GuardSwitchLogic).

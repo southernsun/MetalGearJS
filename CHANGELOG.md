@@ -19,6 +19,57 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.5 — 2026-12-15
+
+### Fixed
+- **Dying in a boss fight now silences the boss music.** `SetDead` (logic/hud.asm) queues the death
+  tune on the single music channel, replacing whatever plays; the port stopped only the area music,
+  so the boss track kept playing under the death tune and the GAME OVER screen. `SetDead` also
+  zeroes `DamageDelayTimer`, which the port now does too.
+- **Enemy bullets hit through their ROM touch boxes.** Every enemy bullet used a hand-sized body
+  box (±7 X, −30..+2 Y) with no ROM counterpart. They now use `ActorsShapeTouch` → `ImpactAreasInfo`:
+  shape 9 (|dY| < 8, |dX| < 12 around the feet) for guard/turret/boss bullets and shape 0Fh (24 × 24)
+  for the shotgunner blast. A bullet that touches Snake also keeps flying, as in the ROM (nothing
+  dismisses an enemy bullet on touch).
+- **Other hand-sized contact boxes replaced with ROM shapes:** the desert air shell (20 → 24), the
+  Fire Trooper flame (8 → 12 wide), the four mid-boss bodies (one shared 12 × 16 box → the tank,
+  bulldozer, Arnold and Fire Trooper boxes, two with Y offsets) and the fake Madnar trap trigger
+  (the box sits 8px above his feet). Post-mortem in `docs/audit-gap-analysis.md`.
+- **The tank's cannon shell no longer bursts at Snake's row.** It runs `DummyLogic2` in the ROM: it
+  just falls, hurting (20h) through shape 0Fh as it passes, and leaves at the bottom. The port
+  invented a burst + explosion SFX when the shell reached Snake's Y.
+- **Rescued prisoners stay rescued after a continue** (#139). `RescuedArray` lies inside the block
+  `StoreGameStat` snapshots, but the port did not save it, so every freed prisoner reappeared after
+  a death and could be rescued again to farm rank.
+- **The shotgunner blast no longer fans out** (#142, positions). Its frames use the shared
+  `SprOffsets5` row, all four entries (-8,-8): one frame centred on the shot. The 4th frame's art
+  is still to be exported, so #142 stays open for it. The draw code now handles frame 4 (a 32 × 32 block at
+  (X−16, Y−16) from Wait 21) as soon as `sgunner.json` has a `pellet4` cell, and warns once in the
+  console while it is missing.
+- **Goggles door palette hook** (#141). Doors and walls now draw a `gogglesImg` (RoomPalette10)
+  variant from `door-gfx.json` when the goggles are selected. The CSS grayscale filter is only a
+  fallback when that asset is missing, and it now warns once instead of failing silently.
+- **INTRUDER / ISOLATION cheat cap is 999** (#68). The ROM cap is BCD 999h = 999; the port used
+  the literal 0x999 (2457), so ammo had to drop by 1458 before the 3-digit HUD counter moved.
+- **Lorry soldiers reset to "inside" on room entry** (#146). `InitGuardLorry` clears the
+  Guard1/2/3ExitedLorry flag of each lorry guard it builds (room 5: flag 1; room 7: flags 2 and 3).
+  The emerge/return setters were already ported; the reset was missing, so a flag set on an earlier
+  visit stayed set and could wrongly dismiss a guard in the lorry interiors (127/131/132).
+- **Room 3 no longer exports a stand-in elevator guard** (#147). `export-actors.mjs` emitted
+  `ID_GUARD_ELEVATOR` as a stationary plain guard; those two posts are the relieve ceremony
+  (`buildElevRelief`). `actors.json` re-exported; only room 3 changed.
+- **West/east doors erase along their slant** (#140). `EraseDoorWest`/`EraseDoorEast` black out a
+  diagonal line (4px per column, the door's own shear); the port clipped the sheared door with a flat
+  screen-space rectangle. The clip now sits inside the shear transform. Durations re-checked: north
+  and east seed -1 but INCREMENT to 24 / 35 before `SetDoorOpen`, so 25 / 36 calls are correct.
+- **Seven more progress latches are saved with the checkpoint** (second review pass). Their ROM bytes
+  sit inside the blocks `StoreGameStat` copies, but the port left them out: `EquipBagTaken`, the
+  Machine Gun Kid / Shotgunner speech bits, `DoorBuild2LockedF`, `OpenBigBossDoor`, `JeniRocketF` and
+  `JeniOpenDoorF`. A continue kept post-checkpoint values for them, and a SAVE/LOAD lost them (so the
+  capture scene could replay after loading a save).
+
+---
+
 ## 0.11.4 — 2026-08-29
 
 ### Fixed

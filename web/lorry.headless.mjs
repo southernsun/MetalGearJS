@@ -102,6 +102,16 @@ const test = `
   iter2(()=>lorryGuardLogic(lgd),1);
   __check('GuardEnterLorry: back in the lorry, hidden, Guard1ExitedLorry cleared',
     lgd.lorryStat===0 && lgd.lorryHidden===true && guardExitedLorry[0]===false);
+  // #146: InitGuardLorry's ResetSpanwGuard — rebuilding the room puts the lorry soldier back
+  // inside, so its ExitedLorry flag resets to 0 (room 5 -> flag 0; room 7 -> flags 1 and 2).
+  guardExitedLorry=[true,true,true]; setRoom(5);
+  __check('#146 entering room 5 resets Guard1ExitedLorry (InitGuardLorry)', guardExitedLorry[0]===false && guardExitedLorry[1]===true);
+  guardExitedLorry=[true,true,true];
+  { const orig = guardDefsFor;   // room 7 is not loaded in this harness: feed its two lorry defs (lorryIdx 1/2, export-actors)
+    guardDefsFor = () => [{ x: 0x40, y: 0x40, lorry: true, lorryIdx: 1 }, { x: 0x60, y: 0x40, lorry: true, lorryIdx: 2 }];
+    buildGuardRaw(7); guardDefsFor = orig; }
+  __check('#146 entering room 7 resets Guard2/3ExitedLorry, not Guard1', guardExitedLorry[0]===true && guardExitedLorry[1]===false && guardExitedLorry[2]===false);
+  guardExitedLorry=[false,false,false];
 })();
 `;
 

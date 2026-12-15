@@ -27,8 +27,8 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.4';
-const APP_BUILD = '2026-08-29';
+const APP_VERSION = '0.11.5';
+const APP_BUILD = '2026-12-15';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
 // ---- Display ---------------------------------------------------------------
@@ -499,7 +499,7 @@ async function loadAssets() {
   itemsData = iData;
 
   // Load the door sprite PNGs referenced by door-gfx.json.
-  const doorPngs = [...new Set(Object.values(doorGfx).map((g) => g.img))];
+  const doorPngs = [...new Set(Object.values(doorGfx).flatMap((g) => [g.img, g.gogglesImg]).filter(Boolean))];
   await Promise.all(doorPngs.map(async (name) => doorImages.set(name, await loadImage('assets/' + name))));
 
   // Preload every room in the manifest so transitions are instant + synchronous. The
@@ -717,13 +717,17 @@ function pickAmmoCrate() {
 // MaxAmmoRatioF cheats (passwords.asm): INTRUDER lifts every weapon's cap to 999, ISOLATION the
 // rations cap (SetMaxAmmoVals checks the flags before clamping).
 let maxAmmoCheat = false, maxRationsCheat = false;
+// The ROM's cheat cap is BCD 999h = decimal 999 (the port stores units as plain integers, so the
+// literal 0x999 meant 2457: the HUD clamps the display at 999, but ammo then had to be spent
+// down by 1458 rounds before the counter visibly moved). (#68)
+const MAX_CHEAT_UNITS = 999;
 // LimitAmmo / ChkMaxAmount with the current rank's maxima (SetMaxAmmoVals row per Class).
 function clampInventory() {
   const max = MAX_AMMO_LV[snake.class] || MAX_AMMO_LV[0];
-  for (const [w, a] of weapons) weapons.set(w, Math.min(a, maxAmmoCheat ? 0x999 : (max[w] || 0)));
+  for (const [w, a] of weapons) weapons.set(w, Math.min(a, maxAmmoCheat ? MAX_CHEAT_UNITS : (max[w] || 0)));
   if (items.has(SELECTED_RATION))
     items.set(SELECTED_RATION, Math.min(items.get(SELECTED_RATION),
-      maxRationsCheat ? 0x999 : (MAX_RATIONS_LV[snake.class] || 3)));
+      maxRationsCheat ? MAX_CHEAT_UNITS : (MAX_RATIONS_LV[snake.class] || 3)));
 }
 
 // ---- Passwords + save/load (passwords.asm + the cassette save of GameProgressBuffer) -----------
@@ -738,8 +742,8 @@ const PASSWORDS = [
   // → IncClassLv ×3 = max class (the header literally reads "ANTA WA ERAI: Max. class level"). (#38)
   { code: 'DS 4',        apply: () => incClassLv() },                                          // class +1
   { code: 'ANTA WA ERAI', apply: () => { incClassLv(); incClassLv(); incClassLv(); } },         // class +3 (max)
-  { code: 'INTRUDER',   apply: () => { maxAmmoCheat = true; for (const w of weapons.keys()) weapons.set(w, 0x999); } },
-  { code: 'ISOLATION',  apply: () => { maxRationsCheat = true; if (items.has(SELECTED_RATION)) items.set(SELECTED_RATION, 0x999); } },
+  { code: 'INTRUDER',   apply: () => { maxAmmoCheat = true; for (const w of weapons.keys()) weapons.set(w, MAX_CHEAT_UNITS); } },
+  { code: 'ISOLATION',  apply: () => { maxRationsCheat = true; if (items.has(SELECTED_RATION)) items.set(SELECTED_RATION, MAX_CHEAT_UNITS); } },
   { code: 'HIRAKE GOMA', apply: () => { for (let c = 0; c < 8; c++) if (!items.has(SELECTED_CARD1 + c))
       items.set(SELECTED_CARD1 + c, 0x31 + c);   // the card's identification number, as ItemTakeAmount stores it (#44)
     openedDoorIds.add(0x0B); } },
@@ -767,6 +771,16 @@ function serializeProgress() {                  // the GameProgressBuffer equiva
     weapons: [...weapons], items: [...items], selectedWeapon, selectedItem, invSuppressor,
     doors: [...openedDoorIds], weaponsTaken: [...weaponsTaken], itemsTaken: [...itemsTaken],
     rescuedCnt, transmiTaken, checkpoint: introCheckpoint, jennifBrotherDead,
+    // RescuedArray (Variables.asm, GameDataArea+40h, 17h bytes) lies inside the GameDataArea block
+    // StoreGameStat copies (A0h bytes), so the rescued prisoners are part of the snapshot. (#139)
+    rescued: [...rescuedRooms],
+    // More latches whose ROM bytes sit inside the StoreGameStat blocks (Variables.asm offsets):
+    // EquipBagTaken Equipment+89h, MachGunStatus / ShotGunnerStat GameDataArea+30h/+31h (the
+    // speech bits live in the same bytes as the dead bits we already saved), DoorBuild2LockedF
+    // +2Ch, OpenBigBossDoor +10h, JeniRocketF +61h, JeniOpenDoorF. Leaving them out let a continue
+    // keep post-checkpoint progress (and a LOAD lose pre-save progress), e.g. the capture scene
+    // replaying after a load, or a boss's intro speech never replaying after a rollback.
+    equipBagTaken, mgkSpeechDone, sgSpeechDone, doorBuild2Open, openBigBossDoor, jeniRocket, jeniOpenDoor,
     maxAmmoCheat, maxRationsCheat,
     tankKO, dozerKO, ftKO, hindDKO, mgkDead, sgDead, bigBossDead, mgDestroyed, card7Taken, escaped,
     exitedLorry: [...guardExitedLorry],          // Guard1/2/3ExitedLorry
@@ -794,6 +808,10 @@ function restoreProgress(s) {
   itemsTaken.clear(); for (const i of s.itemsTaken) itemsTaken.add(i);
   rescuedCnt = s.rescuedCnt; transmiTaken = s.transmiTaken; introCheckpoint = s.checkpoint;
   jennifBrotherDead = !!s.jennifBrotherDead;   // a run-long flag like transmiTaken (#134)
+  rescuedRooms.clear(); for (const r of (s.rescued || [])) rescuedRooms.add(r);   // RescuedArray (#139)
+  equipBagTaken = !!s.equipBagTaken; mgkSpeechDone = !!s.mgkSpeechDone; sgSpeechDone = !!s.sgSpeechDone;
+  doorBuild2Open = !!s.doorBuild2Open; openBigBossDoor = !!s.openBigBossDoor;
+  jeniRocket = !!s.jeniRocket; jeniOpenDoor = !!s.jeniOpenDoor;
   maxAmmoCheat = s.maxAmmoCheat; maxRationsCheat = s.maxRationsCheat;
   tankKO = s.tankKO; dozerKO = s.dozerKO; ftKO = s.ftKO; hindDKO = s.hindDKO;
   mgkDead = s.mgkDead; sgDead = s.sgDead; bigBossDead = s.bigBossDead; mgDestroyed = s.mgDestroyed;
@@ -2239,6 +2257,16 @@ function buildMidBosses(n) {
     startBossMusic();
   }
 }
+// Mid-boss body-contact boxes: ActorsShapeTouch[ID-1] -> ImpactAreasInfo (offY, distY, offX, distX),
+// data/shapes.asm. ID_TANK 09h -> 0Dh (8,18h,0,20h); ID_BULLDOZER 12h -> 0Ch (F0h,10h,0,20h);
+// ID_ARNOLD 1Ah -> 08h (0,8,0,10h); ID_FIRE_TROOPER 24h -> 13h (4,10h,0,8). Replaces one shared
+// hand-sized 12x16 box that had no ROM counterpart.
+const MIDBOSS_TOUCH_SHAPE = {
+  tank:   { offY: 8,     distY: 0x18, offX: 0, distX: 0x20 },
+  dozer:  { offY: -0x10, distY: 0x10, offX: 0, distX: 0x20 },
+  arnold: { offY: 0,     distY: 8,    offX: 0, distX: 0x10 },
+  ft:     { offY: 4,     distY: 0x10, offX: 0, distX: 8 },
+};
 function midBossTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = tankShells.length - 1; i >= 0; i--) {        // the tank's cannon shells
@@ -2260,7 +2288,8 @@ function midBossTick() {
       // drift at a constant rate. (#73)
       s.vx = (s.vx || 0) + (s.left ? -0x18 : 0x18) / 256;
       s.x += s.vx;
-      if (Math.abs(snake.y - s.y) < 20 && Math.abs(snake.x - s.x) < 20 && snake.invulnTimer === 0)
+      // ActorsShapeTouch[ID_TANK_SHELL_AIR-1] = 0x0F -> ImpactAreasInfo (0,18h,0,18h): |dy|,|dx| < 24.
+      if (Math.abs(snake.y - s.y) < 0x18 && Math.abs(snake.x - s.x) < 0x18 && snake.invulnTimer === 0)
         damage(0x20);                                       // ActorTouchDamage[ID_TANK_SHELL_AIR-1] = 0x20
       if (--s.timer <= 0 || s.y > 184) {                    // flying time elapsed
         playBuf(assets.explosionBuf);                       // SFX 0x1A
@@ -2270,12 +2299,13 @@ function midBossTick() {
       }
       continue;
     }
-    if (s.y >= snake.y || s.y > 184) {                      // the burst
-      if (Math.abs(snake.y - s.y) < 20 && Math.abs(snake.x - s.x) < 20 && snake.invulnTimer === 0)
-        damage(0x20);                                       // ActorTouchDamage shell = 0x20
-      playBuf(assets.explosionBuf);
-      tankShells.splice(i, 1);
-    }
+    // The tank's cannon shell (ID_TANK_SHELL_BOSS 17h) runs DummyLogic2 (Banks0123.asm logic table,
+    // "Tank shell"): it just falls at SpeedY 6 — no burst at Snake's row, no explosion. Contact is
+    // the generic ChkTouchEnemy: ActorsShapeTouch 0Fh = (0,18h,0,18h), ActorTouchDamage 20h, and
+    // the shell keeps falling through Snake until it leaves the playfield.
+    if (Math.abs(snake.y - s.y) < 0x18 && Math.abs(snake.x - s.x) < 0x18 && snake.invulnTimer === 0)
+      damage(0x20);
+    if (s.y > 184) tankShells.splice(i, 1);
   }
   for (let i = midBosses.length - 1; i >= 0; i--) {
     const b = midBosses[i];
@@ -2456,13 +2486,16 @@ function midBossTick() {
       }
       for (const f of ftFlames) {                           // ActorTouchDamage[ID_FLAME] = 8
         f.anim = (f.anim + 1) & 0xff;
-        if (Math.abs(snake.y - f.y) < 8 && Math.abs(snake.x - f.x) < 8 && snake.invulnTimer === 0)
+        // ActorsShapeTouch[ID_FLAME-1] = 9 -> ImpactAreasInfo (0,8,0,0Ch): |dy| < 8, |dx| < 12.
+        if (Math.abs(snake.y - f.y) < 8 && Math.abs(snake.x - f.x) < 0x0C && snake.invulnTimer === 0)
           damage(8);
       }
     }
     // The crush/contact: tank+dozer = all life, arnold 8, ft 4.
     const dmgMap = { tank: 0xFF, dozer: 0xFF, arnold: 8, ft: 4 };
-    if (Math.abs(snake.y - b.y) < 12 && Math.abs(snake.x - b.x) < 16 && snake.invulnTimer === 0)
+    const tb = MIDBOSS_TOUCH_SHAPE[b.kind];                  // ActorsShapeTouch per actor ID (ChkArea)
+    if (Math.abs(b.y + tb.offY - snake.y) < tb.distY && Math.abs(b.x + tb.offX - snake.x) < tb.distX &&
+        snake.invulnTimer === 0)
       damage(dmgMap[b.kind]);
   }
 }
@@ -2942,7 +2975,9 @@ function fakeMadnarTick() {
   // (SpeedY 0x100 = 1px/iteration for 0x10 iterations) and is dismissed.
   switch (f.status) {
     case 0:                                        // FakeMadnarWait
-      if (Math.abs(snake.y - f.y) < 16 && Math.abs(snake.x - f.x) < 16) f.status = 1;
+      // ActorsShapeTouch[ID_FAKE_MADNAR-1] = 18h -> ImpactAreasInfo (F8h,10h,0,10h): the box sits
+      // 8px ABOVE his feet (|Y-8-PlayerY| < 16), not centred on them.
+      if (Math.abs(f.y - 8 - snake.y) < 16 && Math.abs(snake.x - f.x) < 16) f.status = 1;
       return;
     case 1:                                        // FakeMadnarSpeak
       fakeMadnarDone = true;                       // the RescuedArray latch
@@ -3139,7 +3174,9 @@ function buildDoors(n) {
     const g = doorGfx[String(d.type)] || { img: null, w: 16, h: 16, offX: 0, offY: 0, shear: 0 };
     return {
       id: d.id, type: d.type, lock: d.lock || 0, dest: d.dest,
-      img: g.img ? doorImages.get(g.img) : null,
+      img: g.img ? doorImages.get(g.img) : null, imgName: g.img || null,
+      // RoomPalette10 variant for the infrared goggles (#141); null until the door export emits it.
+      gogglesImg: g.gogglesImg ? (doorImages.get(g.gogglesImg) || null) : null,
       rect: doorCollRect(d.type, d.x, d.y),                          // collision/touch footprint
       // The entry trigger is the per-type DoorOpenEnterDat zone (door-types.json enter* fields),
       // distinct from both the open area and the collision footprint — e.g. the north door (type 1)
@@ -3937,6 +3974,26 @@ function blockedShape(x, y, dir, allowOff, probes) {
 }
 
 const pointInRect = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+
+// Loud fallbacks for art the exporters have not produced yet (see 'Silent fallbacks' in CLAUDE.md).
+let pellet4Warned = false;
+function warnMissingPellet4() {
+  if (pellet4Warned) return;
+  pellet4Warned = true;
+  try {
+    console.warn(`[${APP_VERSION_FULL}] sgunner.json has no 'pellet4' cell — the Shotgunner blast's 4th frame ` +
+      '(ShotGunShot4, 32x32) falls back to frame 3 (#142). Re-export the sprite sheet with MetalGearSpriteMover WebExporter.');
+  } catch (e) {}
+}
+let gogglesDoorWarned = false;
+function warnMissingGogglesDoor(name) {
+  if (gogglesDoorWarned) return;
+  gogglesDoorWarned = true;
+  try {
+    console.warn(`[${APP_VERSION_FULL}] door-gfx.json has no 'gogglesImg' for ${name} — doors/walls under the ` +
+      'infrared goggles fall back to a CSS grayscale filter instead of RoomPalette10 (#141). Re-run the door export.');
+  } catch (e) {}
+}
 
 const staleWallMaskWarned = new Set();
 function warnStaleWallMask(type) {
@@ -5674,6 +5731,9 @@ function buildGuardRaw(n) {
   const defs = guardDefsFor(n);
   if (defs === null) { guards.length = 0; guard = null; return; }   // room 3: no normal patrols
   guards = defs.map(makeGuard);
+  // InitGuardLorry -> ResetSpanwGuard (guardlorry.asm): building a lorry guard (room 5's one,
+  // room 7's first two) resets its Guard1/2/3ExitedLorry flag to 0 — it starts inside again.
+  for (const g of guards) if (g.lorry) setGuardExitedLorry(g.lorryIdx, false);
   for (const g of guards) if (g.alertSpawn) enterAlert(g);   // ID_GUARD_ALERT/REDALERT
   guard = guards[0] || null;
 }
@@ -5855,8 +5915,8 @@ function stunnedBounce(g) {
 }
 
 // Guard1/2/3ExitedLorry (set by the lorry-ride guard logic, guardlorry.asm rooms 5/7): a lorry
-// soldier is "out" (1) or "in" (0). The lorry-ride emerge/return system isn't ported, so these
-// stay 0 — prerequisite-blocked, tracked in #146; lorryGuardExitDismiss() is the guard-side hook.
+// soldier is "out" (1) or "in" (0). Set by lorryGuardLogic (SetGuardExitsLorry on emerging,
+// GuardEnterLorry2 on returning) and reset by buildGuardRaw (InitGuardLorry's ResetSpanwGuard). (#146)
 let guardExitedLorry = [false, false, false];
 // InitGuardAlert2/3 + ChkDismissGuard: when a guard in a lorry-interior room (127/131/132) would
 // become an alert guard and its lorry soldier has already exited, it is dismissed (deduped) instead
@@ -6275,8 +6335,8 @@ function fireGuardBullet(g, tiles = true) {
   playShot();
 }
 
-// Advance bullets; remove any that leave the room or strike Snake (dealing damage if he's
-// vulnerable — the bullet is consumed either way so it can't linger inside him).
+// Advance bullets; remove any that leave the room. A bullet touching Snake damages him (if he
+// is vulnerable) and keeps flying, as in the ROM (no enemy bullet is dismissed on touch).
 // Tile-checked bullets (b.tiles — the 0x2F/0x3B classes) run BulletLogic
 // (collisions.asm:180): railing tiles pass, and a hit only removes the bullet when the
 // tile TWO ROWS DOWN is also solid (the anti-railing double probe). The 0x3A/0x3C/
@@ -6298,7 +6358,13 @@ function updateBullets() {
         }
       }
     }
-    if (hitsSnake(b.x, b.y)) { damage(b.dmg || BULLET_DAMAGE, b.srcId); bullets.splice(i, 1); }
+    // ChkTouchEnemy -> ChkArea with the bullet's OWN ActorsShapeTouch box (data/shapes.asm), not
+    // a hand-sized body box: |Y+offY-PlayerY| < distY and |X+offX-PlayerX| < distX. TouchPlayer
+    // then damages (DamageDelayTimer permitting). Nothing in the ROM dismisses an enemy bullet on
+    // touch (no TOUCH_INFO bit-7 consumer for 0x2B/0x2F/0x3A-0x3E), so it flies on THROUGH Snake.
+    const sh = bulletTouchShape(b.srcId);
+    if (Math.abs(b.y + sh.offY - snake.y) < sh.distY && Math.abs(b.x + sh.offX - snake.x) < sh.distX)
+      damage(b.dmg || BULLET_DAMAGE, b.srcId);
   }
 }
 
@@ -6914,10 +6980,15 @@ function updateAreaMusic() {
 }
 
 // ---- Snake damage, death + restart -----------------------------------------
-// Snake's body box (anchor at the feet, sprite ~16 wide x ~28 tall above it) — used for
-// bullet hits and guard contact.
-function hitsSnake(px, py) {
-  return px >= snake.x - 7 && px <= snake.x + 7 && py >= snake.y - 30 && py <= snake.y + 2;
+// Enemy-bullet touch boxes: ActorsShapeTouch[ID-1] (data/shapes.asm) -> ImpactAreasInfo row
+// (offY, distY, offX, distX), tested by ChkArea against PlayerX/PlayerY (Snake's feet anchor).
+// 0x2F guard bullet and 0x3A-0x3E (horiz/vert/MGK/aimed/tank) -> shape 9 = (0,8,0,0x0C);
+// 0x2B shotgunner blast -> shape 0x0F = (0,0x18,0,0x18). Replaces the hand-sized hitsSnake
+// "body box" (±7 x -30..+2), which had no ROM counterpart.
+const BULLET_SHAPE_9  = { offY: 0, distY: 8,    offX: 0, distX: 0x0C };
+const BULLET_SHAPE_0F = { offY: 0, distY: 0x18, offX: 0, distX: 0x18 };
+function bulletTouchShape(srcId) {
+  return srcId === ID_SGUNNER_SHOT ? BULLET_SHAPE_0F : BULLET_SHAPE_9;
 }
 
 // Apply n damage unless Snake is in his post-hit i-frames (DamageDelayTimer). Life clamps at 0
@@ -6962,6 +7033,11 @@ function enterDead() {
   playerShots.length = 0;
   stopAlert();
   stopAreaMusic();                    // SetDead: the death tune replaces the music
+  // SetDead (logic/hud.asm:128-151) queues music 0x44 on the ONE music channel, so it replaces
+  // WHATEVER is playing — boss music included. stopBossMusic() would restart the area track, so
+  // drop the boss source directly; restart()/setRoom rebuilds the boss and its music.
+  if (bossMusicSrc) { try { bossMusicSrc.stop(); } catch (e) {} bossMusicSrc = null; }
+  snake.invulnTimer = 0;              // SetDead: DamageDelayTimer = 0
   playDead();
 }
 
@@ -7601,10 +7677,21 @@ function drawBullets() {
   for (const b of bullets) {
     const x = Math.round(b.x), y = Math.round(b.y);
     if (b.sgAge != null && sgSheet && sgMeta) {
+      // ShotGunShot1-3 (data/actorspriteattr.asm) start with 95h = the shared SprOffsets5 row,
+      // whose four entries are ALL (-8,-8): the four sprites stack on one spot (colour layers),
+      // so the blast is ONE 16x16 frame centred on the actor — it does not spread. (#142: the old
+      // `min(8, age>>2)` fan had no ROM counterpart.) ShotGunnerShot swaps frames at Wait 7/14/21
+      // iterations (= 14/28/42 ticks here). Frame 4 (ShotGunShot4, a 32x32 four-pattern block at
+      // (-16,-16)..(0,0)) is not in sgunner.png yet, so it still shows frame 3 — tracked on #142.
+      // Frame 4 (Wait >= 21 iterations = sgAge >= 42 ticks): ShotGunShot4 places four DIFFERENT
+      // 16x16 patterns at (-16,-16), (-16,0), (0,-16), (0,0) — one 32x32 block whose top-left is
+      // (X-16, Y-16). Used once sgunner.json carries a 32x32 `pellet4` cell (WebExporter, #142);
+      // until then frame 3 stands in, and warnMissingPellet4 says so once.
+      const f4 = b.sgAge >= 42 && sgMeta.frames.pellet4;
+      if (f4) { ctx.drawImage(sgSheet, f4.x, f4.y, f4.w, f4.h, x - 16, y - 16, f4.w, f4.h); continue; }
+      if (b.sgAge >= 42) warnMissingPellet4();
       const f = sgMeta.frames['pellet' + (b.sgAge < 14 ? 1 : (b.sgAge < 28 ? 2 : 3))];
-      const s = Math.min(8, b.sgAge >> 2);    // the spread grows with age
-      for (const [ox, oy] of [[-s, -s], [s, -s], [-s, s], [s, s]])
-        ctx.drawImage(sgSheet, f.x, f.y, f.w, f.h, x - 8 + ox, y - 8 + oy, f.w, f.h);
+      ctx.drawImage(sgSheet, f.x, f.y, f.w, f.h, x - 8, y - 8, f.w, f.h);
       continue;
     }
     if (guardBulletImg) {
@@ -8765,14 +8852,19 @@ function drawStar(x, y) {
 // sheared into the recessed-wall parallelogram (reproducing the per-column shift in
 // drawdoors.asm). While opening, the door is wiped away directionally — revealing the
 // room behind it — matching erasedoor.asm (north L->R, south R->L, west/east diagonal,
-// one vertical wipe here instead of the four per-type directions, #140). An open door draws nothing.
+// the west/east diagonals clipped in the sheared frame, #140). An open door draws nothing.
 function drawDoors() {
-  // Doors and prison walls are drawn from the room's tile slots, which ChkGogglesPal's
-  // grey palette covers — a CSS grayscale filter stands in for RoomPalette10, #141.
+  // Doors and prison walls are drawn from the room's tile slots, which ChkGogglesPal's grey
+  // palette covers. With the goggles selected each door draws its RoomPalette10 variant
+  // (door-gfx.json 'gogglesImg', exported like the rooms' .goggles.png). Only when that asset is
+  // missing does a CSS grayscale filter stand in — and it warns once (#141).
   const infrared = selectedItem === SELECTED_GOGGLES;
-  if (infrared) { ctx.save(); ctx.filter = 'grayscale(1)'; }
+  const gogglesFallback = infrared && activeDoors.some((d) => !d.open && d.img && !d.gogglesImg);
+  if (gogglesFallback) { warnMissingGogglesDoor(activeDoors.find((d) => !d.gogglesImg).imgName || 'a door');
+                         ctx.save(); ctx.filter = 'grayscale(1)'; }
   for (const d of activeDoors) {
     if (d.open || !d.img) continue;
+    const dImg = (infrared && d.gogglesImg) || d.img;          // RoomPalette10 variant under the goggles (#141)
     const s = d.srect, shear = d.shear;
     const prog = d.opening ? 1 - d.openTimer / (d.openTotal || DOOR_OPEN_TICKS) : 0;  // 0 closed .. 1 open
 
@@ -8789,7 +8881,7 @@ function drawDoors() {
       ctx.rect(vb.x, vb.y, half - k, vb.h);                 // left slide
       ctx.rect(vb.x + half + k, vb.y, half - k, vb.h);      // right slide
       ctx.clip();
-      ctx.drawImage(d.img, s.x, s.y);
+      ctx.drawImage(dImg, s.x, s.y);
       ctx.restore();
       continue;
     }
@@ -8799,24 +8891,35 @@ function drawDoors() {
     if (prog > 0) {
       if (d.type === 1) { cx = vb.x + prog * vb.w; cw = vb.w * (1 - prog); }       // north: erase L->R
       else if (d.type === 2) { cw = vb.w * (1 - prog); }                            // south: erase R->L
-      else if (d.type === 4) { cy = vb.y + prog * vb.h; ch = vb.h * (1 - prog); }   // east: erase top->down
-      else { ch = vb.h * (1 - prog); }                                              // west: erase bottom->up
+      // west/east (sheared) are clipped in the door's own frame below
     }
 
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(cx, cy, cw, ch);
-    ctx.clip();
     if (shear) {
+      // EraseDoorWest/East (logic/doors/erasedoor.asm) erase with a DIAGONAL line: each iteration
+      // blacks 8 single pixels at (X+i, Y+c+4i) (west) or (X+i, Y+28+c-4i) (east) — a slope of
+      // 4px per column, exactly the door's own shear. So the erase edge is a straight line in the
+      // door's SHEARED frame: clip there (after the transform), not with a screen-space rectangle,
+      // which cut the parallelogram horizontally instead of along its slant. (#140)
       const baseY = s.y - Math.min(0, shear * s.w);
       ctx.transform(1, shear, 0, 1, s.x, baseY);
-      ctx.drawImage(d.img, 0, 0);
+      if (prog > 0) {
+        const h = dImg.height || s.h + Math.abs(shear) * s.w;
+        ctx.beginPath();
+        if (d.type === 4) ctx.rect(0, prog * h, s.w, h * (1 - prog));   // east: erase top -> down
+        else ctx.rect(0, 0, s.w, h * (1 - prog));                       // west: erase bottom -> up
+        ctx.clip();
+      }
+      ctx.drawImage(dImg, 0, 0);
     } else {
-      ctx.drawImage(d.img, s.x, s.y);
+      ctx.beginPath();
+      ctx.rect(cx, cy, cw, ch);
+      ctx.clip();
+      ctx.drawImage(dImg, s.x, s.y);
     }
     ctx.restore();
   }
-  if (infrared) ctx.restore();
+  if (gogglesFallback) ctx.restore();
 }
 
 // ---- Dev perf HUD (?perf) --------------------------------------------------

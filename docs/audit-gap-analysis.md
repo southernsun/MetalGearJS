@@ -144,6 +144,31 @@ stale-asset fallback rather than the real masks.
 
 **Rule:** assert the behaviour a player would observe, not the helper that implements it.
 
+### 2026-12 code review: hand-sized hit boxes (same failure mode)
+
+A port-wide review grepped every `Math.abs(… - snake.x/y) < N` test and looked each actor up in
+`ActorsShapeTouch` → `ImpactAreasInfo` (`data/shapes.asm`). Five predicates had no ROM row behind
+them; they were sized by eye:
+
+| Port predicate | Was | ROM shape (offY, distY, offX, distX) |
+|---|---|---|
+| `hitsSnake` — every enemy bullet | ±7 X, −30..+2 Y, bullet dismissed on hit | shape 9 `(0,8,0,0Ch)`; 2Bh shotgunner `0Fh (0,18h,0,18h)`; never dismissed on touch |
+| desert air shell (0Ch) | 20 × 20 | `0Fh (0,18h,0,18h)` |
+| Fire Trooper flame (25h) | 8 × 8 | `9 (0,8,0,0Ch)` |
+| mid-boss body contact (tank/dozer/Arnold/FT) | one shared 12 × 16 | `0Dh`, `0Ch`, `08h`, `13h` — four different boxes, two with Y offsets |
+| fake Madnar trap trigger (37h) | 16 × 16 centred | `18h (F8h,10h,0,10h)` — 8px above the feet |
+| tank cannon shell (17h) | burst + explosion when it reached Snake's Y, 20 × 20 | `DummyLogic2`: just falls; shape `0Fh`; no burst |
+
+**Why nothing caught it:** the coverage sweep runs ROM → port, and `ChkTouchEnemy`/`ChkArea` *are*
+ported (for guards), so the routine scores `done`; the per-actor call sites that re-implemented the
+test inline with a literal box are not routines and are diffed against nothing. The suites asserted
+"a bullet at Snake's position hurts", which both the right and the wrong box satisfy.
+
+**Check added:** boundary assertions (one pixel inside / one outside each ROM box, plus a
+head-height miss) in `hud.headless.mjs`, `midbosses.headless.mjs` and `madnar.headless.mjs`.
+**Grep to re-run:** `grep -nE "Math\.abs\(.*snake\.[xy]\) < [0-9]" web/game.js` — every hit
+should cite its `ActorsShapeTouch` row.
+
 ---
 
 ## Failure mode 4 — browser-lifecycle behaviour is outside every harness

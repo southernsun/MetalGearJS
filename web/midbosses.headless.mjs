@@ -211,6 +211,37 @@ const test = `
   // it expires after 0x12 iterations
   iter2(midBossTick, 0x14);
   __check('#73 the explosion expires', tankShells.length === 0);
+
+  // ===== ROM touch boxes (ActorsShapeTouch -> ImpactAreasInfo), not hand-sized ones =====
+  tankShells.length = 0; tankShells.push({ x: 100, y: 100, vx: 0, left: false, timer: 9 });
+  gameState = 'play'; snake.life = 0x40; snake.invulnTimer = 0; snake.x = 100 + 22; snake.y = 100 + 6 + 22;
+  iter2(midBossTick, 1);
+  __check('the air shell hits 22px away diagonally (shape 0Fh: 18h x 18h)', snake.life === 0x40 - 0x20, 'life='+snake.life);
+  tankShells.length = 0;
+  const box = (kind, room, dx, dy) => {
+    midBosses.length = 0; tankKO = false; dozerKO = false; card7Taken = false; buildMidBosses(room);
+    const b = midBosses.find((m) => m.kind === kind);
+    snake.life = 0x40; snake.invulnTimer = 0; snake.x = b.x + dx; snake.y = b.y + dy;
+    const before = snake.life; iter2(midBossTick, 1); return snake.life < before;
+  };
+  __check('tank contact reaches 31px to the side (shape 0Dh distX 20h)', box('tank', 67, 31, 8));
+  __check('tank contact box sits 8px below its anchor (+8+23 hits)', box('tank', 67, 0, 8 + 23));
+  __check('tank contact misses 25px above its anchor (offY +8)', !box('tank', 67, 0, -17));
+  __check('Arnold contact misses 9px above (shape 08h distY 8)', !box('arnold', 83, 0, -9));
+  __check('Arnold contact reaches 15px to the side (distX 10h)', box('arnold', 83, 15, 0));
+  midBosses.length = 0; snake.life = snake.maxLife; snake.invulnTimer = 0;
+
+  // The tank's cannon shell (17h) is DummyLogic2: it falls through Snake's row (no burst there)
+  // and hurts through shape 0Fh while it passes.
+  tankShells.length = 0; tankShells.push({ x: 100, y: 40 });
+  snake.x = 100 + 20; snake.y = 40 + 6 + 20; snake.life = 0x40; snake.invulnTimer = 0;
+  iter2(midBossTick, 1);
+  __check('the cannon shell hits 20px off-centre while falling (shape 0Fh)', snake.life === 0x40 - 0x20, 'life='+snake.life);
+  snake.x = 10; snake.y = 60; iter2(midBossTick, 3);
+  __check('the cannon shell does NOT burst at the row of Snake (DummyLogic2 keeps falling)', tankShells.length === 1 && tankShells[0].y > 60);
+  iter2(midBossTick, 40);
+  __check('the cannon shell is removed once it leaves the playfield', tankShells.length === 0);
+  snake.life = snake.maxLife; snake.invulnTimer = 0;
 })();
 `;
 

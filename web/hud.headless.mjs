@@ -237,6 +237,46 @@ const test = `
     audioCtx = null; document.hidden = false;
   }
 
+  // SetDead (logic/hud.asm:128-151) queues music 0x44 on the single music channel: dying during
+  // a boss fight must silence the boss track (it used to keep playing under the death tune and
+  // the GAME OVER screen), must NOT bring the area music back, and zeroes DamageDelayTimer.
+  {
+    let stopped = 0;
+    bossMusicSrc = { stop() { stopped++; } };
+    areaMusicSrc = null; snake.invulnTimer = 7; gameState = 'play';
+    enterDead();
+    __check('dying stops the boss music (SetDead replaces the music channel)',
+      stopped === 1 && bossMusicSrc === null, 'stopped='+stopped);
+    __check('dying in a boss fight does not restart the area music', areaMusicSrc === null);
+    __check('SetDead zeroes DamageDelayTimer', snake.invulnTimer === 0, 'inv='+snake.invulnTimer);
+    gameState = 'play'; snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; snake.life = snake.maxLife;
+  }
+
+  // Enemy bullets hit through their ROM ActorsShapeTouch box (ChkArea): guard-class bullets use
+  // shape 9 = |dY|<8, |dX|<0x0C around Snake's feet; the shotgunner blast shape 0x0F = 0x18/0x18.
+  // The old hand-sized body box (±7, -30..+2) hit at head height and missed at ±8..11 in X.
+  // A touching bullet keeps flying (the ROM never dismisses it on touch).
+  {
+    const hitAt = (srcId, dx, dy) => {
+      snake.x = 0x80; snake.y = 0x80; snake.life = 40; snake.invulnTimer = 0; selectedItem = 0;
+      bullets.length = 0;
+      bullets.push({ x: 0x80 + dx, y: 0x80 + dy, vx: 0, vy: 0, tiles: false, dmg: 4, srcId });
+      updateBullets();
+      return snake.life < 40;
+    };
+    __check('guard bullet at Snake\\'s feet hits', hitAt(ID_GUARD_BULLET, 0, 0));
+    __check('guard bullet 11px to the side hits (shape 9 distX 0x0C)', hitAt(ID_GUARD_BULLET, 11, 0));
+    __check('guard bullet 12px to the side misses', !hitAt(ID_GUARD_BULLET, 12, 0));
+    __check('guard bullet 7px above the feet hits', hitAt(ID_GUARD_BULLET, 0, -7));
+    __check('guard bullet 8px above the feet misses (shape 9 distY 8)', !hitAt(ID_GUARD_BULLET, 0, -8));
+    __check('guard bullet at head height (-20) misses', !hitAt(ID_GUARD_BULLET, 0, -20));
+    __check('shotgunner blast hits 0x17 away (shape 0x0F)', hitAt(ID_SGUNNER_SHOT, 0x17, -0x17));
+    __check('shotgunner blast misses 0x18 away', !hitAt(ID_SGUNNER_SHOT, 0x18, 0));
+    hitAt(ID_BULLET, 0, 0);
+    __check('a bullet that hits Snake keeps flying (not dismissed on touch)', bullets.length === 1);
+    bullets.length = 0; snake.invulnTimer = 0; snake.life = snake.maxLife;
+  }
+
 })();
 `;
 

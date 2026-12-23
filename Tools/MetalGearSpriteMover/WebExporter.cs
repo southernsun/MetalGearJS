@@ -734,7 +734,7 @@ namespace MetalGearSpriteMover
             byte[] g = sprites.DecodedPatterns("SprShotGunner");
             byte[] shot = sprites.DecodedPatterns("SprSGunnerShot");
             Console.WriteLine($"SprShotGunner: {g.Length / 32} sprites; SprSGunnerShot: {shot.Length / 32}");
-            if (g.Length / 32 < 16 || shot.Length / 32 < 3)
+            if (g.Length / 32 < 16 || shot.Length / 32 < 7)
                 throw new InvalidDataException("unexpected Shotgunner sprite counts");
 
             var pal = new Color[16];
@@ -747,7 +747,8 @@ namespace MetalGearSpriteMover
             (string name, int top, int bot)[] frames =
                 { ("stand", 0, 2), ("roll1", 4, 6), ("roll2", 8, 10), ("roll3", 12, 14) };
             const int cw = 16, ch = 32;
-            int w = frames.Length * cw + 3 * cw;       // + the 3 pellet cells (16x16, top row)
+            int p4x = frames.Length * cw + 3 * cw;    // after the 3 pellet cells (16x16, top row)
+            int w = p4x + 32;                         // + pellet4, a 32x32 cell
             var px = new byte[w * ch * 4];
             void Pair(byte[] src, int spr, int cellX, int yoff, int cA, int cB)
             {
@@ -776,6 +777,16 @@ namespace MetalGearSpriteMover
                             int o = (y * w + frames.Length * cw + p * cw + x) * 4;
                             px[o] = 255; px[o + 1] = 255; px[o + 2] = 255; px[o + 3] = 255;
                         }
+            // ShotGunShot4 (data/actorspriteattr.asm:437): patterns ACh/B0h/B4h/B8h at (dy,dx)
+            // (-16,-16), (-16,0), (0,-16), (0,0). SprSGunnerShot loads at A0h, so sprites 3-6. (#142)
+            for (int q = 0; q < 4; q++)
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++)
+                        if (SnakeSprites.ReadPixel(shot, 3 + q, x, y))
+                        {
+                            int o = (((q >> 1) * 16 + y) * w + p4x + (q & 1) * 16 + x) * 4;
+                            px[o] = 255; px[o + 1] = 255; px[o + 2] = 255; px[o + 3] = 255;
+                        }
 
             var bmp = new WriteableBitmap(w, ch, 96, 96, PixelFormats.Bgra32, null);
             bmp.WritePixels(new Int32Rect(0, 0, w, ch), px, w * 4, 0);
@@ -789,8 +800,9 @@ namespace MetalGearSpriteMover
                 "    \"roll2\": {\"x\": 32, \"y\": 0},\n    \"roll3\": {\"x\": 48, \"y\": 0},\n" +
                 "    \"pellet1\": {\"x\": 64, \"y\": 0, \"w\": 16, \"h\": 16},\n" +
                 "    \"pellet2\": {\"x\": 80, \"y\": 0, \"w\": 16, \"h\": 16},\n" +
-                "    \"pellet3\": {\"x\": 96, \"y\": 0, \"w\": 16, \"h\": 16}\n  }\n}\n");
-            Console.WriteLine("Wrote sgunner.png (stand + 3 rolls + 3 pellets) + sgunner.json");
+                "    \"pellet3\": {\"x\": 96, \"y\": 0, \"w\": 16, \"h\": 16},\n" +
+                "    \"pellet4\": {\"x\": 112, \"y\": 0, \"w\": 32, \"h\": 32}\n  }\n}\n");
+            Console.WriteLine("Wrote sgunner.png (stand + 3 rolls + 4 pellets) + sgunner.json");
         }
 
         // ---- Weapon shots export ----------------------------------------------

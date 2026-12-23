@@ -183,10 +183,11 @@ check('#142 ...at (X-8, Y-8) = (92,72), even late in its flight', blitAt(d, 'sgu
 G('bullets').length = 0;
 
 // ---- #142 frame 4: once the sheet carries a 32x32 pellet4 cell it is blitted at (X-16, Y-16) ----
-S('sgMeta', { frames: Object.assign({}, A('sgunner.json').frames, { pellet4: { x: 0, y: 16, w: 32, h: 32 } }) });
 d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
 check('#142 frame 4 (sgAge >= 42) uses pellet4 at (X-16, Y-16) = (84,64)', blitAt(d, 'sgunner', 84, 64));
-S('sgMeta', A('sgunner.json'));
+check('#142 ...from the exported cell (112,0) 32x32',
+  blits(d, 'sgunner').some((c) => c.args.slice(1, 5).join() === '112,0,32,32'));
+{ const f = Object.assign({}, A('sgunner.json').frames); delete f.pellet4; S('sgMeta', { frames: f }); }
 d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
 check('#142 without pellet4 frame 4 falls back to frame 3 at (X-8, Y-8)', blitAt(d, 'sgunner', 92, 72));
 G('bullets').length = 0;
@@ -202,6 +203,73 @@ check('#141 room 59 has a closed door to test with', G('activeDoors').some((x) =
 check('#141 goggles + exported variant: the door blits its goggles image',
   blits(d, 'door-goggles').length >= 1, 'blits=' + blits(d, 'door-goggles').length);
 S('selectedItem', 0);
+
+// ---- #141 door colours: the real buildDoors picks the variant of the room's palette ----------------
+for (const g of Object.values(A('door-gfx.json')))
+  for (const f of [g.img, g.gogglesImg, g.darkImg, ...Object.values(g.byPal || {})])
+    if (f) G('doorImages').set(f, img(f, 32, 32));
+d = scene(40);
+check('#141 room 40 (RoomPalette8) draws its north door in palette 8, not palette 0',
+  blits(d, 'door-north.p8.png').length === 1 && blits(d, 'door-north.png').length === 0);
+d = scene(40, () => S('selectedItem', G('SELECTED_GOGGLES')));
+check('#141 ...and in RoomPalette10 under the goggles', blits(d, 'door-north.goggles.png').length === 1);
+d = scene(125, () => S('selectedItem', 0));
+check('#141 dark room 125: its door is dark too', blits(d, 'door-north.dark.png').length === 1);
+d = scene(125, () => S('selectedItem', G('SELECTED_GOGGLES')));
+check('#141 the goggles do not light a dark room (ChkFlashLight)', blits(d, 'door-north.dark.png').length === 1);
+d = scene(125, () => S('selectedItem', G('SELECTED_FLASHLIGHT')));
+check('#141 the flashlight does', blits(d, 'door-north.dark.png').length === 0 && d.some((c) => c.op === 'drawImage' && /^door-north/.test(c.args[0].__tag)));
+S('selectedItem', 0);
+
+// ---- #144 floor items: the HUD icon cells, at the item's own X,Y ------------------------------------
+S('hudIcons', img('hud-icons', 624, 16)); S('hudIconsAtlas', A('hud-icons.json'));
+d = scene(59, () => S('roomItems', [{ id: 1, x: 0x40, y: 0x50 }, { id: 5, x: 0x60, y: 0x50 }, { id: 9, x: 0x80, y: 0x50 }]));
+for (const [what, x, sx, w] of [['weapon 1 (32x16)', 0x40, 0, 32], ['weapon 5 (16x16)', 0x60, 128, 16], ['id 9 = the first ItemGfxXY entry', 0x80, 192, 16]])
+  check('#144 floor ' + what, blits(d, 'hud-icons').some((c) => c.args.slice(1).join() === [sx, 0, w, 16, x, 0x50, w, 16].join()));
+S('roomItems', []);
+
+// ---- #143 the death animation (SetSprDead) ----------------------------------------------------------
+{
+  const key = (t) => { S('deadTimer', t); return G('deadFrameKey')(); };
+  const seq = [0x7F, 0x7B, 0x77, 0x73, 0x70, 0x6F, 0x40, 0x3F, 1].map(key).join();
+  check('#143 spin right/left/down/up from 80h to 70h, lean to 40h, then dead',
+    seq === 'right-idle,left-idle,down-idle,up-idle,up-idle,die-lean,die-lean,die-dead,die-dead', seq);
+}
+
+// ---- #145 the ending: Snake runs towards the camera, the blast is behind, black is the backdrop ------
+{
+  const at = A('snake.json').frames, ex = A('ending-explosion.json');
+  S('endExplodeImg', img('blast', 400, 8)); S('endExplodeFlashImg', img('blast-flash', 400, 8)); S('endExplodeMeta', ex);
+  let booms = 0; const real = G('endExplode'); S('endExplode', () => { booms++; });
+  S('endingRadio', false); G('escapeEnding')();
+  const shot = () => { draws.length = 0; G('drawEnding')(); return draws.slice(); };
+  const snakeKey = (dd) => { const c = blits(dd, 'snake')[0]; return c && Object.keys(at).find((k) => at[k].x === c.args[1] && at[k].y === c.args[2]); };
+  const tick = () => { S('tickCounter', (G('tickCounter') + 1) & 0xFF); G('endingTick')(); };
+  S('tickCounter', 0); const k0 = snakeKey(shot()); S('tickCounter', 8); const k1 = snakeKey(shot());
+  check('#145 the run uses sprites 4/5 (facing the camera) on TickCounter bit 3', k0 === 'down-walk1' && k1 === 'down-walk2', k0 + ',' + k1);
+  let n = 0; while (G('endingStatus') === 0 && n < 999) { tick(); n++; }
+  check('#145 the countdown takes 200 iterations', n === 200, 'n=' + n);
+  const at2 = {}; let flashes = '', last = null; n = 0;
+  while (G('endingStatus') === 1 && n < 999) {
+    tick(); n++;
+    const f = G('endBlastFrame'); if (f >= 0 && !(f in at2)) at2[f] = 256 - n;
+    if (booms === 1 && at2.sfx === undefined) at2.sfx = 256 - n;
+    const fl = G('endBlastFlash'); if (fl !== last) { if (last !== null) flashes += (256 - n).toString(16) + ' '; last = fl; }
+    if (n === 100) { const dd = shot(); at2.snake = snakeKey(dd); at2.tiles = blits(dd, 'blast').length + blits(dd, 'blast-flash').length; }
+  }
+  check('#145 blast 1: 256 iterations, SFX at E8h, frames at E0h/D0h/C0h',
+    n === 256 && at2.sfx === 0xE8 && at2[0] === 0xE0 && at2[1] === 0xD0 && at2[2] === 0xC0, n + ' ' + JSON.stringify(at2));
+  check('#145 the palette flips every 16 counts from B8h (bit 4 of EndingCnt)', flashes.startsWith('b8 a8 98 88'), flashes);
+  check('#145 Snake keeps running during blast 1, with all 31 non-empty tiles of frame 3 behind',
+    /^down-walk/.test(at2.snake) && at2.tiles === ex.frames[2].map.filter(Boolean).length, at2.snake + ' ' + at2.tiles);
+  let dd = shot();
+  check('#145 then the blast is erased and Snake looks back (sprite 0, up)', snakeKey(dd) === 'up-idle' && blits(dd, 'blast').length + blits(dd, 'blast-flash').length === 0);
+  n = 0; while (G('endingStatus') === 2 && n < 999) { tick(); n++; }
+  check('#145 ...for 80h iterations', n === 0x80, 'n=' + n);
+  n = 0; while (G('endingStatus') === 3 && n < 999) { tick(); n++; }
+  check('#145 blast 2 is as long as the first, then the radio appears', n === 256 && booms === 2 && G('endingRadio') === true, n + ' ' + booms);
+  S('endExplode', real); S('endingStatus', 0); S('endingRadio', false); S('escaped', false); S('gameState', 'play');
+}
 
 // ---- #140 west/east doors erase along their slant: the clip is applied INSIDE the shear ------
 const shearedWipe = (type) => {

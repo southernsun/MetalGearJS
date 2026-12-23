@@ -19,6 +19,24 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.11 — 2026-12-23
+
+### Fixed
+- **Doors and breakable walls use the colours of the room they are in.** They were all exported with
+  room 0's palette, so blue, green and teal rooms had orange doors. Each door is now exported per room
+  palette, plus the infrared-goggles view (real `RoomPalette10`, no CSS filter) and the dark rooms (#141).
+- **The ending plays as in the original.** Snake runs towards the camera with Outer Heaven exploding
+  behind them, then turns to look at it (the port had them run left and look right). Both explosions last
+  256 frames (were 128 and 96) with the original frame, sound and palette-flash timing (#145).
+- **Death animation in the right order:** spin, lean back, fall. The port leaned first, then spun (#143).
+- **Protection after a hit lasts 64 frames, not 32.** `DamageDelayTimer` counts game iterations (two
+  frames each). This also halves the drain rate of gas, deep water and electric floors, as in the ROM.
+- **The Shotgunner's blast has its fourth, widest frame** (#142).
+
+### Notes
+- Floor items were already the original art: the ROM draws them from the same icons as the HUD (#144).
+- New suite `web/art.headless.mjs` decodes the exported PNGs and checks their pixels against ROM values.
+
 ## 0.11.10 — 2026-12-23
 
 ### Fixed

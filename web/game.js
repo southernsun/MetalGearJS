@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.10';
+const APP_VERSION = '0.11.11';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -165,7 +165,7 @@ const TOUCH_DAMAGE  = actorTouchDmg(ID_GUARD_SLOW);   // ActorTouchDamage[ID_GUA
 const GUARD_TOUCH_SHAPE = { offY: 0, distY: 8, offX: 0, distX: 12 };
 const BULLET_DAMAGE = actorTouchDmg(ID_GUARD_BULLET); // ActorTouchDamage[ID_GUARD_BULLET] = 8 (was a flat
                                       //   2 — the ROM value is 8; #48 corrects every enemy bullet to 8)
-const INVULN_TICKS  = 0x20;           // DamageDelayTimer: i-frames after any enemy hit (32 @ 60Hz)
+const INVULN_TICKS  = 0x20;           // DamageDelayTimer: i-frames after any enemy hit (32 ROM iterations)
 const SNAKE_MAX_LIFE = 0x18;          // InitPlayerVars starting life (24); MaxLife also 24 this slice
 const DEAD_TICKS = 0x80;              // DeadTimer: dead-state countdown before the GAME OVER screen (128 @ 60Hz)
 const GAME_OVER_TICKS = 0x100;       // GS_GameOver F5 window — the ROM waits for the game-over music to
@@ -502,7 +502,7 @@ async function loadAssets() {
   itemsData = iData;
 
   // Load the door sprite PNGs referenced by door-gfx.json.
-  const doorPngs = [...new Set(Object.values(doorGfx).flatMap((g) => [g.img, g.gogglesImg]).filter(Boolean))];
+  const doorPngs = [...new Set(Object.values(doorGfx).flatMap((g) => [g.img, g.gogglesImg, g.darkImg, ...Object.values(g.byPal || {})]).filter(Boolean))];
   await Promise.all(doorPngs.map(async (name) => doorImages.set(name, await loadImage('assets/' + name))));
 
   // Preload every room in the manifest so transitions are instant + synchronous. The
@@ -3158,8 +3158,10 @@ function drawOnePrisoner(p) {
   ctx.fillStyle = '#caa07a'; ctx.fillRect(x - 4, y - 20, 8, 6);
 }
 
-// Floor items drawn from the HUD icon sheet (same GfxItems family as the ROM's dedicated
-// WeaponGfxXY/ItemGfxXY bitmaps — a floor-item export would replace this: #144).
+// Floor items (DrawRoomItems, logic/drawitemsinroom.asm). The ROM copies them from the SAME VRAM icons as
+// the HUD: WeaponGfxXY for ids 1-8, ItemGfxXY[id - 9] above; 32x16 when the X word is even, else 16x16;
+// transparent copy (VDP_Copy_Dot, op 48h) at the item's X,Y. hud-icons.png is exported from those two
+// tables with colour 0 transparent, so it IS the floor-item art. (#144)
 function drawRoomItems() {
   for (const it of roomItems) {
     if (!it) continue;
@@ -3177,8 +3179,12 @@ function buildDoors(n) {
     const g = doorGfx[String(d.type)] || { img: null, w: 16, h: 16, offX: 0, offY: 0, shear: 0 };
     return {
       id: d.id, type: d.type, lock: d.lock || 0, dest: d.dest,
-      img: g.img ? doorImages.get(g.img) : null, imgName: g.img || null,
-      // RoomPalette10 variant for the infrared goggles (#141); null until the door export emits it.
+      // Doors are drawn with the ROOM's palette (SetRoomPal slots 1/3/5/9): 'pal' = IdsRoomPal picks
+      // the matching export; g.img is the RoomPalette0 rendering. (#141)
+      img: g.img ? (doorImages.get((g.byPal && g.byPal[d.pal]) || g.img) || doorImages.get(g.img)) : null,
+      imgName: g.img || null, room: n,
+      darkImg: g.darkImg ? (doorImages.get(g.darkImg) || null) : null,   // RoomPalette11: unlit dark rooms
+      // RoomPalette10 variant for the infrared goggles (#141).
       gogglesImg: g.gogglesImg ? (doorImages.get(g.gogglesImg) || null) : null,
       rect: doorCollRect(d.type, d.x, d.y),                          // collision/touch footprint
       // The entry trigger is the per-type DoorOpenEnterDat zone (door-types.json enter* fields),
@@ -3781,6 +3787,7 @@ const LADDER_CLIMB_SPEED = SPEED / 2;                            // climb = half
 let escaped = false;                                             // LeavedOuterHeaven
 let endingStatus = 0, endingCnt = 0, endingTimer = 0;            // EndingStatus / EndingCnt / DestructTimer
 let endingRadio = false;                                        // the ending's radio segment
+let endBlastFrame = -1, endBlastFlash = false;   // what EndingExplosion last drew / which palette is set
 let endExplodeImg = null, endExplodeFlashImg = null, endExplodeMeta = null;   // EndingExplosion tile atlas (+ flash variant)
 
 // ---- Water (ChkWater/ChkWaterTiles, Banks0123.asm) -----------------------------------------
@@ -7763,7 +7770,9 @@ function update() {
 
   flushRoomEntryInit();   // SetupEnemyRoom, now that Snake sits at the room's entry point (#113)
   updateDoors();   // advance door open animations + refresh the enter latch
-  if (snake.invulnTimer > 0) snake.invulnTimer--;   // post-hit i-frames (DamageDelayTimer)
+  // DamageDelayTimer: PlayModeLogic decrements it once per ROM ITERATION (Banks0123.asm:12154), not per
+  // 60Hz tick, so the 20h after a hit last 64 ticks (audit-gap-analysis.md, failure mode 5).
+  if (snake.invulnTimer > 0 && (tickCounter & 1) === 0) snake.invulnTimer--;
 
   // PlayerControlLogic: dispatch on the player's control mode (Banks0123.asm; CONTROL_* Enums.asm).
   // NORMAL (walk) and PUNCH are implemented here; ladder/water/box modes plug in as later branches.
@@ -8093,8 +8102,8 @@ function snapToLadderColumn() {
 // SetLeavedOuterH: reaching the top of room 226 escapes Outer Heaven (flag + banner; the full
 // ending scene is out of scope). Freeze control.
 // SetLeavedOuterH -> EndingSetup (logic/ending.asm): reaching the top of room 226 ends the game.
-// The ROM cinematic, ported faithfully in sequence (two assets are stand-ins, #145 — the
-// ExploxionTiles frames are a flash, and the ending "room 251" tileset is a black backdrop):
+// The ROM cinematic. "Room 251" is not a room: EndingSetup clears the screen and only loads that id's
+// tileset and palette, so the black backdrop IS the original picture (#145). Sequence:
 //   run + the final countdown -> Outer Heaven explodes -> Snake's radio report (text 155) ->
 //   auto-tune to the news 120.77 -> KNK news (text 31) -> ending music + STAFF (text 45) ->
 //   fade -> Big Boss's threat (text 15) -> back to the title.
@@ -8104,7 +8113,8 @@ function escapeEnding() {
   endingStatus = 0; endingCnt = 0; endingTimer = 200;   // DestructTimer 0x200 (the ending run)
   endingRadio = false;
   radioFreq = 0x13; radioLedCnt = 0; radioCmd = 0;       // FREQ_BIGBOSS_BUILDING2
-  snake.x = 0x80; snake.y = 0x80; snake.dir = 'left'; snake.state = 'walk';
+  snake.x = 0x80; snake.y = 0x80; snake.dir = 'down'; snake.state = 'walk';   // runs towards the camera
+  endBlastFrame = -1; endBlastFlash = false;
   stopAreaMusic(); stopAlert(); stopBossMusic();
 }
 const bcdInc = (b) => { let lo = (b & 15) + 1, hi = b >> 4; if (lo > 9) { lo = 0; hi++; } return ((hi > 9 ? 0 : hi) << 4) | lo; };
@@ -8123,27 +8133,33 @@ function endEnding() {
   gameState = 'title'; titlePhase = 'ready'; titleIdle = 0;
   titleClear(); drawLogoParked();
 }
-// EndingLogic (logic/ending.asm) — runs at the ROM iteration rate. The text states fire setText
-// and advance the status; while the text plays gameState is 'text' and resumes here on close.
+// EndingLogic (logic/ending.asm). GS_Ending runs from the 60Hz interrupt, and InterruptTick only skips a
+// frame when the previous iteration overran; with one sprite and no actors this one fits, so an iteration
+// is ONE tick here (gameplay's is two). Derived, not measured — but it agrees with the data: the blast
+// SFX starts at EndingCnt = E8h (232) and lasts 3.86 s = 232 frames, ending exactly with the counter.
+// The text states fire setText and advance the status; while the text plays gameState is 'text' and
+// resumes here on close.
 function endingTick() {
-  if ((tickCounter & 1) !== 0) return;
   switch (endingStatus) {
     case 0:                                             // EndingEscaping: run + the countdown
       endingSnakeRun();
-      if (--endingTimer <= 0) { endingTimer = 0; endingStatus = 1; endingCnt = 0x40; endExplode(); }
+      if (--endingTimer <= 0) { endingTimer = 0; endingStatus = 1; endingCnt = 0; }   // EndingTimerEnd: 0 wraps -> 256
       return;
-    case 1:                                             // explosion 1 (Snake STOPS + turns to watch — SnakeSprId 0)
-      if (--endingCnt <= 0) { endingStatus = 2; endingCnt = 0x18; }
+    case 1:                                             // explosion 1, behind Snake, who keeps running
+      endingSnakeRun();
+      if (endingExplosionTick()) { endingStatus = 2; endingCnt = 0x80; endBlastFrame = -1; }   // FillRect erases it
       return;
-    case 2:                                             // Snake stares back
-      if (--endingCnt <= 0) { endingStatus = 3; endingCnt = 0x30; endExplode(); }
+    case 2:                                             // Snake stares back (SnakeSprId 0 = up)
+      if (--endingCnt <= 0) { endingStatus = 3; endingCnt = 0; }
       return;
-    case 3:                                             // explosion 2; the radio waits ~the SFX length (0x30+0x44 iters ~30Hz ~ the 3.86s wav)
-      if (--endingCnt <= 0) { endingStatus = 4; endingCnt = 0x44; }
+    case 3:                                             // explosion 2. EndingLogic4 then waits for the SFX,
+      if (endingExplosionTick()) {                      // which has just ended (see above): draw the radio
+        endingStatus = 4; endingCnt = 0x40; endingRadio = true; radioLedCnt = 0;
+      }
       return;
-    case 4:                                             // draw the radio, then Snake's report
+    case 4:                                             // EndingLogic5: 40h with the radio up, then SEND + Snake's report
       if (--endingCnt > 0) return;
-      endingRadio = true; radioCmd = 1; radioLedCnt = 0;
+      radioCmd = 1;
       setText(155, 2); endingStatus = 5;                // "METAL GEAR'S DESTRUCTION IS A SUCCESS..."
       return;
     case 5:                                             // EndingLogic7: auto-tune to the news 120.77
@@ -8165,7 +8181,7 @@ function endingTick() {
       endingRadio = false; stopAreaMusic(); captureFade = 1; endingStatus = 9;
       return;
     case 9:                                             // FadeOutLogic (3-bit steps, TickCounter&3)
-      if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x40; }
+      if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x70; }
       return;
     case 10:                                            // wait, then Big Boss's threat
       if (--endingCnt <= 0) { setText(15, 2); endingStatus = 11; }      // "I'LL NEVER DIE..."
@@ -8178,6 +8194,20 @@ function endingTick() {
 // EndingSnakeRun (ending.asm:401-404): PlayerXdec -= 8 on the 16-bit 8.8 fixed-point X = 0.03125 px per
 // iteration — a near-still creep (Snake runs in place), NOT the old 0.5 px/tick (which was 16x too fast).
 function endingSnakeRun() { snake.x -= 8 / 256; }
+// EndingExplosion (ending.asm:440). EndingCnt counts down from 256: SFX at E8h, ExploxionTiles1/2/3 at
+// E0h/D0h/C0h, and from there every 8th count sets RoomPalette15 (bit 4 set) or RoomPalette13 (clear).
+// The tiles stay in VRAM, so the last frame drawn persists. Returns true when the counter reaches 0.
+function endingExplosionTick() {
+  endingCnt = (endingCnt - 1) & 0xFF;
+  const c = endingCnt;
+  if (c === 0) return true;
+  if (c === 0xE8) endExplode();
+  else if (c === 0xE0) endBlastFrame = 0;
+  else if (c === 0xD0) endBlastFrame = 1;
+  else if (c === 0xC0) endBlastFrame = 2;
+  else if (c < 0xC0 && (c & 7) === 0) endBlastFlash = (c & 0x10) !== 0;
+  return false;
+}
 
 // ---- Rendering -------------------------------------------------------------
 // PlayerAnimation -> sprite key (the ROM's SetSpr* selection). NORMAL/PUNCH use the existing
@@ -8201,11 +8231,13 @@ function playerSpriteKey() {
   }
 }
 
-// Snake's death animation, driven by deadTimer (SetSprDead): leaned back, then a spin (the four
-// facings cycling; the real sprites 0x39-0x3C are not decoded yet, #143), then the final dead frame.
+// Snake's death animation (SetSprDead, Banks0123.asm:9886), driven by DeadTimer counting down from 80h:
+//   >= 70h  the spin: `and 0Ch` / rra / rra+c = ((t >> 2) & 3) * 3, sprites 0/3/6/9 = up/down/left/right idle
+//   >= 40h  sprite 41, leaned back
+//   <  40h  sprite 43, dead on the floor (#143)
 function deadFrameKey() {
-  if (deadTimer > 64) return 'die-lean';
-  if (deadTimer > 10) return ['up-idle', 'right-idle', 'down-idle', 'left-idle'][(deadTimer >> 2) % 4];
+  if (deadTimer >= 0x70) return ['up-idle', 'down-idle', 'left-idle', 'right-idle'][(deadTimer >> 2) & 3];
+  if (deadTimer >= 0x40) return 'die-lean';
   return 'die-dead';
 }
 
@@ -8725,13 +8757,13 @@ function draw() {
   drawGrenadeTarget();                            // the grenade-launcher aim crosshair
 
   // Snake's frame. While the post-hit i-frame timer is non-zero, the sprite flashes red on alternate
-  // ticks — faithful to SetSnakeSprCol (Banks0123.asm:5489): TickCounter bit 0 == 0 -> SnakeAttrDamage
+  // ITERATIONS (2 ticks each) — SetSnakeSprCol (Banks0123.asm:5489): TickCounter bit 0 == 0 -> SnakeAttrDamage
   // (the red "damage-" frame), else normal colours. Gated only on the timer, so it covers every damage
   // source (guard contact, bullets, deep-water drain). The ROM never hides the sprite — no blink.
   const a = assets.atlas;
   const dead = gameState === 'dead';
   const key = dead ? deadFrameKey() : playerSpriteKey();
-  const flash = !dead && snake.invulnTimer > 0 && (tickCounter & 1) === 0;   // red on even ticks
+  const flash = !dead && snake.invulnTimer > 0 && (tickCounter & 2) === 0;   // red on even iterations
   const drawKey = flash ? ('damage-' + key) : key;
   const f = a.frames[drawKey] || a.frames[key] || a.frames[snake.dir + '-idle'];
   if (f) {
@@ -8750,15 +8782,16 @@ function draw() {
 
 // The escape ending (EndingLogic) — black backdrop with Snake running, the explosion flash, the
 // final countdown, and (status 10-11) Big Boss's threat text. Radio segments go through
-// drawRadioScreen instead. The ExploxionTiles explosion is rendered for real (drawEndingExplosion);
-// the ending room 251 BACKDROP is still a plain black field (documented).
+// drawRadioScreen instead. Black is the ROM's own backdrop here (EndingSetup: ClearScreen). (#145)
 function drawEnding() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
   drawEndingExplosion();                                       // EndingExplosion: the real ExploxionTiles frames + the palette flash
-  if (endingStatus <= 3 && assets.atlas && assets.sheet) {     // EndingSnakeRun: run left (status 0), then
-    const a = assets.atlas;                                    // STOP + turn to watch the blast (SnakeSprId 0)
-    const key = endingStatus === 0 ? ('left-' + ((tickCounter & 16) ? 'walk1' : 'walk2')) : 'right-idle';
-    const f = a.frames[key] || a.frames['left-idle'];
+  if (endingStatus <= 3 && assets.atlas && assets.sheet) {
+    // EndingSnakeRun (statuses 0-1): SnakeSprId 4/5 = SprSnakeDown1/2 on TickCounter bit 3 — Snake runs
+    // TOWARDS the camera with the blast behind. Statuses 2-3: SnakeSprId 0 = SprSnakeUp, looking back at it.
+    const a = assets.atlas;
+    const key = endingStatus <= 1 ? ((tickCounter & 8) ? 'down-walk2' : 'down-walk1') : 'up-idle';
+    const f = a.frames[key];
     if (f) ctx.drawImage(assets.sheet, f.x, f.y, a.frameWidth, a.frameHeight,
       Math.round(snake.x - a.anchorX), Math.round(snake.y - a.anchorY), a.frameWidth, a.frameHeight);
   }
@@ -8768,22 +8801,13 @@ function drawEnding() {
   }
   drawTextWindow();                                           // Big Boss's threat (text 15) etc.
 }
-// EndingExplosion (ending.asm:418): the blast grows ExploxionTiles1->2->3 (small/med/big) at the ROM
-// pixel positions, persisting, while the palette strobes RoomPalette13<->15 (slots 1/3/8/9). The port
-// runs the two ending blasts in statuses 1 and 3; the frame index grows over each, and the base/flash
-// atlases swap on the strobe. Tiles + palettes from RoomViewer --export-ending.
+// Draws what endingExplosionTick last put on screen, with the RoomPalette13 or 15 atlas. Tiles +
+// palettes from RoomViewer --export-ending.
 function drawEndingExplosion() {
   if (!endExplodeMeta || !endExplodeImg) return;
-  let fi;
-  if (endingStatus === 1 || endingStatus === 3) {              // the blast grows small -> big
-    const total = endingStatus === 1 ? 0x40 : 0x30;
-    const prog = total - endingCnt;                            // ticks elapsed in this blast
-    fi = prog < 0x10 ? 0 : prog < (endingStatus === 1 ? 0x20 : 0x18) ? 1 : 2;
-  } else if (endingStatus === 4 && !endingRadio) {
-    fi = 2;                                                    // the big blast PERSISTS until the radio draws (ROM: the tiles stay in VRAM)
-  } else return;
-  const img = ((tickCounter & 8) && endExplodeFlashImg) ? endExplodeFlashImg : endExplodeImg;
-  const fr = endExplodeMeta.frames[fi]; if (!fr) return;
+  if (endBlastFrame < 0) return;
+  const img = (endBlastFlash && endExplodeFlashImg) ? endExplodeFlashImg : endExplodeImg;
+  const fr = endExplodeMeta.frames[endBlastFrame]; if (!fr) return;
   const ts = endExplodeMeta.tile || 8, atlas = endExplodeMeta.atlas || {};
   for (let r = 0; r < fr.rows; r++)
     for (let c = 0; c < fr.cols; c++) {
@@ -8922,7 +8946,10 @@ function drawDoors() {
                          ctx.save(); ctx.filter = 'grayscale(1)'; }
   for (const d of activeDoors) {
     if (d.open || !d.img) continue;
-    const dImg = (infrared && d.gogglesImg) || d.img;          // RoomPalette10 variant under the goggles (#141)
+    // SetRoomPal: a dark room is black unless the flashlight is selected (ChkFlashLight runs instead of
+    // ChkGogglesPal there, so the goggles do not help); elsewhere the goggles select RoomPalette10. (#141)
+    const unlit = DARK_ROOMS.has(d.room) && selectedItem !== SELECTED_FLASHLIGHT;
+    const dImg = (unlit && d.darkImg) || (infrared && d.gogglesImg) || d.img;
     const s = d.srect, shear = d.shear;
     const prog = d.opening ? 1 - d.openTimer / (d.openTotal || DOOR_OPEN_TICKS) : 0;  // 0 closed .. 1 open
 

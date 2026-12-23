@@ -455,7 +455,51 @@ internal static class Program
     /// </summary>
     private static void ExportDoorGfx(Render.RoomRenderer renderer, GameData data, string outDir)
     {
-        var palette = renderer.BuildScene(0).Palette;  // building palette (our cluster)
+        var palette = renderer.BuildScene(0).Palette;  // the default variant (RoomPalette0)
+
+        // Doors and walls are drawn with the ROOM's palette (slots 1/3/5/9, SetRoomPal), so each
+        // graphic is exported once per palette it is seen under, plus the goggles view
+        // (RoomPalette10) and, for the unlit dark rooms, RoomPalette11. See #141.
+        var darkRoomSet = new HashSet<int> { 123, 124, 125, 220, 221 };
+        var palsOfType = new Dictionary<int, SortedSet<int>>();
+        var typesInDark = new HashSet<int>();
+        for (int r = 0; r <= 250; r++)
+        {
+            if (!data.RoomDefined(r)) continue;
+            foreach (var d in data.Doors(r))
+            {
+                if (!palsOfType.TryGetValue(d.Type, out var set)) palsOfType[d.Type] = set = new SortedSet<int>();
+                set.Add(data.PaletteId(r));
+                if (darkRoomSet.Contains(r)) typesInDark.Add(d.Type);
+            }
+        }
+        Render.Palette PaletteWith(byte[] block)
+        {
+            var p = new Render.Palette();
+            p.ApplyOverrides(data.BasePaletteBlock());
+            p.ApplyOverrides(block);
+            return p;
+        }
+        var variantJson = new Dictionary<int, string>();
+        void SaveVariants(int type, string file, int defaultPal, Func<Render.Palette, System.Drawing.Bitmap> render)
+        {
+            string stem = Path.GetFileNameWithoutExtension(file);
+            string Save(string suffix, byte[] block)
+            {
+                string name = $"{stem}.{suffix}.png";
+                using var bmp = render(PaletteWith(block));
+                bmp.Save(Path.Combine(outDir, name), System.Drawing.Imaging.ImageFormat.Png);
+                return name;
+            }
+            var byPal = new List<string>();
+            if (palsOfType.TryGetValue(type, out var pals))
+                foreach (int p in pals)
+                    if (p != defaultPal) byPal.Add($"\"{p}\":\"{Save("p" + p, data.RoomPaletteBlock(p))}\"");
+            string json = byPal.Count > 0 ? ",\"byPal\":{" + string.Join(",", byPal) + "}" : "";
+            json += $",\"gogglesImg\":\"{Save("goggles", data.Asm.Bytes("RoomPalette10"))}\"";
+            if (typesInDark.Contains(type)) json += $",\"darkImg\":\"{Save("dark", data.Asm.Bytes("RoomPalette11"))}\"";
+            variantJson[type] = json;
+        }
 
         // name, label, tilesW, tilesH, used width, used height, source crop X.
         // The north door's 4-tile (32px) GfxDoorFront is an 8px jamb + 16px door + 8px jamb;
@@ -470,11 +514,13 @@ internal static class Program
             // 24x32 of the 4x4-tile GfxDoorElevator (loaded by LoadGfxDoors, Banks0123.asm:2720).
             ("door-elevator.png", "GfxDoorElevator", 4, 4, 24, 32, 4),
         };
-        foreach (var d in doors)
+        for (int di = 0; di < doors.Length; di++)          // door types 1-5, in order
         {
+            var d = doors[di];
             byte[] gfx = data.Gfx(d.label);
             using var bmp = DecodeDoor4bpp(gfx, d.tw, d.th, d.w, d.h, palette, d.sx);
             bmp.Save(Path.Combine(outDir, d.file), System.Drawing.Imaging.ImageFormat.Png);
+            SaveVariants(di + 1, d.file, data.PaletteId(0), p => DecodeDoor4bpp(gfx, d.tw, d.th, d.w, d.h, p, d.sx));
         }
 
         // The prison/cell walls (DrawWallPrison*, drawdoors.asm:262-281) are TILE BLOCKS from
@@ -511,16 +557,22 @@ internal static class Program
                 }
                 wallSolid[type] = "[" + string.Join(",", rowsOut) + "]";
             }
-            using var bmp = new System.Drawing.Bitmap(cols * 8, rows * 8, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            for (int r = 0; r < rows; r++)
-                for (int c = 0; c < cols; c++)
-                {
-                    var t = scene.Tiles[m[2 + r * cols + c]];
-                    for (int y = 0; y < 8; y++)
-                        for (int x = 0; x < 8; x++)
-                            bmp.SetPixel(c * 8 + x, r * 8 + y, scene.Palette[t.Get(x, y)]);
-                }
-            bmp.Save(Path.Combine(outDir, file), System.Drawing.Imaging.ImageFormat.Png);
+            System.Drawing.Bitmap Render_(Render.Palette pal)
+            {
+                var bmp = new System.Drawing.Bitmap(cols * 8, rows * 8, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < cols; c++)
+                    {
+                        var t = scene.Tiles[m[2 + r * cols + c]];
+                        for (int y = 0; y < 8; y++)
+                            for (int x = 0; x < 8; x++)
+                                bmp.SetPixel(c * 8 + x, r * 8 + y, pal[t.Get(x, y)]);
+                    }
+                return bmp;
+            }
+            using (var bmp = Render_(scene.Palette))
+                bmp.Save(Path.Combine(outDir, file), System.Drawing.Imaging.ImageFormat.Png);
+            if (type > 0) SaveVariants(type, file, data.PaletteId(room), Render_);
         }
         if (data.RoomDefined(165))
         {
@@ -580,6 +632,8 @@ internal static class Program
             string body = g.body;
             if (wallSolid.TryGetValue(g.type, out var mask))
                 body = body.Substring(0, body.Length - 1) + ",\"solid\":" + mask + "}";
+            if (variantJson.TryGetValue(g.type, out var extra))
+                body = body.Substring(0, body.Length - 1) + extra + "}";
             dg.Append("  \"").Append(g.type).Append("\": ").Append(body)
               .Append(i == gfxRows.Length - 1 ? "\n" : ",\n");
         }
@@ -1268,7 +1322,8 @@ internal static class Program
                   .Append(",\"lock\":").Append(LockOf(d.Id));
                 if (OpenOf(d.Id)) sb.Append(",\"open\":true");
                 sb.Append(",\"x\":").Append(d.X).Append(",\"y\":").Append(d.Y)
-                  .Append(",\"dest\":").Append(d.Dest).Append('}');
+                  .Append(",\"dest\":").Append(d.Dest)
+                  .Append(",\"pal\":").Append(data.PaletteId(room)).Append('}');   // IdsRoomPal: picks door-gfx byPal
             }
             sb.Append(']');
         }

@@ -86,16 +86,19 @@ const test = `
   fireQueued = true; chkWeaponShot();
   __check('no shot fired at 0 ammo', playerShots.length === before, 'len=' + playerShots.length);
 
-  // --- Red flash: damage- frame on even ticks while invuln, normal otherwise ---
+  // --- Red flash (TickCounter bit 0, i.e. per 2-tick iteration): damage- frame on even iterations while invuln, normal otherwise ---
   snake.invulnTimer = 10;
   tickCounter = 0; __calls.length = 0; draw();      // even tick + invuln -> red
   const kEvenHurt = lastSnakeKey();
-  tickCounter = 1; __calls.length = 0; draw();      // odd tick + invuln -> normal
+  tickCounter = 1; __calls.length = 0; draw();      // still the same iteration -> red
+  const kSameIter = lastSnakeKey();
+  tickCounter = 2; __calls.length = 0; draw();      // odd iteration + invuln -> normal
   const kOddHurt = lastSnakeKey();
   snake.invulnTimer = 0; tickCounter = 0; __calls.length = 0; draw();  // no invuln -> normal
   const kNoHurt = lastSnakeKey();
   __check('flash: red frame on even tick while invuln', kEvenHurt && kEvenHurt.startsWith('damage-'), 'key=' + kEvenHurt);
-  __check('flash: normal frame on odd tick', kOddHurt && !kOddHurt.startsWith('damage-'), 'key=' + kOddHurt);
+  __check('flash: one colour per iteration (ticks 0 and 1 match)', kSameIter === kEvenHurt, 'key=' + kSameIter);
+  __check('flash: normal frame on odd iteration', kOddHurt && !kOddHurt.startsWith('damage-'), 'key=' + kOddHurt);
   __check('flash: normal frame when not invuln', kNoHurt && !kNoHurt.startsWith('damage-'), 'key=' + kNoHurt);
 
   // --- Life bar width tracks Life against 0x30 ---

@@ -59,6 +59,12 @@ const test = `
   reset(); snake.x=120; snake.y=107; chkTouchGuard();   // 7 < 8
   __check('Y 7px touches', guard.touched===true);
 
+  // --- DamageDelayTimer runs per ROM iteration: 20h after a hit = 64 ticks through the real update() ---
+  reset(); guardsData = {}; buildGuardRaw(0); tickCounter = 0; damage(1);
+  let iTicks = 0; while (snake.invulnTimer > 0 && iTicks < 500) { update(); iTicks++; }
+  __check('a hit protects Snake for 20h iterations = 64 ticks', iTicks >= 63 && iTicks <= 64, 'ticks=' + iTicks);
+  tickCounter = 0;
+
   // --- touching a PATROL guard damages Snake and raises the alarm ---
   reset(); snake.x=124; snake.y=100; tick();
   __check('patrol touch: Snake loses 2 life', snake.life===22, 'life='+snake.life);

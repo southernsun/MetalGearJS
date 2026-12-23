@@ -226,8 +226,11 @@ boundaries so a punch still costs a breakable wall 8 life. `touch.headless.mjs` 
 The differential trace (`docs/tools/differential-trace.md`) is now the check for this whole class.
 
 **Standing cause:** any counter the ROM decrements once per iteration but the port decrements on a
-per-tick path. Suspect next: `DamageDelayTimer` (`PlayModeLogic` decrement, port `INVULN_TICKS =
-0x20` decremented every tick) — needs a recording where Snake takes a hit to confirm.
+per-tick path. `DamageDelayTimer` was the next suspect and was one: `PlayModeLogic` decrements it in the
+same pass that runs the punch counter, so its 20h is 64 ticks, not 32. Fixed in 0.11.11;
+`touch.headless.mjs` times it through the real `update()`. Still **unmeasured**: the rate of `DeadLogic`
+(`DeadTimer` 80h, ported as 128 ticks) and `EndingLogic` (ported as one iteration per tick). Both are light
+enough to fit in one frame, but only a recording can prove it.
 
 ---
 
@@ -240,6 +243,13 @@ per-tick path. Suspect next: `DamageDelayTimer` (`PlayModeLogic` decrement, port
   an encoding turns out different from its comment, grep every other reader of that field.
 - **Telescope actors (#87).** The suite replaced `binocSnapshot` with a stub, so nothing noticed that the
   real one only collected guards. It now peeks room 5's real neighbours with the real `actors.json`.
+- **Door colours (#141).** Every door PNG was rendered with room 0's palette. The exporter was only ever
+  compared with itself, and the reference screenshots in `room_images/` show rooms with their doors open, so
+  no comparison contained a door. `art.headless.mjs` now checks the pixels of each variant against
+  `palettes.asm`. **Rule:** an export that depends on a palette must say which rooms it is valid for.
+- **Ending and death poses (#143, #145).** Both issues were filed as "missing art", so the *sequence* was
+  never compared: the death spin came after the lean, and Snake ran left instead of towards the camera. The
+  ending test only checked the order of the texts. Both are now asserted per counter value.
 - **Demo abort (#10).** The suite only let demos run to their end. It now aborts one mid-text.
 
 ---

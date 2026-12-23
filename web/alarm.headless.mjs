@@ -343,6 +343,48 @@ const test = `
   __check('#39 a high RNG roll does NOT stop (keeps walking)', g39b.lookPhase === 0);
   Math.random = _rnd;
 
+  // ===== #100 the guard timers last ROM iterations (2 ticks each), not ticks =====
+  // Steps EVERY 60Hz tick, odd ones included: the #39 test above only visits even ticks, so it
+  // would pass with the (tickCounter & 1) gates removed. Starting on an odd tick makes N
+  // iterations take exactly 2N ticks.
+  const ticksUntil = (done) => {
+    let n = 0;
+    do { updateGuard(); tickCounter = (tickCounter + 1) & 0xff; n++; } while (!done() && n < 2000);
+    return n;
+  };
+  Math.random = () => 0.1;                                      // ChkWaitPathPoint STOPS
+  buildGuard(0); const g100 = guards[0];
+  tickCounter = 0; updateGuard(); tickCounter = 1;              // reach point 0 -> look phase 1
+  const turn = ticksUntil(() => g100.lookPhase === 2);
+  __check('#100 GuardPatrolTurn holds for Wait = 0x10 iterations (32 ticks)', turn === 32, 'ticks=' + turn);
+  const wait = ticksUntil(() => g100.lookPhase === 0);
+  __check('#100 GuardPatrolWait holds for Wait = 0x10 iterations (32 ticks)', wait === 32, 'ticks=' + wait);
+
+  guardsData = { '0': { x: 100, y: 100, dir: 'down', sleeping: true, path: [[100,100]] } };
+  buildGuard(0); const z100 = guards[0];
+  tickCounter = 1;
+  const slept = ticksUntil(() => !z100.asleep);
+  __check('#100 GuardSleeping: SleepingTime 0 = 256 iterations (512 ticks)', slept === 512, 'ticks=' + slept);
+  __check('#100 ...and he wakes by himself, without an alarm', alertMode === false);
+  const awake = ticksUntil(() => z100.asleep);
+  __check('#100 ChkSleepyGuard: AwakeTime 0xC0 = 192 iterations (384 ticks)', awake === 384, 'ticks=' + awake);
+  const again = ticksUntil(() => !z100.asleep);
+  __check('#100 the next sleep lasts 256 iterations again', again === 512, 'ticks=' + again);
+  // InitGuard (rooms 26/85/138): he starts awake for a random 5 or 40h iterations, then GuardSleeping
+  // seeds 0C0h for every later awake span.
+  guardsData = { '0': { x: 100, y: 100, dir: 'down', sleeping: true, sleepAwake: true, path: [[100,100]] } };
+  for (const [name, r, iters] of [['short', 0, 5], ['long', 1 / 256, 0x40]]) {   // R = 0 / 1
+    Math.random = () => r;
+    buildGuard(0); const f100 = guards[0]; tickCounter = 1;
+    const first = f100.asleep ? 0 : ticksUntil(() => f100.asleep);
+    __check('InitGuard: the ' + name + ' first awake span is ' + iters + ' iterations', first === 2 * iters, 'ticks=' + first);
+    ticksUntil(() => !f100.asleep);
+    const later = ticksUntil(() => f100.asleep);
+    __check('...and after a sleep he stays awake for 0xC0 iterations (' + name + ')', later === 384, 'ticks=' + later);
+  }
+  tickCounter = 0;                                              // back to even: later checks step on it
+  Math.random = _rnd;
+
   actorsData = null;
 
   // ===== #12 the alert LEVEL for the reported room 128 =====

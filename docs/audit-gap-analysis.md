@@ -144,6 +144,17 @@ stale-asset fallback rather than the real masks.
 
 **Rule:** assert the behaviour a player would observe, not the helper that implements it.
 
+**Same lesson, #100 (guard timers at 2x speed):** the fix shipped without a test that could fail. The
+sleepy timers had none, and the #39 look-pause test advanced `tickCounter` by 2, so it only visited
+the even ticks the fix lets through and passed with or without it. `alarm.headless.mjs` now steps
+every tick and asserts the durations; removing any of the three gates fails it. **Rule:** a test for
+an iteration gate must also step the ticks the gate is meant to skip.
+
+**Found alongside it, the first awake span:** `InitGuard2` seeds `AwakeTime` with 5 or 40h, but the port
+used the 0C0h from `GuardSleeping` for both. The #100 audit row compared the timers' *rate* and cited
+only `guard.asm`; the initial seed is in `Banks0123.asm` (failure mode 1 again). **Rule:** when auditing
+a timer, grep the field for *every* write (`ld (ix+ACTOR.AwakeTime)`), not only its decrement.
+
 ### 2026-12 code review: hand-sized hit boxes (same failure mode)
 
 A port-wide review grepped every `Math.abs(… - snake.x/y) < N` test and looked each actor up in

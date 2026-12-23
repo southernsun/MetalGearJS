@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.8';
+const APP_VERSION = '0.11.9';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -5499,7 +5499,8 @@ const ROOM_SHOT_SECURE = new Set([                                              
   5, 6, 9, 10, 20, 29, 37, 50, 64, 65, 66, 67, 68, 71, 83, 102, 103, 110, 119, 120, 150, 193, 208, 209,
   54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 93, 94, 95, 96, 97, 98, 99, 100, 101, 111, 112, 113, 114, 115,
   116, 118, 123, 124, 125, 220, 221]);
-const SLEEPY_AWAKE_TICKS = 0xC0;      // ChkSleepyGuard/GuardWakeUp: awake span before dozing off (192)
+const SLEEPY_AWAKE_TICKS = 0xC0;      // GuardSleeping: AwakeTime re-seeded when he wakes (192)
+const SLEEPY_FIRST_AWAKE = [5, 0x40]; // InitGuard: AwakeTime on room entry, short/long picked by R bit 0
 const SLEEPY_SLEEP_TICKS = 256;       // GuardSleeping: SleepingTime (ld (SleepingTime),0 -> 256)
 const ZZZ_FRAMES = [0, 1, 2, 1];      // AnimZzzFrames cycle (the Zzz rising)
 const ZZZ_ANIM_TICKS = 16;            // ticks per Zzz frame (AnimZzzSign mask 0x0F, SnoringSymbolLogic)
@@ -5640,7 +5641,9 @@ function makeGuard(g) {
     // Sleepy guard (ChkSleepyGuard): cycles awake<->asleep on timers. Rooms 26/85/138 (InitGuard
     // sleepy-by-room) start AWAKE then doze (sleepAwake); room 140's ID_SLEEPING_SIGN guard starts asleep.
     sleepy: !!g.sleeping, asleep: !!g.sleeping && !g.sleepAwake,
-    awakeTimer: SLEEPY_AWAKE_TICKS, sleepTimer: SLEEPY_SLEEP_TICKS, zzzFrame: 0, zzzTimer: 0,
+    // SetSleepyFlag/InitGuard2 (Banks0123.asm:6828-6840): `ld a,r / and 1` -> 0 = 5, 1 = 40h. Only the
+    // FIRST awake span; GuardSleeping seeds 0C0h for every later one.
+    awakeTimer: g.sleepAwake ? SLEEPY_FIRST_AWAKE[rndByte() & 1] : SLEEPY_AWAKE_TICKS, sleepTimer: SLEEPY_SLEEP_TICKS, zzzFrame: 0, zzzTimer: 0,
     alertSpawn: !!g.alert,                     // ID_GUARD_ALERT/REDALERT: born chasing
     redalert: !!g.redalert,                    // ID_GUARD_REDALERT: keeps its distance + double-shoots
     // DecRespawnGuards (Banks0123.asm:13214) spends a reinforcement from the kill budget ONLY when

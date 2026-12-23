@@ -19,6 +19,16 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.9 — 2026-12-23
+
+### Fixed
+- **Sleepy guards (rooms 26, 85, 138) doze off soon after you enter, as in the original.** Their first
+  awake span is a random 5 or 64 iterations (`InitGuard`); the port always used the 192 of later spans.
+
+### Added
+- **Tests for the guard timers fixed in #100**: the sleepy guard's sleep and awake spans and both halves
+  of the patrol look-pause must last their ROM iteration counts.
+
 ## 0.11.8 — 2026-12-23
 
 ### Fixed

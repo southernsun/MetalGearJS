@@ -93,7 +93,7 @@ const test = `
   doorsData={}; activeDoors=[]; itemsData={}; buildRoomItems(0);
   snake.life=24; snake.invulnTimer=0; poisoned=true; gameState='play';
   tickCounter=0; for (let i=0;i<0x100;i++) update();   // fires at tick 64/128/192/0 -> 4 drains
-  __check('poison drains 4 life over 0x100 ticks (every 0x40)', snake.life===20, 'life='+snake.life);
+  __check('#29 poison drains 2 life over 0x100 ticks (1 per 0x40 iterations = 0x80 ticks)', snake.life===22, 'life='+snake.life);
 
   // #97: entering room 69 issues an unconditional StopAlert so the uniform/"Come in" door flow can run
   alertMode=true; redAlertFlag=true; roomAlert=42; previousRoom=10; buildDesertSecurity(69);

@@ -19,6 +19,12 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.13 — 2026-12-23
+
+### Fixed
+- **Scorpion poison drains 1 life every 128 frames**, not every 64: the original counts 64 game iterations of
+  two frames each (#29). All other per-frame routines were checked for the same mistake; none was left.
+
 ## 0.11.12 — 2026-12-23
 
 ### Fixed

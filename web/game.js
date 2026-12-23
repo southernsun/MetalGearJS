@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.12';
+const APP_VERSION = '0.11.13';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -7830,11 +7830,10 @@ function update() {
   fakeMadnarTick();     // the room-189 trap
   destructTick();       // DecNukeTimer (the self-destruct countdown)
   // Poison (GS_Playing, Banks0123.asm:12197-12206): `TickCounter & 3Fh == 0` -> DecrementLife 1,
-  // i.e. 1 life every 0x40 iterations. Poison lives in the SAME PlayModeLogic loop as the i-frame
-  // timer (DamageDelayTimer 0x20) — exactly 2× its interval. The port runs this loop at 60Hz and
-  // uses the literal ROM counts for the rest of the damage subsystem (i-frames 0x20, gas 0x10,
-  // electric 8), so poison must too: mask 0x3F (was 0x7F = half-rate — broke the 2:1 ratio). (#29)
-  if (poisoned && (tickCounter & 0x3F) === 0) {
+  // i.e. 1 life every 0x40 ITERATIONS = 128 ticks here, hence mask 0x7F. Poison lives in the SAME
+  // PlayModeLogic loop as the i-frame timer, at exactly 2x its interval (0x40 to 0x20 iterations).
+  // #29 once kept that ratio by halving this one; the wrong half was the i-frame timer. (0.11.13)
+  if (poisoned && (tickCounter & 0x7F) === 0) {
     snake.life = Math.max(0, snake.life - 1);
     if (snake.life === 0) { enterDead(); return; }
   }

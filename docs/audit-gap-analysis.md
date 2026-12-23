@@ -245,6 +245,8 @@ enough to fit in one frame, but only a recording can prove it.
 A sweep of the remaining counters in 0.11.12 found five more, all "fixed" earlier by copying the ROM number:
 patrol walk frames (#58), the "!" sign (#57), the Zzz sign (#15), the punch stun and Snake's walk cycle.
 `regressions.headless.mjs` times each of them by stepping the real update functions.
+Poison (#29) was a sixth: it had been halved to keep its 2:1 ratio with the hit-protection timer, when that
+timer was the wrong one. **Rule:** a ratio between two values proves nothing about either of them.
 
 ---
 

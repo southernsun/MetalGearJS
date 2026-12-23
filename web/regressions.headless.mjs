@@ -94,6 +94,15 @@ const test = `;(function () {
     enter(240); snake.controlMod = CONTROL_ELEVATOR; snake.x = 220; snake.y = 0x34; hold('left'); step(); elevatorControl();
     C('#17 facing left inside the zone does not open it', !activeDoors.some((d) => d.open)); }
 
+  // #19 room 29 (RadioRoom_029): Big Boss's gas-mask warning by auto-tune, then Schneider on request
+  { const R = __A('radio.json'), p = __A('radiocalls.json')[29];
+    C('#19 room 29 rings, auto-tunes to Big Boss (text 25), and Schneider answers with 26', R.callRooms.includes(29) && p[0].freq === 0x85 && p[0].autoTune && p[0].textId === 25 && p[1].freq === 0x79 && p[1].waitCall && p[1].textId === 26, JSON.stringify(p));
+    C('#19 text 25 is the gas-mask warning', /GAS MASK/.test(JSON.stringify(textsData[25]))); }
+
+  // #2 ?norec keeps the background recorder off
+  { let streams = 0; MediaRecorder = class { static isTypeSupported() { return false; } start() {} }; canvas.captureStream = () => { streams++; return { getVideoTracks: () => [], getTracks: () => [] }; };
+    location.search = '?norec'; initBugReporter(); C('#2 ?norec starts no recorder', bugReporterAvailable() && streams === 0 && !bugSlots); location.search = ''; }
+
   // #21 the alerted guard's waits are iterations
   enter(4); { const g = guards[0]; alertMode = true; roomAlert = 4; enterAlert(g); alertRespawnTimer = 0; g.alertWait = 0x14;
     const n = ticksWhile(() => g.status === 'waitalert', () => updateGuardOne(g));

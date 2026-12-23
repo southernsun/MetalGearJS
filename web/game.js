@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.13';
+const APP_VERSION = '0.11.14';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -3575,6 +3575,9 @@ function showVersion() {
 }
 function initBugReporter() {
   if (!bugReporterAvailable()) return;            // headless / unsupported browser: no-op
+  // ?norec: play without the always-on recorder (the B key then reports it is unavailable). It is the one
+  // thing running unbounded beside the game, so this isolates it when chasing the long-session slowdown (#2).
+  if (new URLSearchParams(location.search).has('norec')) return;
   bugVideoStream = canvas.captureStream(30);       // a 30fps mirror of the visible canvas
   const mime = pickBugMime();
   const makeSlot = () => {

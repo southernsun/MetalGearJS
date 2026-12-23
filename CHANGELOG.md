@@ -19,6 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.14 — 2026-12-23
+
+### Added
+- `?norec` in the URL starts the game without the background recorder of the **B** key, to find out whether
+  that recorder causes the slowdown in long sessions (#2).
+
+### Notes
+- Room 29's radio sequence (gas-mask warning, then Schneider) is now covered by a test (#19).
+
 ## 0.11.13 — 2026-12-23
 
 ### Fixed

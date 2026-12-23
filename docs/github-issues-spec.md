@@ -154,6 +154,7 @@ pass before writing a fix — guessing here would violate the ROM-faithfulness /
    static read (detached blobs, retained DOM, audio graph). Confirm with a heap timeline.
 
 ### Plan
+0. **Isolate the recorder.** `?norec` starts the game without the background bug-report recorder; `?norec&perf` combines both.
 1. **Instrument first.** Add a lightweight dev perf HUD (toggle via a `?perf` query hook, matching
    the existing `?alert`/`?red`/`?collision` dev hooks at `web/game.js:4971-4973`): show measured FPS,
    `update()`/`draw()` ms (via `performance.now()` deltas), guard count, and `performance.memory`

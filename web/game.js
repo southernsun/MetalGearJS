@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.7';
+const APP_VERSION = '0.11.8';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 

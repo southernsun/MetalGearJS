@@ -19,6 +19,12 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.8 — 2026-12-23
+
+### Fixed
+- **Cleared the Node 20 deprecation warning in the `tests` GitHub action** by moving `actions/checkout`
+  and `actions/setup-node` from v4 to v7. No game behaviour changes.
+
 ## 0.11.7 — 2026-12-23
 
 ### Fixed

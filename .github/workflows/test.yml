@@ -9,16 +9,16 @@ jobs:
     name: headless suites
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
 
       # The trace suite resolves RAM addresses from the disassembly's Variables.asm. checkout
       # cannot write outside the workspace, so it goes in a subfolder and MG_ROM_DIR points there.
       - name: Check out the disassembly
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: southernsun/MetalGear
           path: .rom/MetalGear

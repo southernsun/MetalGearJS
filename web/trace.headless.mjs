@@ -12,6 +12,14 @@ import { diffTraces, diffSegments } from '../Tools/trace/trace-diff.mjs';
 import { romDir } from '../Tools/rom-source.mjs';
 
 const results = [];
+// Addresses as assembled, read once from MetalGear.lst (e.g. `ld a,(Room)` = 3A 30 C1 -> 0xC130).
+// The listing is an untracked build product of the disassembly repo, so a fresh clone (CI) lacks
+// it; these keep the Variables.asm check independent there. A local listing is checked as well.
+const LISTED = {
+  ControlsHold: 0xC007, GameStatus: 0xC000, Room: 0xC130, GameMode: 0xC151, PlayerControlMod: 0xC180,
+  PlayerX: 0xC184, PlayerY: 0xC182, PlayerDirection: 0xC185, Life: 0xC131, DamageDelayTimer: 0xC199,
+  AlertMode: 0xC602, SelectedWeapon: 0xC134, SelectedItem: 0xC135, Class: 0xC132,
+};
 const check = (name, cond, extra = '') => results.push({ name, ok: !!cond, extra });
 
 // One assembled instruction that names `label` as its 16-bit operand, decoded to the address:
@@ -29,20 +37,22 @@ function listedAddress(lst, label) {
 }
 
 try {
-  // ---- 1. addresses: Variables.asm map vs the assembled listing ------------------------------
+  // ---- 1. addresses: Variables.asm map vs the assembled addresses ------------------------------
   const vars = resolveVariables();
   const traced = traceAddresses(vars);
   check('Variables.asm resolves: GameStatus is the map base 0xC000', vars.GameStatus === 0xC000);
   check('every traced variable has an address', traced.every((t) => Number.isInteger(t.addr)));
-  const lst = fs.readFileSync(path.join(romDir, 'MetalGear.lst'), 'utf8');
-  let confirmed = 0;
-  for (const t of traced) {
-    const addr = listedAddress(lst, t.rom);
-    if (addr == null) continue;
-    check(`${t.rom} address 0x${t.addr.toString(16)} matches the listing`, addr === t.addr, '0x' + addr.toString(16));
-    confirmed++;
+  for (const t of traced)
+    check(`${t.rom} address 0x${t.addr.toString(16)} matches the assembled address`, t.addr === LISTED[t.rom],
+      LISTED[t.rom] == null ? 'missing from LISTED' : '0x' + LISTED[t.rom].toString(16));
+  const lstPath = path.join(romDir, 'MetalGear.lst');
+  if (fs.existsSync(lstPath)) {
+    const lst = fs.readFileSync(lstPath, 'utf8');
+    const wrong = traced.filter((t) => listedAddress(lst, t.rom) !== LISTED[t.rom]).map((t) => t.rom);
+    check('the LISTED addresses agree with the local MetalGear.lst', wrong.length === 0, wrong.join(','));
+  } else {
+    console.log('NOTE: no MetalGear.lst in ' + romDir + '; using the stored LISTED addresses only');
   }
-  check('at least 8 traced addresses are confirmed by the listing', confirmed >= 8, 'confirmed=' + confirmed);
 
   // ---- 2. port replay: a synthetic "emulator" trace entering room 0, then holding RIGHT -------
   const frames = 60;

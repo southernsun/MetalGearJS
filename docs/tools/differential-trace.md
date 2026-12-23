@@ -9,8 +9,8 @@ RAM state once per frame in the openMSX emulator, replays the same inputs into t
 
 `Tools/trace/vars.mjs` resolves each traced variable's RAM address from
 `../MetalGear/.../Variables.asm` (the `map #C000` block and its `Label: # size` entries). No
-address is typed by hand. `web/trace.headless.mjs` checks 13 of them against the assembled
-listing (`MetalGear.lst`) on every test run.
+address is typed by hand. `web/trace.headless.mjs` checks all 14 against stored
+assembled addresses on every test run, and against `MetalGear.lst` when that (untracked) file exists.
 
 | Variable | ROM address | Port equivalent | Tolerance |
 | --- | --- | --- | --- |

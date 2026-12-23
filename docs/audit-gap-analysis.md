@@ -220,6 +220,24 @@ per-tick path. Suspect next: `DamageDelayTimer` (`PlayModeLogic` decrement, port
 
 ---
 
+## Failure mode 6 — a suite that depends on files only the developer's machine has
+
+The `tests` action failed on v0.11.6 while all 30 suites passed locally.
+
+**Why didn't we catch this?** `web/trace.headless.mjs` was the first suite to read the sibling
+disassembly, and it had only been run on a machine that has it; the workflow checked out this repo
+alone. Behind that sat a second dependency the CI error did not show: `MetalGear.lst` is an
+untracked build product, so even a fresh clone of the disassembly repo fails the suite.
+
+**Fix applied:** `.github/workflows/test.yml` checks out `southernsun/MetalGear` and sets
+`MG_ROM_DIR`. The suite stores the 14 assembled addresses (`LISTED`) and always checks
+`Variables.asm` against them; a local listing, when present, is checked against the same table.
+
+**Check:** before pushing a suite that reads the disassembly, run it against a fresh clone, not the
+working copy: `MG_ROM_DIR=<fresh clone> node Tools/test.mjs`.
+
+---
+
 ## The sweep, run
 
 Action 4 below, carried out. The ROM dispatches every actor death through `KillActor` →

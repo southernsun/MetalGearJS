@@ -19,6 +19,14 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.7 — 2026-12-23
+
+### Fixed
+- **The `tests` GitHub action passes again.** The `trace` suite needs the disassembly's
+  `Variables.asm`, which CI did not have; the workflow now checks out `southernsun/MetalGear`. The
+  suite no longer requires the untracked `MetalGear.lst`: it checks all 14 traced addresses against
+  stored assembled values, and those against the listing when one is present. No game behaviour changes.
+
 ## 0.11.6 — 2026-12-15
 
 ### Fixed

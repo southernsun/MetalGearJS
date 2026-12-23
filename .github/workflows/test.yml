@@ -15,8 +15,17 @@ jobs:
         with:
           node-version: 20
 
-      # The browser port is self-contained: the headless suites load the real web/game.js
-      # under node:vm against the checked-in web/assets, so no disassembly or npm install is
-      # needed. (The C# tools / exporters require the sibling disassembly and are not run here.)
+      # The trace suite resolves RAM addresses from the disassembly's Variables.asm. checkout
+      # cannot write outside the workspace, so it goes in a subfolder and MG_ROM_DIR points there.
+      - name: Check out the disassembly
+        uses: actions/checkout@v4
+        with:
+          repository: southernsun/MetalGear
+          path: .rom/MetalGear
+
+      # The other suites load the real web/game.js under node:vm against the checked-in
+      # web/assets. No npm install is needed. (The C# tools / exporters are not run here.)
       - name: Run headless test suites
+        env:
+          MG_ROM_DIR: ${{ github.workspace }}/.rom/MetalGear
         run: node Tools/test.mjs --verbose

@@ -19,6 +19,19 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.10 — 2026-12-23
+
+### Fixed
+- **Standing guards look the right way.** The ROM's look-direction lists are 0-based (0 up, 1 down,
+  2 left, 3 right) but were read as 1-based, so every sentinel faced the wrong way (rooms 11, 39, 69, 77,
+  80, 82, 86, 87, 140). They now also start on the first entry of their list and hold each look for a
+  random time (the R register) instead of a fixed 0x40.
+- **The sleeping guards in room 140 never wake by themselves**, only by touch, noise or the alarm.
+- **Telescope: a peeked room shows all of its actors** (dogs, cameras, prisoners, bosses...), not only
+  guards, and drops the entry-edge guard as the ROM does: room 1 seen from room 5 shows 2 guards. A dark
+  room peeked from outside is black (#87 playtest).
+- **Aborting the attract demo's radio tutorial no longer leaves its text on screen** in the game (#10 playtest).
+
 ## 0.11.9 — 2026-12-23
 
 ### Fixed

@@ -97,6 +97,13 @@ globalThis.__run = async () => {
   __check('no false alarm is raised during the demo', !alarmEver);
   __check('the demo ends cleanly at the 0xFF terminator -> back to the title',
     !demoActive && gameState === 'title', 'state='+gameState);
+
+  // --- #10: a key pressed while the radio tutorial prints text 36 must not leave its window behind ---
+  demoSceneIdx = 1; startDemo();
+  for (let i = 0; i < 400 && gameState !== 'text'; i++) update();
+  __check('#10 the tutorial demo reaches text 36', gameState === 'text' && textBox && textBox.id === 36);
+  endDemo();
+  __check('#10 aborting it drops the text window', gameState === 'title' && textBox === null);
 };
 `;
 

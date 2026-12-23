@@ -37,6 +37,7 @@ const results = [];
 sandbox.__check = (name, cond, extra='') => results.push({ name, ok: !!cond, extra });
 // The real RespawnInfo export, for the reinforcement cap/type checks (#128).
 sandbox.__respawn = fs.readFileSync(path.join(dir, 'assets', 'respawn.json'), 'utf8');
+sandbox.__actors = JSON.parse(fs.readFileSync(path.join(dir, 'assets', 'actors.json'), 'utf8'));
 
 const test = `
 ;(function(){
@@ -382,6 +383,19 @@ const test = `
     const later = ticksUntil(() => f100.asleep);
     __check('...and after a sleep he stays awake for 0xC0 iterations (' + name + ')', later === 384, 'ticks=' + later);
   }
+
+  // ===== room 140: the sleepers in the mines room are SENTINELS and never wake by themselves =====
+  actorsData = __actors; guardsData = {}; currentRoom = 140; buildGuardRaw(140);
+  snake.x = 8; snake.y = 8;
+  __check('room 140 places 3 sleeping sentinels', guards.length === 3 && guards.every((g) => g.asleep && g.sentinel));
+  __check('they face right, right, left (Path data 3, 3, 2)', guards.map((g) => g.dir).join() === 'right,right,left',
+    guards.map((g) => g.dir).join());
+  tickCounter = 1;
+  const woke = ticksUntil(() => guards.some((g) => !g.asleep));
+  __check('room 140: still asleep after 2000 ticks, no text or alarm', woke === 2000 && !alertMode, 'ticks=' + woke);
+  const s140 = guards[0]; snake.x = s140.x; snake.y = s140.y; snake.invulnTimer = 0; chkTouchGuard(); updateGuard();
+  __check('room 140: touching one wakes him and raises the alarm', !s140.asleep && alertMode === true);
+  alertMode = false; redAlertFlag = false; actorsData = null; snake.x = 240; snake.y = 10; currentRoom = 0;
   tickCounter = 0;                                              // back to even: later checks step on it
   Math.random = _rnd;
 

@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.9';
+const APP_VERSION = '0.11.10';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -4533,6 +4533,7 @@ function endDemo() {
   held.clear(); fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null;
   stopAreaMusic(); stopAlert(); stopBossMusic(); stopRadioNoise();
   alertMode = false; redAlertFlag = false;
+  textBox = null;                                          // aborted mid-tutorial: drop text 36 (#10)
   gameState = 'title'; titlePhase = 'ready'; titleIdle = 0;
   titleClear(); drawLogoParked();                          // restore the parked title screen
 }
@@ -5623,7 +5624,9 @@ function stopAlarm() {
 function makeGuard(g) {
   const m = {
     x: g.x, y: g.y, speed: g.speed || (SPEED / 2),  // patrol = ½ Snake (DirectionSpeeds ±1)
-    dir: g.shooter ? ((g.y & 0x80) ? 'up' : 'down') : (g.switch ? 'right' : (g.dir || 'left')),  // shooter faces the room interior
+    // shooter faces the room interior; a sentinel starts on the first entry of its look list (SetSentinelLookDir)
+    dir: g.shooter ? ((g.y & 0x80) ? 'up' : 'down') : g.switch ? 'right'
+       : (g.sentinel && g.dirs && g.dirs.length) ? ROM_DIR_NAMES[g.dirs[0]] : (g.dir || 'left'),
     isSwitch: !!g.switch, swStatus: 0, swWait: 0,          // room-16 GuardSwitchLogic state
     silState: 0, silWait: 1,                               // room-150 GuardSilencerLogic state
     waitTimer: 0, lookPhase: 0, lookSaved: null,   // ChkWaitPathPoint stop + GuardPatrolTurn/Wait look-around (#39)
@@ -5656,7 +5659,7 @@ function makeGuard(g) {
     // per-actor list every SENTINEL_WAIT iterations; the alarm transforms it into a
     // normal chaser (TransformAlertGuard).
     sentinel: !!g.sentinel,
-    sentinelDirs: g.dirs || null, sentinelIdx: 0, sentinelWait: 0x40,
+    sentinelDirs: g.dirs || null, sentinelIdx: 0, sentinelWait: sentinelRndWait(),
     // Lorry guard (rooms 5/7, guardlorry.asm) + lorry shooter (room 104, lorryshooter.asm). Both
     // start HIDDEN inside the lorry: the shooter on a random think timer, the guard on the 0x64
     // emerge timer (InitGuardLorry2's LORRY_TIMER).
@@ -6007,6 +6010,10 @@ function updateGuardOne(guard) {
         // shot wakes the guard and raises the alarm. Plain gun-fire noise still comes via
         // chkAlertTrigger (which sets the alarm, waking him through the AlertMode branch above).
         guardWake(guard); raiseAlarm(currentRoom);
+      } else if (guard.sentinel) {
+        // Room 140's sleepers are SENTINELS: SentinelLogic (sentinel.asm) has no sleep timer, it only
+        // runs ListenShotsChkTouch, so they never wake by themselves (snoringsymbol.asm says the same).
+        return;                                    // he keeps his own facing (no GuardSleeping pose)
       } else if (romTick && --guard.sleepTimer <= 0) { guardWake(guard); setText(34, 2); }  // GuardSleeping: SleepingTime elapsed -> GuardWakeUp: TEXT 34 "OVERSLEPT" (only the natural wake says it; alarm/noise/touch wakes don't)
       if (guard.asleep) { guard.dir = 'down'; return; }                     // still asleep: no patrol/LOS
     } else if (romTick && --guard.awakeTimer <= 0) {                        // ChkSleepyGuard: AwakeTime elapsed -> doze off
@@ -6055,10 +6062,10 @@ function updateGuardOne(guard) {
     guard.stepping = false;
     if (listenShotsChkTouch(guard)) { raiseAlarm(currentRoom); return; }   // SentinelLogic: noise/touch
     if ((tickCounter & 1) === 0 && --guard.sentinelWait <= 0) {
-      guard.sentinelWait = 0x40;
-      const dirs = guard.sentinelDirs && guard.sentinelDirs.length ? guard.sentinelDirs : [1, 4, 2, 3];
+      guard.sentinelWait = sentinelRndWait();
+      const dirs = guard.sentinelDirs && guard.sentinelDirs.length ? guard.sentinelDirs : [0, 3, 1, 2];
       guard.sentinelIdx = (guard.sentinelIdx + 1) % dirs.length;
-      guard.dir = ['up', 'up', 'down', 'left', 'right'][dirs[guard.sentinelIdx]] || 'down';
+      guard.dir = ROM_DIR_NAMES[dirs[guard.sentinelIdx]];   // 0-based: SpriteId = 8 (GuardUp) + direction
     }
     return;
   }
@@ -6123,6 +6130,8 @@ function updateGuardOne(guard) {
 // (GuardAvoidObstacle). Normal guards chase right onto Snake — the stand-off/walk-away is a
 // red-alert-only behaviour (ChkNearPlayer), out of scope here.
 
+// SetSentinelLookDir (Banks0123.asm:7227): SENTINEL_WAIT = R, a 7-bit random count; 0 wraps to 256.
+const sentinelRndWait = () => (rndByte() & 0x7F) || 256;
 // GuardWakeUp: leave the sleep state and reset the awake span. The "OVERSLEPT" text (TEXT 34) is
 // part of the ROM's GuardWakeUp status, which is only reached on the natural SleepingTime-elapsed
 // wake — so it's emitted at that call site, not here (alarm/noise/touch wakes share this helper but
@@ -6404,6 +6413,7 @@ function buildBoss(n) {
 }
 
 function startBossMusic() {
+  if (binocPeeking) return;                     // building a room for the telescope only
   stopAreaMusic();                              // SetBossMusic replaces the area music
   if (!audioCtx || !assets.mercenaryBuf || bossMusicSrc) return;
   bossMusicSrc = audioCtx.createBufferSource();
@@ -6413,6 +6423,7 @@ function startBossMusic() {
   bossMusicSrc.start();
 }
 function stopBossMusic() {
+  if (binocPeeking) return;
   if (!bossMusicSrc) return;
   try { bossMusicSrc.stop(); } catch (e) {}
   bossMusicSrc = null;
@@ -7226,7 +7237,7 @@ function drawGuardOne(g) {
   // the walk; a frozen/stunned guard stands. A sleeping guard holds a static down pose
   // (GuardSleeping) with an animated "Zzz" sign.
   const moving = !g.asleep && g.stunnedCnt === 0 && g.stepping;
-  const dir = g.asleep ? 'down' : g.dir;
+  const dir = g.asleep && !g.sentinel ? 'down' : g.dir;   // GuardSleeping's SpriteId 2; a sentinel keeps his
   const state = moving ? (g.walkPhase ? 'walk2' : 'walk1') : 'idle';
   const f = a.frames[dir + '-' + state] || a.frames[dir + '-idle'];
   if (!f) { drawGuardFallback(g); return; }
@@ -8386,9 +8397,39 @@ const TIMER_BINOC = 0x80;          // TimerBinocular: iterations an adjacent roo
 let binoc = null;                  // null = not active; else { home, mode:'idle'|'show', timer, lookDir, snap }
 let binocDirTrigger = null;        // ControlsTrigger edge: a direction pressed this frame (idle only)
 
+let binocPeeking = false;          // true while binocSnapshot runs the actor builders for another room
+
+// Every actor collection SetupEnemyRoom fills, as one swappable bundle.
+const getRoomActors = () => ({ guards, guard, activeGuardSheet, bullets: [...bullets], pitfalls, helpmeActive,
+  helpmeTimer, scorpions, mines, elevGuards, elevSpawner, barrels, powerSwitch, powerSwitchOn, powerSwitchOff,
+  roofBridges, jetpacks, dogs, dogSpawner, boomerangs, duck, midBosses, ftFlames, tankShells, hindD, mgAlive,
+  bigBoss, fakeMadnar, prisoners, cameras, laserShots, boss });
+function setRoomActors(a) {
+  ({ guards, guard, activeGuardSheet, pitfalls, helpmeActive, helpmeTimer, scorpions, mines, elevGuards,
+     elevSpawner, barrels, powerSwitch, powerSwitchOn, powerSwitchOff, roofBridges, jetpacks, dogs, dogSpawner,
+     boomerangs, duck, midBosses, ftFlames, tankShells, hindD, mgAlive, bigBoss, fakeMadnar, prisoners, cameras,
+     laserShots, boss } = a);
+  bullets.length = 0; bullets.push(...a.bullets);
+}
+// DrawBinocRoom -> SetupEnemyRoom: build ALL of room n's actors, then put the live room back.
+// MoveBinoculars2 stores the look direction in NextRoomDirect, so HideGuards culls the entry-edge
+// guard exactly as if Snake had walked that way (room 1 seen from room 5 shows 2 of its 3 guards).
+function binocActors(n, lookDir) {
+  const live = getRoomActors(), liveDir = enterDir;
+  binocPeeking = true;
+  try {
+    enterDir = DIR_TO_PD[lookDir] || 0;
+    buildGuard(n); buildPrisoner(n); buildCameras(n); buildBoss(n); buildPitfalls(n); buildScorpions(n);
+    buildMines(n); buildElevRelief(n); buildBarrels(n); buildPowerSwitch(n); buildBridges(n); buildJetpacks(n);
+    buildDogs(n); buildDuck(n); buildMidBosses(n); buildHindD(n); buildBigBoss(n); buildFakeMadnar(n);
+    mgAlive = n === 118 && !mgDestroyed;          // buildMetalGear without stamping the live collision map
+    return getRoomActors();
+  } finally { setRoomActors(live); enterDir = liveDir; binocPeeking = false; }
+}
+
 // Snapshot a room's drawable contents WITHOUT touching play state: build helpers assign globals, so
-// capture-and-restore around them; guards come from the pure guardDefsFor + makeGuard.
-function binocSnapshot(n) {
+// capture-and-restore around them.
+function binocSnapshot(n, lookDir) {
   const r = rooms.get(n);
   const saveDoors = activeDoors;
   buildDoors(n);                   // assigns activeDoors
@@ -8397,8 +8438,9 @@ function binocSnapshot(n) {
   const itemSlots = [null, null, null];   // buildRoomItems inline (avoid its spawnedItemLatch side effect)
   const src = [...(itemsData[String(n)] || [])].filter((it) => !isItemTaken(it.id));
   for (let i = 0; i < Math.min(3, src.length); i++) itemSlots[i] = { id: src[i].id, y: src[i].y, x: src[i].x };
-  const gs = (guardDefsFor(n) || []).map(makeGuard);
-  return { room: n, img: r ? r.img : null, doors, items: itemSlots, guards: gs };
+  // SetRoomPal: a dark room peeked from outside is black (the binoculars are selected, not the flashlight).
+  const img = r ? ((DARK_ROOMS.has(n) && r.dark) || r.img) : null;
+  return { room: n, img, doors, items: itemSlots, actors: binocActors(n, lookDir) };
 }
 function enterBinoculars() {        // ExitEquipMenu -> GAME_MODE_BINOCULARS (BinoculStatus 0, BinocularDir 1)
   gameState = 'binoculars';
@@ -8441,7 +8483,7 @@ function binocularsTick() {
     const nb = neighbor(d);        // GetNextRoomNum — relative to the player's room (currentRoom == home)
     if (nb == null) return;        // no room that way: abort the move (stay)
     binoc.mode = 'show'; binoc.lookDir = d; binoc.timer = TIMER_BINOC;
-    binoc.snap = binocSnapshot(nb);
+    binoc.snap = binocSnapshot(nb, d);
   } else if (--binoc.timer <= 0) {   // BinocularShowRoom: timer elapsed -> back to the player's room
     binoc.mode = 'idle'; binoc.lookDir = null;
     binoc.snap = binocSnapshot(binoc.home);
@@ -8459,16 +8501,24 @@ function drawBinoculars() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, VIEW_H, VIEW_W, HUD_H);   // backdrop behind the bottom-strip banner/arrow
   const s = binoc.snap;
   if (s.img) ctx.drawImage(s.img, 0, 0, VIEW_W, VIEW_H);
-  const sd = activeDoors, si = roomItems, sg = guards;
-  activeDoors = s.doors; roomItems = s.items; guards = s.guards;
-  drawRoomItems(); drawDoors();
+  const sd = activeDoors, si = roomItems, sa = getRoomActors(), sr = currentRoom;
+  const show = binoc.mode === 'show';
+  activeDoors = s.doors; roomItems = s.items; setRoomActors(s.actors); currentRoom = s.room;
+  if (show) drawMetalGear();                       // same layer order as draw()
+  drawRoomItems();
+  if (show) drawPitfalls();
+  drawDoors();
   // DrawBinocRoom (Banks0123.asm:12572-12580): after SetupEnemyRoom, if BinocularDir == 1 (the
   // PLAYER'S OWN room) every enemy sprite attribute is overwritten with 0xE0 — the off-screen Y —
   // so the idle view shows NO actors; they draw only while peeking a neighbour. The room image,
   // items and doors are NOT wiped (RenderRoom/AddRoomItems/DrawDoors run before the erase), so
-  // only the guard pass is gated here. (Was: home-room guards visible in the idle view — issue #87.)
-  if (binoc.mode === 'show') drawGuard();
-  activeDoors = sd; roomItems = si; guards = sg;
+  // only the actor passes are gated here. (Was: home-room guards visible in the idle view — issue #87.)
+  if (show) {
+    drawCameras(); drawPowerSwitchFloor(); drawBridges(); drawBoss(); drawScorpions(); drawMines();
+    drawElevRelief(); drawBarrels(); drawJetpacks(); drawDogs(); drawDuck(); drawMidBosses(); drawHindD();
+    drawBigBoss(); drawFakeMadnar(); drawGuard(); drawPrisoner();
+  }
+  activeDoors = sd; roomItems = si; setRoomActors(sa); currentRoom = sr;
   drawBinocReticle();
   // txtTelescope 0C420h -> X=0x20 (32), Y=0xC4 (196): the banner sits in the bottom strip, not the
   // room view (PrintTextXY; word is 0xYYXX, calibrated against txtLife 0xC110 -> (16,193)).

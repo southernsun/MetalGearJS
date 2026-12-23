@@ -145,6 +145,8 @@ const test = `
   const s=guards[0]; const d0=s.dir; s.sentinelWait=1;
   tickCounter=0; updateGuardOne(s); tickCounter=1; updateGuardOne(s); tickCounter=2; updateGuardOne(s);
   __check('the look direction cycles through its list', s.dir!==d0 || s.sentinelIdx>0, 'dir='+s.dir);
+  __check('room 39 sentinels look RIGHT first, then DOWN (Path data 3,1 is 0-based)', d0==='right' && s.dir==='down', d0+'->'+s.dir);
+  __check('SENTINEL_WAIT is re-seeded from the 7-bit R register', s.sentinelWait>=1 && s.sentinelWait<=256);
   __check('sentinels hold their post (no patrol drift)', s.x===guards[0].x && s.stepping===false);
 
   // ==== The escape ending (EndingLogic, logic/ending.asm) ====

@@ -59,13 +59,15 @@ sandbox.__check = check;
 sandbox.__calls = calls;
 sandbox.__fontMeta = fontMetaJson;
 sandbox.__targetMeta = targetMetaJson;
+sandbox.__actors = JSON.parse(fs.readFileSync(path.join(dir, 'assets/actors.json'), 'utf8'));
 
 const test = `
 ;(function(){
   fontImg = {}; fontMeta = __fontMeta;
   targetImg = { __asset: 'target.png' }; targetMeta = __targetMeta;
+  const realSnapshot = binocSnapshot, realDrawGuard = drawGuard, realDrawDogs = drawDogs;
   // A transient snapshot stub so we never touch the room/door/item/guard build machinery.
-  const fakeSnap = (n) => ({ room: n, img: null, doors: [], items: [null,null,null], guards: [] });
+  const fakeSnap = (n) => ({ room: n, img: null, doors: [], items: [null,null,null], actors: getRoomActors() });
   binocSnapshot = fakeSnap;
   // Draw helpers irrelevant to the binoculars-specific overlays — neutralise so the draw test only
   // sees the clear / strip / banner / arrow / reticle calls, but COUNT the guard pass (#87).
@@ -188,6 +190,29 @@ const test = `
   __check('#87 the idle view still draws the reticle + banner',
     __calls.some(c => c.m === 'drawImage' && c.a[0] === targetImg) &&
     __calls.some(c => c.m === 'drawImage' && c.a[0] === fontImg && c.a[5] === 32 && c.a[6] === 196));
+
+  // --- #87 playtest: peek the REAL neighbours of room 5 with the real actor data ---
+  binocSnapshot = realSnapshot; actorsData = __actors; guardsData = {}; itemsData = {}; doorsData = {};
+  rooms.set(5, { img: null }); rooms.set(6, { img: null }); rooms.set(1, { img: null });
+  connections = { '5': { up: 6, down: 4, left: 1, right: 9 } };
+  currentRoom = 5; previousRoom = 0; buildGuard(5); dogs = [];
+  const liveGuards = guards, liveDoors = activeDoors;
+  binoc = null; gameState = 'play'; enterBinoculars();
+  binocDirTrigger = 'up'; binocularsTick();
+  __check('#87 room 6 seen from room 5 holds its TWO dogs', binoc.snap.actors.dogs.length === 2,
+    'dogs=' + binoc.snap.actors.dogs.length);
+  let dogsDrawn = -1, roomDrawn = -1;
+  drawDogs = () => { dogsDrawn = dogs.length; roomDrawn = currentRoom; };
+  drawBinoculars();
+  __check('#87 ...and the peek DRAWS them', dogsDrawn === 2 && roomDrawn === 6, dogsDrawn + ' in ' + roomDrawn);
+  __check('#87 the live room is untouched by the peek',
+    guards === liveGuards && dogs.length === 0 && currentRoom === 5 && activeDoors === liveDoors && enterDir === 0);
+  binoc = null; gameState = 'play'; enterBinoculars();
+  binocDirTrigger = 'left'; binocularsTick();
+  __check('#87 room 1 seen looking LEFT shows 2 of its 3 guards (HideGuardRoom1 drops Y 18h)',
+    binoc.snap.actors.guards.length === 2 && binoc.snap.actors.guards.every((g) => g.y !== 0x18),
+    'n=' + binoc.snap.actors.guards.length);
+  drawDogs = realDrawDogs;
 })();
 `;
 

@@ -231,6 +231,19 @@ per-tick path. Suspect next: `DamageDelayTimer` (`PlayModeLogic` decrement, port
 
 ---
 
+### 2026-12: tests that agreed with the port instead of the data
+
+- **Sentinel facings.** Every sentinel looked the wrong way. The disassembly's `; 1=Up, 2=Down...` comment
+  on `ACTOR.Direction` is wrong for guards (`idxSprites` 8 = GuardUp, `ChkSeePlayer2` jumps from 0), and
+  the #123 fix had already found that for patrol guards without checking the sentinels. The roof test only
+  asserted that the facing *changed*. It now names the facings expected from the path bytes. **Rule:** when
+  an encoding turns out different from its comment, grep every other reader of that field.
+- **Telescope actors (#87).** The suite replaced `binocSnapshot` with a stub, so nothing noticed that the
+  real one only collected guards. It now peeks room 5's real neighbours with the real `actors.json`.
+- **Demo abort (#10).** The suite only let demos run to their end. It now aborts one mid-text.
+
+---
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

@@ -69,6 +69,16 @@ check('#141 every placed door has a variant for its room palette, and a goggles 
 const files = Object.values(gfx).flatMap((g) => [g.img, g.gogglesImg, g.darkImg, ...Object.values(g.byPal || {})]).filter(Boolean);
 check('#141 every referenced door image exists', files.every((f) => fs.existsSync(at(f))), files.length + ' files');
 
+// ---- #127 the rolling barrel: SprsetPal19 (slot 2 = 44h,4 and 0Dh = 22h,2) + black, i.e. a grey drum ---
+{
+  const b = png('barrel.png'), cols = new Set(); let lit = 0;
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) { const c = b.px(x, y); if (c) { cols.add(c); lit++; } }
+  const want = [4, 2, 0].map((v) => Array(3).fill(Math.round(v * 255 / 7)).join());
+  const near = (c) => want.some((w) => w.split(',').every((v, i) => Math.abs(v - c.split(',')[i]) <= 1));
+  check('#127 the barrel has exactly the 3 greys of SprsetPal19', cols.size === 3 && [...cols].every(near), [...cols].join(' | '));
+  check('#127 ...on its 4452 decoded pixels', lit === 4452, 'lit=' + lit);
+}
+
 // ---- #144 floor items share the HUD icons ------------------------------------------------------------
 const ic = json('hud-icons.json').icons, hud = png('hud-icons.png');
 const WEAPON_XY = [0x6000, 0x6020, 0x6040, 0x6060, 0x6081, 0x6091, 0x60A1, 0x60B1];   // data/weapongfxxy.asm

@@ -133,6 +133,16 @@ The missing question runs the other way: **this port function has no ROM counter
 standing in for, and is that stand-in faithful?** Port-invented abstractions are exactly where
 divergence hides, because there is no source to check them against. Tracked as **#137**.
 
+### Collision under open doors (#138, found 2026-12)
+
+`rebuildCollision` cleared the whole door block for every open door. The ROM only does that for a door opened
+during the visit (`SetDoorOpen`); one that starts open is skipped by `DrawDoors`, so Snake could walk through
+the side walls of every parked lorry (rooms 5, 7, 9, 64, 65, 104). **Why it escaped:** the first investigation
+checked the exported collision map, which is right, and not the derived map that movement reads. The new checks
+walk Snake at each lorry, compare the derived map with the exported one in every room with only open doors, and
+flood-fill all doorways to prove none is sealed. #17 was the same class: an invented solid rect at the invisible
+elevator exit made its door open 7 px early.
+
 ### And a testing lesson
 
 The first #129 fix passed every assertion in the suite while the game was unchanged, because the
@@ -231,6 +241,10 @@ same pass that runs the punch counter, so its 20h is 64 ticks, not 32. Fixed in 
 `touch.headless.mjs` times it through the real `update()`. Still **unmeasured**: the rate of `DeadLogic`
 (`DeadTimer` 80h, ported as 128 ticks) and `EndingLogic` (ported as one iteration per tick). Both are light
 enough to fit in one frame, but only a recording can prove it.
+
+A sweep of the remaining counters in 0.11.12 found five more, all "fixed" earlier by copying the ROM number:
+patrol walk frames (#58), the "!" sign (#57), the Zzz sign (#15), the punch stun and Snake's walk cycle.
+`regressions.headless.mjs` times each of them by stepping the real update functions.
 
 ---
 

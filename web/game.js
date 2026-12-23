@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.11';
+const APP_VERSION = '0.11.12';
 const APP_BUILD = '2026-12-23';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -40,7 +40,7 @@ const TICK_MS = 1000 / TICK_HZ;
 
 // ---- Tunables (movement feel — see tasks 8.3) ------------------------------
 const SPEED        = 1.0;  // pixels per tick
-const WALK_TICKS   = 8;    // ticks between walk-frame swaps
+const WALK_TICKS   = 12;   // SetSprWalk2 / SetSprLadder2: `cp 6` ROM iterations per walk frame = 12 ticks
 const PUNCH_TICKS  = 16;   // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
                            // it once per ROM ITERATION (2 frames), so control stays in PUNCH for 8
                            // iterations = 16 ticks here (punchControl runs every tick). Measured in an
@@ -109,7 +109,8 @@ const ARMOR_HALVES = new Set([
   ID_SGUNNER_SHOT, ID_GUARD_BULLET, ID_BULLET_HORIZ, ID_BULLET_VERT, ID_SHOT_M_GUN_KID, ID_BULLET, ID_TANK_BULLET]);
 
 // ---- Guard tunables (ported from chkdiscover.asm / guard.asm) --------------
-const GUARD_WALK_TICKS = 8;   // GuardPatrolLogic2 `ld bc,700h` -> Anim2FramesActor masks ANIM_CNT&7: swap every 8 (#58)
+const GUARD_WALK_TICKS = 16;  // GuardPatrolLogic2 `ld bc,700h` -> Anim2FramesActor masks ANIM_CNT&7: every 8 ITERATIONS (#58)
+const GUARD_CHASE_WALK_TICKS = 8;   // AnimateGuard (guardalert.asm:403) `bit 2,ANIM_CNT`: every 4 iterations
 // Patrol stop-and-look (ChkWaitPathPoint -> GuardPatrolTurn -> GuardPatrolWait, #39): at a path
 // point there's a ~50% chance to KEEP walking; otherwise the guard stands 0x10 facing its travel
 // direction, then turns ±90° and looks 0x10 more (LOS active the whole time), then resumes.
@@ -136,8 +137,8 @@ const PUNCH_AREA = {                  // (Xoffset, Yoffset) added to the guard b
   right: { xoff: -12, yoff: 0 },      // PunchRightDat
 };
 const PUNCH_RADIUS = 12;              // ChkArea X/Y radius (0Ch), comparison is strict <
-const GUARD_STUN_TICKS = 0x40;        // StunnedCnt set by a connecting punch (64 @ 60Hz)
-const GUARD_REPUNCH_LOCK = 0x38;      // can't re-punch while StunnedCnt >= this (~9-tick lockout)
+const GUARD_STUN_TICKS = 0x40;        // StunnedCnt set by a connecting punch (64 ROM iterations)
+const GUARD_REPUNCH_LOCK = 0x38;      // can't re-punch while StunnedCnt >= this (~9-iteration lockout)
 const GUARD_PUNCHES_TO_KILL = 3;      // ChkKillPunching: the 3rd punch kills the guard
 
 // ---- Combat tunables (alert chase + bullets + Snake damage) ----------------
@@ -151,7 +152,7 @@ const GUARD_PUNCHES_TO_KILL = 3;      // ChkKillPunching: the 3rd punch kills th
 // i.e. +2 px/frame in 8.8 fixed-point). Patrol is half that (DirectionSpeeds = ±1). So we scale
 // to our Snake: alert = SPEED, patrol = SPEED/2.
 const GUARD_CHASE_SPEED = SPEED;      // alert == Snake (ROM DirectionSpeeds2 == PlayerMovSpeed)
-const ALERT_ICON_TICKS  = 0x10;       // SetAlertRoom (chkdiscover.asm:313-314): AlertIconTimer = 0x10
+const ALERT_ICON_TICKS  = 0x10;       // SetAlertRoom (chkdiscover.asm:313-314): AlertIconTimer = 0x10 ROM iterations
                                       //   (16 iters, ~0.27s) — the "!" flash, NOT a persistent badge (#57)
 const GUARD_MAX_BULLETS = 6;          // ROM caps active guard bullets at 6
 // (There is no hand-set enemy-bullet magnitude any more. Every aimed enemy shot goes through
@@ -3099,7 +3100,7 @@ function updateOnePrisoner(p, i) {
     return;
   }
   if (p.status === 'idle') {
-    if (++p.animTimer >= 16) { p.animTimer = 0; p.phase ^= 1; }   // Anim2FramesActor (b=0Fh)
+    if (++p.animTimer >= 32) { p.animTimer = 0; p.phase ^= 1; }   // Anim2FramesActor (b=0Fh): every 16 iterations
     // PrisonerIdle (prisoner.asm:82-88): in the Coward Duck room the prisoner (Jennifer's brother)
     // can't be rescued until CARD8 is taken. The animation still ticks; only the touch check is gated.
     if (currentRoom === 193 && !card8Taken()) return;
@@ -3203,6 +3204,7 @@ function buildDoors(n) {
       // IdDoorsLogic bits 7-6 == 10b (SetDefaultDoorLock): the door STARTS OPEN — never
       // drawn, walked straight through (the lorry backs in room 5; the elevator exits).
       open: !!d.open || openedDoorIds.has(d.id),   // DoorOpenArray: event-opened doors stay open
+      startedOpen: !!d.open || openedDoorIds.has(d.id),   // already open on entry: rebuildCollision leaves it alone (#138)
       opening: false, openTimer: 0, wasInside: false,
     };
   });
@@ -3952,8 +3954,11 @@ function rebuildCollision() {
           if (tx < 0 || ty < 0 || tx >= c.width || ty >= c.height) continue;
           if (wallCellSolid(d, tx * 8, ty * 8)) effSolid[ty * c.width + tx] = 1;
         }
-    } else if (d.open) {
-      // An open DOORWAY is drawn over solid wall tiles, so it must clear them.
+    } else if (d.open && !d.startedOpen && d.type !== 6) {
+      // SetDoorOpen -> SetOpenDoorTiles (erasedoor.asm:428-524): a door opened DURING this visit clears
+      // its block. One that was already open when the room was built is skipped by DrawDoors and has
+      // no tiles touched, so the background decides: at the parked lorries only the 2-tile rear
+      // opening is walkable, not the 4x4 block with the truck's side walls. (#138)
       stamp(d.rect, 0);
     }
   }
@@ -4124,6 +4129,7 @@ function transition(dir, neighborRoom) {
 function closedDoorBlocking(x, y, dir) {
   for (const d of activeDoors) {
     if (d.open) continue;
+    if (d.type === 6) continue;          // DrawDoorDummy draws no tiles, so nothing blocks here: see chkExitDoors (#17)
     const wall = d.type >= 7 && d.type <= 19;
     const r = doorBlockRect(d);
     for (const [oy, ox] of PROBES[dir]) {
@@ -4206,6 +4212,16 @@ function playWallHit() {
   if (audioCtx.currentTime < wallHitUntil) return;
   wallHitUntil = audioCtx.currentTime + assets.wallHitBuf.duration;
   playBuf(assets.wallHitBuf);
+}
+
+// The type-6 floor exits of the elevator rooms (and room 224's escape exit) are invisible and not solid.
+// ChkDoors tests them every frame: ChkElevatorDoor needs DIR_RIGHT and ChkTouchDoor, i.e. Snake's own
+// position inside the open area (X-8..X+8, Y+24..Y+40). Only then does the door open, with SFX 1Bh; he
+// walks on into the enter zone at X+8. The port used to block him with a rect there, so its 7px probe
+// opened the door and played the sound too early. ChkBigBossDoor (lock 14) has no position test. (#17)
+function chkExitDoors() {
+  for (const d of activeDoors)
+    if (d.type === 6 && !d.open && (d.lock === 14 || touchDoor(d)) && canOpenDoor(d)) openDoor(d);
 }
 
 // ChkTouchDoor (logic/doors/opendoor.asm:402): the player is "at" a door when (PlayerY -
@@ -4346,7 +4362,7 @@ function enterDoor(d) {
   snake.x = (dest.x + offX) & 0xFF;
   if (PD_TO_DIR[pd]) snake.dir = PD_TO_DIR[pd];
   // Arrive with the destination door already open + latched so we don't bounce back.
-  dest.open = true; dest.wasInside = true;
+  dest.open = true; dest.startedOpen = true; dest.wasInside = true;
 }
 
 // ---- Boot / title sequence (logic/konamilogo.asm + logic/mainmenu.asm) ----------------------
@@ -5085,7 +5101,7 @@ function captureTick() {
 }
 function animateCaptureGuard(g) {
   g.animTimer = (g.animTimer || 0) + 1;
-  if (g.animTimer >= GUARD_WALK_TICKS / 2) { g.animTimer = 0; g.phase ^= 1; }   // fast walk
+  if (g.animTimer >= GUARD_CHASE_WALK_TICKS / 2) { g.animTimer = 0; g.phase ^= 1; }   // fast walk
 }
 
 // PutInPrison (logic/capturescene.asm:87): equipment flagged removed (the ARRAYS keep their
@@ -5171,6 +5187,7 @@ function elevatorControl() {
   const dir = currentDir();
   if (dir !== 'left' && dir !== 'right') { snake.state = 'idle'; return; }
   snake.dir = dir;
+  chkExitDoors();
   const nx = snake.x + (dir === 'right' ? SPEED : -SPEED);
   const closed = closedDoorBlocking(nx, snake.y, dir);
   if (closed) {
@@ -5511,7 +5528,7 @@ const SLEEPY_AWAKE_TICKS = 0xC0;      // GuardSleeping: AwakeTime re-seeded when
 const SLEEPY_FIRST_AWAKE = [5, 0x40]; // InitGuard: AwakeTime on room entry, short/long picked by R bit 0
 const SLEEPY_SLEEP_TICKS = 256;       // GuardSleeping: SleepingTime (ld (SleepingTime),0 -> 256)
 const ZZZ_FRAMES = [0, 1, 2, 1];      // AnimZzzFrames cycle (the Zzz rising)
-const ZZZ_ANIM_TICKS = 16;            // ticks per Zzz frame (AnimZzzSign mask 0x0F, SnoringSymbolLogic)
+const ZZZ_ANIM_TICKS = 32;            // ticks per Zzz frame (AnimZzzSign mask 0x0F = 16 iterations, SnoringSymbolLogic)
 const ELEVATOR_ROOM = 240;            // ChkAlarmEnd: room >= 0xF0 (elevator) ends the alarm
 
 // GuardSetAlarm bit read: room < 128 → RedAlertRooms bit (MSB-first within the byte); else low alert.
@@ -5995,7 +6012,10 @@ function updateGuard() {
 
 function updateGuardOne(guard) {
   if (!guard) return;   // no guard in this room (no in-place respawn — reinforcements are a future system)
-  if (guard.stunnedCnt > 0) { guard.stunnedCnt--; stunnedBounce(guard); return; }  // frozen
+  if (guard.stunnedCnt > 0) {                                          // frozen (counts ROM iterations)
+    if ((tickCounter & 1) === 0) { guard.stunnedCnt--; stunnedBounce(guard); }
+    return;
+  }
   // RunEnemyLogic (Banks0123.asm:12660): LIFE 0 kills the actor at the top of its logic tick.
   // EnemiesLogic skips the logic entirely while stunned (the branch above), so — as in the ROM —
   // a guard shot to 0 life mid-stun dies only when the stun expires.
@@ -6053,7 +6073,7 @@ function updateGuardOne(guard) {
   else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom); enterAlert(guard); }
 
   if (guard.state === 'alert') {
-    if (guard.alertIconTimer > 0) guard.alertIconTimer--;   // count down the discovery flash
+    if (guard.alertIconTimer > 0 && (tickCounter & 1) === 0) guard.alertIconTimer--;   // ChkEraseAlertSign, per iteration (#57)
     guardAlertLogic(guard);                 // GuardAlertLogic state machine (chase / shoot / avoid)
     return;
   }
@@ -6293,7 +6313,7 @@ function guardAlertLogic(g) {
     g.x += DELTA[g.dir].dx * GUARD_CHASE_SPEED;
     g.y += DELTA[g.dir].dy * GUARD_CHASE_SPEED;
     g.stepping = true;
-    if (++g.animTimer >= GUARD_WALK_TICKS) { g.animTimer = 0; g.walkPhase ^= 1; }
+    if (++g.animTimer >= GUARD_CHASE_WALK_TICKS) { g.animTimer = 0; g.walkPhase ^= 1; }
   } else {
     g.animTimer = 0; g.walkPhase = 0; g.stepping = false;   // standing (e.g. shooting) shows the standing frame
   }
@@ -7956,6 +7976,7 @@ function normalControl() {
     }
   }
 
+  chkExitDoors();              // room 224 (the elevator rooms use elevatorControl)
   const dir = currentDir();
   if (dir) {
     snake.dir = dir;
@@ -8218,8 +8239,8 @@ function playerSpriteKey() {
     case ANIM_LADDER:     return snake.walkPhase ? 'ladder-2' : 'ladder-1';   // climb frames
     case ANIM_PARACHUTE:  return 'parachute-fall';   // SetSprParachute: player sprite 36 (no gun)
     case ANIM_WATER:      return 'water-' + snake.dir;                        // shallow wading (per direction)
-    case ANIM_DEEP_WATER: return snake.walkPhase ? 'deepwater-2' : 'deepwater-1';  // swim
-    case ANIM_BOX:        return snake.walkPhase ? 'box-2' : 'box-1';         // cardboard box (idle 42 / moving 44)
+    case ANIM_DEEP_WATER: return (tickCounter & 8) ? 'deepwater-2' : 'deepwater-1';  // SetSprDeepWater: every 4 iterations, moving or not
+    case ANIM_BOX:        return (snake.state === 'walk' && (tickCounter & 16)) ? 'box-2' : 'box-1';   // SetSprBox: 42, or 42/44 on TickCounter bit 3 while moving
     default: {                            // ANIM_NORMAL / ANIM_PUNCH
       if (snake.state === 'punch') return snake.dir + '-punch';               // punch sprite is unarmed (SetSprPunch)
       // SetSprWalk4: armed frames whenever a weapon is held (SelectedWeapon != 0), except the plastic

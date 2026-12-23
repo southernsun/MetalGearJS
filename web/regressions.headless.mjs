@@ -1,0 +1,189 @@
+// Regression checks for reported bugs that no other suite names. They drive the real web/game.js with
+// the real exported data. ROM counts are ITERATIONS (2 ticks), so durations are timed here, not read
+// back from constants (docs/audit-gap-analysis.md, failure mode 5).
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const A = (f) => JSON.parse(fs.readFileSync(path.join(dir, 'assets', f), 'utf8'));
+const draws = [];
+const ctx = new Proxy({ measureText: () => ({ width: 0 }) }, {
+  get: (t, k) => (k in t ? t[k] : (...a) => { draws.push([k, ...a]); }), set: (t, k, v) => { t[k] = v; return true; } });
+const els = new Map();
+const mk = () => ({ getContext: () => ctx, addEventListener() {}, classList: { add() {}, remove() {} }, style: {}, blur() {},
+                    focus() {}, appendChild() {}, querySelector: () => null, setAttribute() {}, removeAttribute() {}, play: () => Promise.resolve(), pause() {}, load() {} });
+const el = (id) => { if (!els.has(id)) els.set(id, mk()); return els.get(id); };
+const sandbox = {
+  console, Math: Object.create(Math), Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
+  requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout() {},
+  document: { getElementById: el, addEventListener() {}, createElement: mk, activeElement: null },
+  window: { addEventListener() {} }, location: { search: '', hash: '', href: '' },
+  URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} },
+  fetch: () => Promise.reject(new Error('no fetch')), Image: class { set src(_) {} }, performance: { now: () => 0 },
+};
+sandbox.Math.random = () => 0.5;
+sandbox.globalThis = sandbox; sandbox.__A = A; sandbox.__draws = draws;
+const results = [];
+sandbox.__check = (n, c, x) => results.push([n, !!c, x]);
+
+const test = `;(function () {
+  const C = __check;
+  const sfx = []; playBuf = (b) => { sfx.push(b); };
+  actorsData = __A('actors.json'); doorsData = __A('doors.json'); doorTypes = __A('door-types.json');
+  doorGfx = __A('door-gfx.json'); textsData = __A('texts.json'); guardsData = {};
+  const enter = (n) => {
+    gameState = 'play'; textBox = null; alertMode = false; redAlertFlag = false; roomAlert = -1; tickCounter = 0;
+    bullets.length = 0; playerShots.length = 0; held.clear(); dirRecency.length = 0; sfx.length = 0;
+    currentRoom = n; assets.collision = __A('rooms/' + n + '.collision.json'); connections = {};
+    buildDoors(n); buildGuardRaw(n);
+    snake.life = snake.maxLife = 24; snake.invulnTimer = 0; snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL;
+    snake.state = 'idle'; snake.x = 8; snake.y = 8; selectedItem = 0;
+  };
+  const hold = (d) => { held.clear(); dirRecency.length = 0; if (d) { held.add('dir:' + d); pushRecency(d); } };
+  const step = () => { tickCounter = (tickCounter + 1) & 0xFF; };
+  const ticksWhile = (cond, f, max = 2000) => { let n = 0; while (cond() && n < max) { step(); f(); n++; } return n; };
+
+  // #3 the sleepy guard says so
+  enter(138); { const g = guards[0]; g.awakeTimer = 1; step(); step(); updateGuardOne(g);
+    C('#3 room 138: dozing off opens text 33 (I\\'M SLEEPY)', g.asleep && textBox && textBox.id === 33, textBox && textBox.id); }
+
+  // #4 the bug form pauses the game, and closing it resumes
+  enter(5); draw = () => {}; drawRoomHud = () => {}; running = true; paused = false; last = 0;
+  { const t0 = tickCounter; loop(1000); loop(1100); C('#4 (control) the loop ticks while playing', tickCounter !== t0); }
+  showBugForm({}, { room: 5, state: 'play', life: 1, maxLife: 2, pos: { x: 0, y: 0 } });
+  { const t0 = tickCounter; loop(1000); loop(1100); loop(1200);
+    C('#4 no game ticks while the bug form is open', bugFormOpen && tickCounter === t0, 'ticks=' + (tickCounter - t0)); }
+  closeBugForm(); { const t0 = tickCounter; loop(2000); loop(2100); C('#4 closing the form resumes the game', !bugFormOpen && tickCounter !== t0); } running = false;
+
+  // #8 the lorry guard patrols at normal guard speed (GuardLorryWalk -> GuardLogic), every tick
+  enter(5); { const g = guards.find((q) => q.lorry); ticksWhile(() => g.lorryStat !== 2, () => updateGuardOne(g));
+    let moved = 0; for (let i = 0; i < 20; i++) { const x = g.x, y = g.y; step(); updateGuardOne(g); moved += Math.abs(g.x - x) + Math.abs(g.y - y); }
+    C('#8 lorry guard walks 0.5 px per tick on patrol', g.lorryStat === 2 && Math.abs(moved - 10) < 1.01, 'moved=' + moved); }
+
+  // #11/#18 first facing = spawn towards path point 0 (GetPathPoint -> SetDirToPoint)
+  enter(4); C('#11 room 4: both guards start upwards', guards.map((g) => g.dir).join() === 'up,up', guards.map((g) => g.dir).join());
+  enter(30); C('#18 room 30: guard 1 starts down, guard 2 right (not up at the entrance)', guards.map((g) => g.dir).join() === 'down,right', guards.map((g) => g.dir).join());
+
+  // #13 a text cannot swallow the death countdown
+  enter(128); enterDead(); setText(33, 2);
+  { const n = ticksWhile(() => gameState === 'dead', update, 400);
+    C('#13 dying always reaches GAME OVER, even if a text is triggered', gameState === 'gameover' && n <= 128, gameState + ' ' + n); }
+
+  // #15 Zzz: centred on the guard, 23h above the sprite, one frame per 16 iterations
+  enter(140); { const g = guards[0]; assets.guardZ = 1; zzzImg = { tag: 'zzz' }; zzzMeta = __A('zzz.json');
+    guardSheet = { tag: 'g' }; guardAtlas = __A('guard.json'); __draws.length = 0; drawGuardOne(g);
+    const d = __draws.find((q) => q[0] === 'drawImage' && q[1] === zzzImg);
+    C('#15 the Zzz sits centred, 23h above the guard sprite', !!d && d[6] === Math.round(g.x) - (zzzMeta.frameWidth >> 1) && d[7] === Math.round(g.y) - guardAtlas.anchorY - 0x23, d && d.slice(6, 8).join());
+    const f = g.zzzFrame; g.zzzTimer = 0; let n = 0; while (g.zzzFrame === f && n < 99) { animateZzz(g); n++; }
+    C('#15 a Zzz frame lasts 16 iterations = 32 ticks', n === 32, 'n=' + n); }
+
+  // #16 looping tracks skip their intro
+  { musicLoops = __A('music-loops.json'); assets.taraBuf = { id: 'tara' }; MUSIC_LOOP_KEYS.clear();
+    const src = { buffer: { duration: 170 } }; applyMusicLoop(src, assets.taraBuf);
+    C('#16 Theme of Tara loops its body, not the intro', src.loop && src.loopStart > 70 && src.loopEnd > src.loopStart, src.loopStart + '-' + src.loopEnd);
+    C('#16 every track has a valid loop span', Object.values(musicLoops).every((l) => l.start > 0 && l.end > l.start)); assets.taraBuf = null; }
+
+  // #17 the elevator exit opens on ChkTouchDoor, not when a probe touches an invented wall
+  enter(240); { const lift = assets.elevatorDoorBuf = { id: '1B' }; snake.controlMod = CONTROL_ELEVATOR; snake.x = 200; snake.y = 0x34; elevatorY = 0x38; elevatorX = 0x70;
+    let openX = null, entered = null; enterDoor = (d) => { entered = [d.id, snake.x]; };
+    hold('right'); for (let i = 0; i < 60 && !entered; i++) { step(); elevatorControl(); if (openX === null && sfx.includes(lift)) openX = snake.x; }
+    C('#17 room 240: the door sound plays when Snake reaches X 216 (D8h), not at 209', openX >= 216 && openX <= 217, 'x=' + openX);
+    C('#17 ...exactly once, and he enters at X 232', sfx.filter((s) => s === lift).length === 1 && entered && entered[0] === 34 && entered[1] === 232, JSON.stringify(entered));
+    enter(240); snake.controlMod = CONTROL_ELEVATOR; snake.x = 220; snake.y = 0x34; hold('left'); step(); elevatorControl();
+    C('#17 facing left inside the zone does not open it', !activeDoors.some((d) => d.open)); }
+
+  // #21 the alerted guard's waits are iterations
+  enter(4); { const g = guards[0]; alertMode = true; roomAlert = 4; enterAlert(g); alertRespawnTimer = 0; g.alertWait = 0x14;
+    const n = ticksWhile(() => g.status === 'waitalert', () => updateGuardOne(g));
+    C('#21 the 14h wait before the chase lasts 40 ticks', n >= 39 && n <= 40, 'n=' + n); }
+
+  // #57 / #58 / stun
+  enter(4); { const g = guards[0]; alertMode = true; roomAlert = 4; enterAlert(g); const n = ticksWhile(() => g.alertIconTimer > 0, () => updateGuardOne(g));
+    C('#57 the ! sign lasts 10h iterations = 32 ticks', n >= 31 && n <= 32, 'n=' + n); }
+  enter(4); { const g = guards[0]; let last = g.walkPhase, at = []; for (let i = 1; i <= 70; i++) { step(); updateGuardOne(g); if (g.walkPhase !== last) { at.push(i); last = g.walkPhase; } }
+    C('#58 a patrol guard swaps walk frames every 8 iterations = 16 ticks', at.length >= 3 && at[1] - at[0] === 16 && at[2] - at[1] === 16, at.join()); }
+  enter(4); { const g = guards[0], y0 = g.y; g.stunnedCnt = GUARD_STUN_TICKS; let top = y0;
+    const n = ticksWhile(() => g.stunnedCnt > 0, () => { updateGuardOne(g); top = Math.min(top, g.y); });
+    C('a punched guard is stunned for 40h iterations = 128 ticks, bouncing up 8 px and back', n >= 127 && n <= 128 && top === y0 - 8 && g.y === y0, n + ' ' + (y0 - top)); }
+  enter(4); { snake.x = 0x60; snake.y = 0x60; guards.length = 0; guard = null; assets.collision = { width: 32, height: 24, solid: new Array(768).fill(0), tiles: new Array(768).fill(0) };
+    hold('right'); let last = snake.walkPhase, at = []; for (let i = 1; i <= 50; i++) { step(); normalControl(); if (snake.walkPhase !== last) { at.push(i); last = snake.walkPhase; } }
+    C('Snake swaps walk frames every 6 iterations = 12 ticks (SetSprWalk2)', at[1] - at[0] === 12 && at[2] - at[1] === 12, at.join()); }
+
+  // #22 only reinforcement kills spend the budget
+  enter(4); { numRespawnGuards = 3; guards[0].respawnKill = false; killGuard(guards[0]); const a = numRespawnGuards;
+    guards[0].respawnKill = true; killGuard(guards[0]); C('#22 a patrol guard costs nothing, a reinforcement 1', a === 3 && numRespawnGuards === 2, a + ',' + numRespawnGuards); numRespawnGuards = 0; }
+
+  // #23 a camera waits R>>1 (0-127, at least 1)
+  { const waits = [0, 0.004, 0.999].map((r) => { Math.random = () => r; const c = { moving: true, pt: 0, path: [{ x: 5, y: 5 }, { x: 9, y: 5 }], x: 5, y: 5 }; camPatrol(c); return c.wait; });
+    Math.random = () => 0.5; C('#23 camera wait is 1..127', waits.join() === '1,1,127', waits.join()); }
+
+  // #33 / #48 per-actor tables (idxActorLife, ActorTouchDamage)
+  enter(150); C('#33 the four suppressor guards have life 4 and touch damage 4', guards.length === 4 && guards.every((g) => g.life === 4 && g.touchDmg === 4), guards.map((g) => g.life + '/' + g.touchDmg).join());
+  C('#48 a guard bullet does 8 and a slow guard 2', actorTouchDmg(ID_GUARD_BULLET) === 8 && actorTouchDmg(ID_GUARD_SLOW) === 2);
+
+  // #85 arriving with left held faces right, and the other way round
+  { const f = (h) => { enter(240); gameState = 'elevator'; elevatorStatus = 1; snake.dir = 'up'; tickCounter = 0; hold(h); elevatorTick(); return snake.dir; };
+    const got = [f('left'), f('right'), f(null)].join(); C('#85 floor reached: held left -> right, right -> left, none -> unchanged', got === 'right,left,up', got); }
+
+  // #86 capture fades the music
+  { let fades = 0; const real = fadeOutMusic; fadeOutMusic = () => { fades++; }; enter(4); let alertStops = 0; const rs = stopAlert; stopAlert = () => { alertStops++; }; gameState = 'capture'; captureStatus = 5; captureTimer = 1; tickCounter = 0; captureTick();
+    C('#86 CaptureSetup fades the music and leaves the alert alone', captureStatus === 6 && fades === 1 && alertStops === 0, fades + '/' + alertStops); fadeOutMusic = real; stopAlert = rs; }
+
+  // #92 ChkDogNearPlayer boxes
+  { snake.x = 100; snake.y = 100; const near = (d, x, y) => dogNearPlayer({ dir: d, x, y });
+    C('#92 dog moving left/right: |dY| < 30h and X within 20h', near(3, 120, 147) && !near(3, 120, 148) && !near(3, 133, 100) && near(3, 132, 100));
+    C('#92 dog moving up/down: |dX| < 30h and Y within 18h', near(1, 147, 120) && !near(1, 148, 120) && !near(1, 100, 125) && near(1, 100, 124)); }
+
+  // #93 RoomsNoAlert (Banks0123.asm:1756)
+  C('#93 rooms 129 and 143 are alert-free; 17 rooms in all', NO_ALERT_ROOMS.has(129) && NO_ALERT_ROOMS.has(143) && NO_ALERT_ROOMS.size === 17);
+
+  // #126 a punch 1 px short of a wall still sounds
+  { enter(4); guards.length = 0; guard = null; const solid = new Array(768).fill(0); for (let y = 0; y < 24; y++) solid[y * 32 + 20] = 1;
+    assets.collision = { width: 32, height: 24, solid, tiles: new Array(768).fill(0) }; assets.punchWallBuf = { id: 9 };
+    snake.x = 100; snake.y = 100; hold('right'); for (let i = 0; i < 90; i++) { step(); normalControl(); }
+    const x = snake.x; sfx.length = 0; punchQueued = true; step(); normalControl();
+    C('#126 punching the wall Snake is standing against plays SFX 9', sfx.includes(assets.punchWallBuf) && snake.controlMod === CONTROL_PUNCH, 'x=' + x);
+    snake.controlMod = CONTROL_NORMAL; snake.x = 60; sfx.length = 0; punchQueued = true; step(); normalControl();
+    C('#126 punching air is silent', sfx.length === 0); }
+
+  // #138 a door that starts open changes no collision; one opened during the visit clears its block
+  { const solidUnder = (n) => { enter(n); rebuildCollision(); return effSolid.every((v, i) => (v !== 0) === (assets.collision.solid[i] !== 0) || activeDoors.some((d) => !d.open)); };
+    const rooms = Object.keys(doorsData).map(Number).filter((n) => doorsData[n].every((d) => d.open)); const bad = rooms.filter((n) => !solidUnder(n));
+    C('#138 in every room with only open doors the map is untouched', rooms.length > 20 && !bad.length, rooms.length + ' rooms; bad: ' + bad); }
+
+  // ...and every doorway can still be walked back into: flood from the arrival point with the real probes
+  { const bad = []; let n = 0;
+    for (const r of Object.keys(doorsData).map(Number)) {
+      if (r >= 240 || r === 204) continue;       // elevator rooms: #17 above; 204 is the ROM's unused "(?!)" room (arrival Y 248, off-screen)
+      enter(r); for (const d of activeDoors) if (d.type < 7) { d.open = true; d.startedOpen = true; } rebuildCollision();
+      for (const d of activeDoors) { if (d.type > 5 || d.id === 0x40 || d.id === 0x6C) continue;
+        const p = PLAYER_IN_DOOR_DAT[d.type - 1]; const X = (d.x + p[1]) & 0xFF, Y = (d.y + p[0]) & 0xFF; n++;
+        const seen = new Set([X + ',' + Y]), q = [[X, Y]]; let hit = false;
+        while (q.length && !hit && seen.size < 9000) { const [x, y] = q.shift(); if (pointInRect(d.enterRect, x, y)) { hit = true; break; }
+          for (const k in DELTA) { const nx = x + DELTA[k].dx, ny = y + DELTA[k].dy, key = nx + ',' + ny; if (nx < 0 || ny < 0 || nx > 255 || ny > 191 || seen.has(key) || blocked(nx, ny, k, true)) continue; seen.add(key); q.push([nx, ny]); } }
+        if (!hit) bad.push(r + ':' + d.id + '(t' + d.type + ')'); } }
+    C('#138 every doorway that is already open can be walked into', n > 150 && !bad.length, n + ' doors; blocked: ' + bad.join(' ')); }
+
+  // #138 parked lorries: walking at them from every side never puts Snake inside a solid body cell
+  for (const [room, trucks] of [[5, [[4, 4], [12, 8], [20, 4]]], [7, [[4, 12], [8, 8], [12, 8]]], [9, [[4, 8], [20, 8]]], [64, [[4, 8], [8, 8]]], [65, [[24, 8]]], [104, [[8, 3], [16, 3]]]]) {
+    let bad = '', bumps = 0;
+    for (const [tx, ty] of trucks) for (const [d, x, y] of [['right', tx * 8 - 14, ty * 8 + 20], ['left', tx * 8 + 46, ty * 8 + 20], ['down', tx * 8 + 16, ty * 8 - 14], ['up', tx * 8 + 16, ty * 8 + 44]]) {
+      enter(room); guards.length = 0; guard = null; const c = assets.collision;
+      const solid = () => c.solid[(snake.y >> 3) * 32 + (snake.x >> 3)] !== 0;
+      snake.x = x; snake.y = y; if (y < 0 || solid() || !freeAt(x, y)) continue;
+      hold(d); for (let i = 0; i < 60 && currentRoom === room && gameState === 'play'; i++) { step(); normalControl(); if (solid()) { bad += d + '@' + snake.x + ',' + snake.y + ' '; break; } }
+      if (Math.abs(snake.x - x) + Math.abs(snake.y - y) < 60) bumps++;
+    }
+    C('#138 room ' + room + ': the lorry bodies stop Snake', !bad && bumps > 0, bad || bumps + ' approaches stopped');
+  }
+})();`;
+vm.createContext(sandbox);
+const src = fs.readFileSync(path.join(dir, 'game.js'), 'utf8').replace(/\bmain\(\);\s*$/, '');
+try { vm.runInContext(src + test, sandbox, { filename: 'game.js+test' }); }
+catch (e) { console.log('HARNESS ERROR: ' + e.stack.split('\n').slice(0, 4).join('\n')); process.exitCode = 1; }
+let ok = 0;
+for (const [n, c, x] of results) { console.log(`${c ? 'PASS' : 'FAIL'} ${n}${x != null ? '  [' + x + ']' : ''}`); if (c) ok++; }
+console.log(`regressions.headless: ${ok}/${results.length} checks passed`);
+if (ok !== results.length || !results.length) process.exitCode = 1;

@@ -19,6 +19,21 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.12 — 2026-12-23
+
+### Fixed
+- **Parked lorries are solid.** Snake could walk through their side walls and cargo end in rooms 5, 7, 9, 64,
+  65 and 104. Only the rear opening is walkable now, as in the original (#138).
+- **The elevator exit opens when Snake reaches it**, so its door sound no longer plays about 7 pixels early.
+  Nothing solid stands there in the original (#17).
+- **Counters that ran at double speed** now use the original's rate (one game iteration is two frames): the
+  stun after a punch (128 frames), the "!" sign (32, #57), the Zzz sign (#15), prisoner and patrolling-guard
+  walk frames (#58), Snake's walk cycle (12) and the cardboard box shuffle.
+- Snake keeps treading water in deep water when standing still, as in the original.
+
+### Notes
+- New suite `web/regressions.headless.mjs`: 39 checks for reported bugs that had no test of their own.
+
 ## 0.11.11 — 2026-12-23
 
 ### Fixed

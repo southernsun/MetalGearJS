@@ -19,6 +19,26 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.11.6 — 2026-12-15
+
+### Fixed
+- **A punch now locks Snake for as long as in the original.** `PunchCnt` = 8 counts ROM iterations
+  (2 frames each); the port counted ticks, so the punch ended after 8 frames instead of 16. Found by
+  the first differential trace. Breakable walls still lose 8 life per punch.
+
+### Added
+- **Differential trace against the original game** (`Tools/trace/`, see
+  [`docs/tools/differential-trace.md`](docs/tools/differential-trace.md)). An openMSX Tcl recorder
+  logs the original's RAM state every frame (addresses resolved from `Variables.asm`, never typed by
+  hand); `port-trace.mjs` replays the same controller input into the real `web/game.js`;
+  `trace-diff.mjs` reports the first frame where the two disagree. No game behaviour changes.
+- Hands-free recording from an openMSX replay (`mg_trace_replay`, e.g. the TASVideos run), and a
+  per-room mode (`port-trace --sync rooms`) that restarts the port at every room entry and reports one
+  result per room.
+- `web/trace.headless.mjs` self-tests the tooling: 13 RAM addresses checked against `MetalGear.lst`,
+  a deterministic replay that moves Snake on recorded input, and a diff that finds an injected
+  divergence at its exact frame.
+
 ## 0.11.5 — 2026-12-15
 
 ### Fixed

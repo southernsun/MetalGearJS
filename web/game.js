@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.5';
+const APP_VERSION = '0.11.6';
 const APP_BUILD = '2026-12-15';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -41,10 +41,13 @@ const TICK_MS = 1000 / TICK_HZ;
 // ---- Tunables (movement feel — see tasks 8.3) ------------------------------
 const SPEED        = 1.0;  // pixels per tick
 const WALK_TICKS   = 8;    // ticks between walk-frame swaps
-const PUNCH_TICKS  = 8;    // chkPunch (Banks0123.asm:8949): `ld a,8 / ld (PunchCnt),a` — control
-                           // stays in PUNCH for 8 iterations. (Was 12: a 50% longer lock, which also
-                           // broke prison/Grey-Fox walls faster because chkPunchOpenDoors decrements
-                           // wall life every PUNCH frame. #51)
+const PUNCH_TICKS  = 16;   // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
+                           // it once per ROM ITERATION (2 frames), so control stays in PUNCH for 8
+                           // iterations = 16 ticks here (punchControl runs every tick). Measured in an
+                           // openMSX trace: PlayerControlMod = 1 for exactly 16 frames per punch.
+                           // (Was 8: half the ROM lock, the differential trace's first real find.)
+                           // chkPunchOpenDoors is gated to iteration boundaries so a punch still costs
+                           // a breakable wall 8 life, as in the ROM. (#51)
 const SPAWN_X = 128, SPAWN_Y = 157; // Snake's start in room 0 — open floor, free to move all directions
 // Where Snake lands after a non-door room crossing, from the ROM's EntryRoomXY table
 // (logic/nextroom.asm SetRoomEntryXY: dw 0B800h,1200h,0F200h,0C00h indexed by NextRoomDirect
@@ -7795,7 +7798,9 @@ function update() {
   chkTakeItems();       // ChkTakeItems runs in the player phase (logic/common.asm) after the move
   chkCaptured();        // the capture trigger follows the item checks (CommonLogic :26)
   if (gameState !== 'play') return;   // captured this frame: the scene takes over
-  chkPunchOpenDoors();  // ChkDoors covers the punch-opened locks every frame (10 / 15)
+  // ChkDoors (CommonLogic) covers the punch-opened locks once per ROM iteration (10 / 15): gating to
+  // even ticks keeps the wall-life cost at 8 per punch now that PUNCH lasts 16 ticks.
+  if ((tickCounter & 1) === 0) chkPunchOpenDoors();
   // A door opened by walking/punching into it pauses the world while it erases (GAME_MODE_OPEN_DOOR). (#105)
   if (activeDoors.some((d) => d.opening && d.playerOpening)) { gameState = 'opendoor'; return; }
   chkTouchLasers();     // ChkTouchEnemies covers the laser beams (ID_LASER) every frame

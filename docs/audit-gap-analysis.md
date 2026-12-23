@@ -197,6 +197,29 @@ and `AudioContext` interruptions on OS-level focus loss (laptop lid, mobile).
 
 ---
 
+## Failure mode 5 — ROM iteration counts ported as tick counts
+
+**The escape:** a punch locked control for 8 ticks; the original locks it for 16 frames. Found by
+the first differential trace (openMSX recording, 2026-12-16): `PlayerControlMod` = 1 for exactly 16
+frames per punch in the ROM, 8 in the port.
+
+**Why nothing caught it:** `chkPunch` sets `PunchCnt` to 8 and `PunchLogic2` decrements it once per
+ROM *iteration* (2 frames), but the port's `punchControl` runs every 60Hz tick, so copying the 8
+halved the duration. The #51 test asserted `PUNCH_TICKS === 8`, i.e. it checked the constant was
+copied from the `.asm`, not that the lock lasts as long as the ROM's — a "test asserts the helper"
+case (#129) in a new costume. Every unit check agreed with the source; only a timing measurement
+against the real game could disagree.
+
+**The fix + the check:** `PUNCH_TICKS = 16`, and the punch-door check (`ChkDoors`) runs on iteration
+boundaries so a punch still costs a breakable wall 8 life. `touch.headless.mjs` asserts 16 ticks.
+The differential trace (`docs/tools/differential-trace.md`) is now the check for this whole class.
+
+**Standing cause:** any counter the ROM decrements once per iteration but the port decrements on a
+per-tick path. Suspect next: `DamageDelayTimer` (`PlayModeLogic` decrement, port `INVULN_TICKS =
+0x20` decremented every tick) — needs a recording where Snake takes a hit to confirm.
+
+---
+
 ## The sweep, run
 
 Action 4 below, carried out. The ROM dispatches every actor death through `KillActor` →

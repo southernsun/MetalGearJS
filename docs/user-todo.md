@@ -32,6 +32,20 @@ Everything here is a step left for you. The code it depends on is already in the
       lorry, file a B-key report from that spot (room + position); I need it to find the gap.
 - [ ] **actors.json was re-exported** (#147): only room 3 changed (its stand-in guards removed).
 
+## 2c. Differential trace (new: compares the port with the original frame by frame)
+
+Full guide: `docs/tools/differential-trace.md`.
+
+- [ ] `node Tools/trace/make-openmsx-script.mjs` (writes `Tools/trace/out/record.tcl`).
+- [ ] In openMSX with your Metal Gear ROM: F10, `source <repo>/Tools/trace/out/record.tcl`, `mg_trace_start`,
+      then walk into a new room and play a short scene (start with a room without guards), then `mg_trace_stop`.
+- [ ] `node Tools/trace/port-trace.mjs Tools/trace/out/rom-trace.jsonl --out Tools/trace/out/port-trace.jsonl`
+- [ ] `node Tools/trace/trace-diff.mjs Tools/trace/out/rom-trace.jsonl Tools/trace/out/port-trace.jsonl`
+- [ ] Send me the diff output (or the two .jsonl files) and I'll chase each divergence in the `.asm`.
+- [ ] **Hands-free (TAS):** download the `.omr` from https://tasvideos.org/2974M. In openMSX start the
+      **Panasonic FS-A1WSX** machine with the **Japanese** Metal Gear ROM, F10, `source .../record.tcl`,
+      `mg_trace_replay <path to .omr>`. Then `port-trace.mjs ... --sync rooms` and `trace-diff.mjs`.
+
 ## 3. Commit
 
-- [ ] Review the diff and commit. Version is bumped to **0.11.5** and `CHANGELOG.md` is updated. New docs: `docs/code-review-2026-12.md`, this file.
+- [ ] Review the diff and commit. Version is bumped to **0.11.6** (0.11.5 is already committed) and `CHANGELOG.md` is updated. New docs: `docs/code-review-2026-12.md`, this file.

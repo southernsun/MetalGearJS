@@ -16,3 +16,6 @@ web/deploy/report.env
 
 # Office lock files (an open workbook, e.g. docs/playtest-plan.xlsx)
 ~$*
+
+# Differential traces (generated / recorded locally)
+Tools/trace/out/

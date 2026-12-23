@@ -44,6 +44,7 @@ below cover *how it works* and what was learned building it.
 | GFX Viewer | [gfx-viewer](tools/gfx-viewer.md) | [`Tools/MetalGearGfxViewer/`](../Tools/MetalGearGfxViewer/) — browses/decodes all graphics (WPF) |
 | Snake Sprite Mover | [sprite-mover](tools/sprite-mover.md) | [`Tools/MetalGearSpriteMover/`](../Tools/MetalGearSpriteMover/) — walks Snake around, true sprite colors (WPF) |
 | Music + SFX Player | [sound-player](tools/sound-player.md) + [music-extraction](tools/music-extraction.md) | [`Tools/ThemeOfTaraPlayer/`](../Tools/ThemeOfTaraPlayer/) — plays all tracks/SFX via PSG emulation (WPF) |
+| Differential trace | [differential-trace](tools/differential-trace.md) | [`Tools/trace/`](../Tools/trace/) — records the original in openMSX frame by frame and diffs the port against it (Node) |
 
 ## Browser port & audits
 

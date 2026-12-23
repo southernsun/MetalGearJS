@@ -117,14 +117,14 @@ const test = `
   __check('#107 H brick + L deep -> DEEP (brick checked last)', snake.anim===ANIM_DEEP_WATER);
 
   // ===== #51 punch duration =====
-  // chkPunch (Banks0123.asm:8949): "ld a,8 / ld (PunchCnt),a".
-  __check('#51 PUNCH_TICKS is the ROM PunchCnt of 8', PUNCH_TICKS === 8);
+  // chkPunch (Banks0123.asm:8949): PunchCnt = 8 ROM iterations = 16 ticks (openMSX trace: 16 frames).
+  __check('#51 PUNCH_TICKS is the ROM PunchCnt of 8 iterations (16 ticks)', PUNCH_TICKS === 16);
   reset(); currentRoom=0; selectedItem=0; snake.x=200; snake.y=150; snake.state='idle';
   snake.controlMod=CONTROL_NORMAL; punchQueued=true; normalControl();
-  __check('#51 a swing locks control in PUNCH for 8 iterations',
-    snake.controlMod===CONTROL_PUNCH && snake.punchTimer===8, 't='+snake.punchTimer);
-  let n=0; while (snake.controlMod===CONTROL_PUNCH && n<30) { punchControl(); n++; }
-  __check('#51 ...and releases after exactly 8', n===8, 'n='+n);
+  __check('#51 a swing locks control in PUNCH for 8 iterations (16 ticks)',
+    snake.controlMod===CONTROL_PUNCH && snake.punchTimer===16, 't='+snake.punchTimer);
+  let n=0; while (snake.controlMod===CONTROL_PUNCH && n<40) { punchControl(); n++; }
+  __check('#51 ...and releases after exactly 16 ticks', n===16, 'n='+n);
 
   // ===== #55 punch SFX only on contact =====
   // chkPunch plays nothing; SFX 9 comes from ChkPunchColl on a solid probe, SFX 8 from

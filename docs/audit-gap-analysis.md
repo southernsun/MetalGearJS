@@ -380,6 +380,10 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   the id SLOW, so each rule that asks for the id had its own approximation. Nobody saw it because the tests set those flags
   by hand (`ag.redalert = true`) and never asked how a guard gets them. Fix: guards carry the ROM id, `transformAlertGuard` changes
   it, and the rules read it. Check: `alarm` builds real rooms and lets the alarm go off.
+- **Punches and drops (#155, #156).** The rules were ported from the routine that does the hitting, without the list and the filter
+  in front of it (`PunchEnemies`, `ChkDropItem`). All tests used one guard, always of the type for which the port was right.
+  Check: `items`, one case per type and three guards at once.
+- **Jump back at the end of an alarm (#159).** Port-invented, with a test (#110) that demanded it. `StopAlert` was never read next to it.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

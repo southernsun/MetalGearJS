@@ -19,6 +19,16 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.7 — 2026-12-29
+
+### Fixed
+- **Punches** hit everybody within reach instead of one guard. The four guards with the silencer cannot be punched, the guards at
+  the elevator and the fake Dr. Madnar can. (#155)
+- **Only slow guards on patrol drop a ration or ammo** when you punch them down. (#156)
+- **When an alarm ends**, guards no longer jump back to where they started. (#159)
+
+---
+
 ## 0.13.6 — 2026-12-29
 
 First results of going through the original's shared enemy rules.

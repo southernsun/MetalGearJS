@@ -216,15 +216,15 @@ const test = `
   guards.length=0; guard=null; chkAlarmEnd();              // ends only once the room is cleared of alerted enemies
   __check('#110 the alarm ends once the respawn-entry room is cleared of alerted enemies', alertMode===false);
 
-  // ==== #110 (regression): stopAlarm reverts EVERY alerted guard to patrol, not just guards[0] ====
+  // ==== #110 (regression): the end of the alarm does not touch the guards (StopAlert, #159) ====
   reset(0); assets.collision=C(); currentRoom=0; respawnData=null;
   const g0 = makeGuard({ x:120, y:100, dir:'left', path:[[120,100],[40,100]] });
   const g1 = makeGuard({ x:200, y:60,  dir:'left', path:[[200,60],[120,60]] });
   guards=[g0, g1]; guard=guards[0];
   raiseAlarm(0); enterAlert(g0); enterAlert(g1);
   currentRoom=2; chkAlarmEnd();                            // leaving the trigger room ends the (low) alarm
-  __check('#110 stopAlarm reverts the SECOND alerted guard to patrol too (not only guards[0])',
-    g0.state==='patrol' && g1.state==='patrol', 'g0='+g0.state+' g1='+g1.state);
+  __check('#159 the alarm is over, but alarmed guards stay where they are and keep chasing',
+    !alertMode && g0.state==='alert' && g1.state==='alert' && g0.x===120 && g1.x===200, 'g0='+g0.state+' g1='+g1.state);
   respawnData = null;
 
   // ==== Exact LOS / sight bands (chkdiscover.asm ChkView*) ================================

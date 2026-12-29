@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.6';
+const APP_VERSION = '0.13.7';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -206,6 +206,10 @@ const PUNCH_AREA = {                  // (Xoffset, Yoffset) added to the guard b
   left:  { xoff: 12,  yoff: 0 },      // PunchLeftDat
   right: { xoff: -12, yoff: 0 },      // PunchRightDat
 };
+// PunchEnemies (punchenemy.asm): the only ids a punch works on. Silencer guards, flying guards and prisoners are not there.
+const ID_FAKE_MADNAR = 0x37;
+const PUNCHABLE = new Set([ID_GUARD_SLOW, ID_GUARD_MEDIUM, ID_GUARD_FAST, ID_GUARD_ALERT, ID_GUARD_REDALERT, ID_SHOOTER,
+  ID_GUARD_ELEVATOR, ID_GUARD_EXIT_LORRY, ID_GUARD_SWITCH, ID_LORRY_SHOOTER, ID_SENTINEL, ID_FAKE_MADNAR]);
 const PUNCH_RADIUS = 12;              // ChkArea X/Y radius (0Ch), comparison is strict <
 const GUARD_STUN_TICKS = 0x40;        // StunnedCnt set by a connecting punch (64 ROM iterations)
 const GUARD_REPUNCH_LOCK = 0x38;      // can't re-punch while StunnedCnt >= this (~9-iteration lockout)
@@ -952,7 +956,9 @@ function takePendingCheckpoint() {        // snapshot after the entry position h
 // ROM's logic bug limits drops to ID_GUARD_SLOW — our guard's type, so it costs nothing here):
 // (r >> 2) & 3 -> 0 = ration, 1 = ammo crate (ListDropItems), >= 2 = nothing. The item spawns
 // at (X-8, Y-4), only once per room (SpawnedItems) and only if the first item slot is free.
+// The ROM filters on ID_GUARD_SLOW: nobody else drops anything, also not a slow guard once he is alarmed.
 function chkDropItem(g) {
+  if (g.id !== ID_GUARD_SLOW) return;
   const roll = (rndByte() >> 2) & 3;
   if (roll >= 2) return;
   spawnItem(roll === 0 ? P_RATION : P_AMMO_CRATE, g.x - 8, g.y - 4);
@@ -1460,7 +1466,8 @@ function makeElevGuard(x, y, posted, destX) {
   const g = { x, y, dir: posted ? 'down' : 'left', status: posted ? ELEV_IDLE : ELEV_WALK,
     wait: 0, moving: !posted, destX: posted ? x : (destX != null ? destX : 0x50), lookTimer: 0x1E,
     spawnedSecond: false, animTimer: 0, walkPhase: 0, stepping: false, asleep: false,
-    stunnedCnt: 0, state: 'idle', anim: 0 };
+    id: ID_GUARD_ELEVATOR, life: actorLife(ID_GUARD_ELEVATOR), touchDmg: actorTouchDmg(ID_GUARD_ELEVATOR),
+    punchesCnt: 0, stunnedCnt: 0, state: 'idle', anim: 0 };
   if (!posted && g.destX !== 0x90) g.wait = 0x40;          // InitGuardRelieve: time to spawn #2
   return g;
 }
@@ -1489,6 +1496,7 @@ function elevRandomDir(g) {                                 // GuardRandomDir: l
 }
 function elevTransform(g) {                                 // TransformAlertGuard: -> real chaser
   const ng = makeGuard({ x: g.x, y: g.y, dir: g.dir, speed: SPEED / 2, id: ID_GUARD_ELEVATOR });
+  ng.life = g.life; ng.punchesCnt = g.punchesCnt;
   transformAlertGuard(ng);
   guards.push(ng);
   g.remove = true;
@@ -1544,7 +1552,11 @@ function elevReliefTick() {
     elevSpawner.wait = 0x1E;
     if (--elevSpawner.loops <= 0) { elevSpawner.loops = 0x17; elevGuards.push(makeElevGuard(0xF2, 0x30, false, 0x50)); }
   }
-  for (const g of active) elevGuardLogic(g);
+  for (const g of active) {
+    if (g.stunnedCnt > 0) { g.stunnedCnt--; stunnedBounce(g); }
+    else if (g.life <= 0) { g.remove = true; playBuf(assets.guardDeadBuf); }   // RunEnemyLogic -> KillActor
+    else elevGuardLogic(g);
+  }
   elevGuards = elevGuards.filter((g) => !g.remove);
 }
 function drawElevRelief() {
@@ -3130,12 +3142,15 @@ let fakeMadnar = null, fakeMadnarDone = false;
 function buildFakeMadnar(n) {
   const a = actorsData && actorsData[n];
   fakeMadnar = (a && a.fakemadnar && !fakeMadnarDone)
-    ? { x: a.fakemadnar.x, y: a.fakemadnar.y, status: 0, timer: 0x10, anim: 0 }
+    ? { x: a.fakemadnar.x, y: a.fakemadnar.y, status: 0, timer: 0x10, anim: 0,
+        id: ID_FAKE_MADNAR, life: actorLife(ID_FAKE_MADNAR), stunnedCnt: 0, punchesCnt: 0, ...shotBoxes(ID_FAKE_MADNAR) }
     : null;
 }
 function fakeMadnarTick() {
   if ((tickCounter & 1) !== 0 || !fakeMadnar) return;
   const f = fakeMadnar;
+  if (f.stunnedCnt > 0) { f.stunnedCnt--; stunnedBounce(f); return; }
+  if (f.life <= 0) { fakeMadnar = null; playBuf(assets.guardDeadBuf); return; }   // KillEnemy: gone, and his trap with him
   f.anim = (f.anim + 1) & 0xff;
   // FakeMadnadLogic's staging (fakemadnar.asm): touch -> the freed pose; the NEXT
   // iteration speaks (text 109, gameplay pauses); the pitfall is added — with its open
@@ -5836,19 +5851,7 @@ function stopAlarm() {
   alertRespawnTimer = 0; numRespawnGuards = 0;                 // disarm the reinforcements + budget
   stopAlert();                                                 // stop the alert music
   startAreaMusic();                                            // the area music returns
-  // Revert EVERY alerted guard to its patrol — not just the global `guard` (guards[0]). In a room
-  // with 2+ guards, only re-homing guards[0] left the other chasers stuck in the alert state after
-  // the alarm cleared (and the global alias is whichever guard happens to be first, not the seer).
-  for (const g of guards) {
-    if (g.state !== 'alert') continue;
-    g.state = 'patrol'; g.legTo = null; g.waitTimer = 0; g.lookPhase = 0; g.animTimer = 0; g.walkPhase = 0;
-    // Re-home onto the patrol path so it doesn't try to walk back from an off-path chase position
-    // (and can't cut through walls getting there).
-    if (g.path && g.path.length) {
-      g.x = g.path[0][0]; g.y = g.path[0][1];
-      g.target = g.path.length > 1 ? 1 : 0;
-    }
-  }
+  // The guards are not touched: whoever was transformed stays an alarm guard until the room is left.
 }
 
 
@@ -7156,18 +7159,21 @@ function killGuard(g = guard) {
 // third kills him. Faithful to ChkPunchEnemy + ChkKillPunching.
 function tryPunchGuard() {
   const area = PUNCH_AREA[snake.dir];
-  for (const g of [...guards]) {
+  // ChkTouchEnemies goes through all 16 actors: everybody within reach is hit.
+  let hit = false;
+  for (const g of [...guards, ...elevGuards, fakeMadnar]) {
+    if (!g || !PUNCHABLE.has(g.id) || g.lorryHidden || g.life <= 0) continue;   // hidden in the lorry: COLLISION_CFG 0
     if (Math.abs(g.x + area.xoff - snake.x) >= PUNCH_RADIUS) continue;   // out of X range
     if (Math.abs(g.y + area.yoff - snake.y) >= PUNCH_RADIUS) continue;   // out of Y range
     if (g.stunnedCnt >= GUARD_REPUNCH_LOCK) continue;                    // can't punch too fast
-    playPunch();                          // SFX 8 "punch guard" (ChkPunchEnemy4) — only on contact (#55)
+    if (!hit) playPunch();                // SFX 8 "punch guard" (ChkPunchEnemy4) — only on contact (#55)
+    hit = true;
     if (++g.punchesCnt >= GUARD_PUNCHES_TO_KILL) {
       chkDropItem(g);                                                    // ChkKillPunching -> ChkDropItem (punch kills only)
-      killGuard(g);
+      if (guards.includes(g)) killGuard(g); else g.life = 0;             // the others die in their own logic
     } else {
       g.stunnedCnt = GUARD_STUN_TICKS;                                   // freeze; recovers at 0
     }
-    return;                                                              // one victim per punch
   }
 }
 
@@ -7343,7 +7349,7 @@ function damage(n, srcId) {
 // damages Snake by ActorTouchDamage — damage() already models the DamageDelayTimer i-frames and
 // the damage SFX. No alert-state gate: patrol, alert, and sleeping guards all hurt on contact.
 function chkTouchGuard() {
-  for (const g of guards) {
+  for (const g of [...guards, ...elevGuards]) {
     g.touched = false;                                         // ChkTouchEnemy clears bit 7 each scan
     if (g.lorryHidden) continue;                               // hidden in the lorry: COLLISION_CFG 0
     if (g.stunnedCnt > 0) continue;                            // stunned: no touch, no damage

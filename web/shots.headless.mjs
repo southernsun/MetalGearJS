@@ -73,6 +73,14 @@ const test = `
     reset(); guards=[]; powerSwitch={x:100,y:100,life:2}; powerSwitchOff=null; snake.x=100; snake.y=100; snake.life=20; snake.invulnTimer=0; tickCounter=0; powerSwitchTick();
     __check('#158 touching the floor switch: damage delay, no life lost', snake.life===20 && snake.invulnTimer===INVULN_TICKS); powerSwitch=null; snake.invulnTimer=0; }
 
+  // --- #161: NormalCtrl tests the id of the shot, so the missile holds Snake until its explosion is over ---
+  { reset(); guards=[]; barrels=[]; snake.x=100; snake.y=100; snake.controlMod=CONTROL_NORMAL; held.clear(); held.add('dir:right'); dirRecency.length=0; dirRecency.push('right');
+    playerShots.push({type:MISSILE,status:2,timer:15,x:20,y:20,yAlt:36,vx:0,vy:0,dir:'up'}); let n=0; while (playerShots.length && n<99) { normalControl(); if (snake.x!==100) break; updatePlayerShots(); n++; }
+    const stood=snake.x===100; normalControl(); __check('#161 Snake stands still for the 15 steps of the missile explosion and then walks', stood && n===15 && snake.x>100, n+' x='+snake.x);
+    held.clear(); dirRecency.length=0;
+    reset(); guards=[]; snake.x=132; snake.y=100; snake.dir='left'; snake.controlMod=CONTROL_NORMAL; punchQueued=true; normalControl(); punchControl(); const g=makeGuard({x:120,y:100}); guards=[g]; punchControl(); const a=g.punchesCnt; punchQueued=true; punchControl();
+    __check('#161 a new press during the punch tests the reach again', a===0 && g.punchesCnt===1, a+','+g.punchesCnt); snake.controlMod=CONTROL_NORMAL; snake.state='idle'; punchQueued=false; }
+
   // --- strict < boundaries (ChkEnemyHitByShot2/3) ---
   reset(); probe(128, 84); updatePlayerShots(); // |120-128| = 8 -> not < 8
   __check('X edge 8px is a miss (strict <)', guard.life===2 && playerShots.length===1);

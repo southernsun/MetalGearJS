@@ -91,6 +91,12 @@ const test = `
   snake.x=0x80; snake.y=0x58; snake.controlMod=CONTROL_NORMAL; selectedItem=0;
   chkRoofAirFlow();
   __check('the wind band catches Snake without the bomb suit', snake.controlMod===CONTROL_AIRFLOW);
+  // #161: holding down in the wind, Snake keeps his place and can still go sideways (InAirFlow)
+  { const y0=snake.y; snake.controlMod=CONTROL_NORMAL; snake.state='idle'; punchQueued=false; held.clear(); held.add('dir:down'); dirRecency.length=0; dirRecency.push('down'); const x0=snake.x;
+    const was=playerShots.splice(0); for (let i=0;i<10;i++) normalControl(); const a=[snake.controlMod===CONTROL_NORMAL, snake.y===y0, snake.x===x0];
+    held.add('dir:left'); dirRecency.push('left'); for (let i=0;i<10;i++) normalControl(); a.push(snake.y===y0, snake.x<x0);
+    held.clear(); dirRecency.length=0; normalControl(); a.push(snake.controlMod===CONTROL_AIRFLOW); snake.x=x0; playerShots.push(...was);
+    __check('#161 roof wind: down holds him, left still works, letting go blows him back', a.every(Boolean), a.join()); }
   for (let i=0;i<60 && snake.controlMod===CONTROL_AIRFLOW;i++) airFlowControl();
   __check('the wind pushes him back UP to Y < 0x30, then walking', snake.y<0x30 && snake.controlMod===CONTROL_NORMAL);
   items.set(SELECTED_BOMB_SUIT,1); selectedItem=SELECTED_BOMB_SUIT;

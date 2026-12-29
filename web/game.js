@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.8';
+const APP_VERSION = '0.13.9';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -1948,11 +1948,13 @@ function parachuteControl() {
 // (Y 0x50-0x5F, X 0x48-0xBF) blows Snake back UP (3px/iteration until Y < 0x30) unless
 // the BOMB BLAST SUIT is selected — the gate the user remembered.
 function chkRoofAirFlow() {
-  if (currentRoom !== 53 || selectedItem === SELECTED_BOMB_SUIT) return;
-  if (snake.y < 0x50 || snake.y >= 0x60) return;
-  if (snake.x < 0x48 || snake.x >= 0xC0) return;
+  if (currentRoom !== 53 || selectedItem === SELECTED_BOMB_SUIT) return false;
+  if (snake.y < 0x50 || snake.y >= 0x60) return false;
+  if (snake.x < 0x48 || snake.x >= 0xC0) return false;
+  if (held.has('dir:down')) return true;           // InAirFlow: he holds his place and can still go left or right
   snake.controlMod = CONTROL_AIRFLOW;
   playBuf(assets.airflowBuf);                      // SFX "Pushed back by roof air"
+  return true;
 }
 function airFlowControl() {
   snake.y -= 1.5;                                  // 3px per iteration, per-tick halved
@@ -8126,7 +8128,6 @@ function update() {
     case CONTROL_LADDER_CLIMB: laddersClimb(); break;     // LaddersClimb
     default:                   normalControl(); break;    // NormalCtrl
   }
-  chkRoofAirFlow();     // ChkRoofAirFlow runs after the move (room 53's wind band)
 
   chkWeaponShot();      // ChkWeaponShot runs in the play loop (fires/places the selected weapon)
   chkGasRooms();        // ChkGasRooms runs in CommonLogic (gas drains without the mask)
@@ -8194,6 +8195,7 @@ function update() {
 // PunchLogic (control mode 1): hold the punch frame, then return to walk. Presses are ignored
 // mid-punch. (Behaviour unchanged from the previous inline punch-lockout branch.)
 function punchControl() {
+  if (punchQueued) tryPunchGuard();    // ChkTouchEnemy reads the button itself: a new press tests the reach again
   punchQueued = false;
   fireQueued = false;                  // can't fire mid-punch
   if (--snake.punchTimer <= 0) { snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL; }
@@ -8254,16 +8256,18 @@ function normalControl() {
   // NormalCtrl (Banks0123.asm:8468-8470): while the remote missile flies (shot ID 7 in the
   // pool), player controls are IGNORED — the direction keys steer the missile instead
   // (ControlMissile); Snake stands frozen until it explodes.
-  if (playerShots.some((s) => s.type === MISSILE && s.status === 0)) {
+  // The test is on the shot's ID, so it also holds during the explosion.
+  if (playerShots.some((s) => s.type === MISSILE)) {
     // ControlMissile (missile.asm:112-132) reads ControlsTrigger — the missile re-aims only on a
     // FRESH direction press, not on the held direction. (#64)
     const dir = missileDirTrigger; missileDirTrigger = null;
     if (dir) steerMissile(dir);
-    punchQueued = false;
-    snake.state = 'idle';
+    punchQueued = false;                            // `ret z` before AnimatePlayer: the sprite stays as it is
     return;
   }
   chkWater();   // set the water animation from the tile under Snake (NormalCtrl calls ChkWater)
+  const wind = chkRoofAirFlow();
+  if (wind && snake.controlMod === CONTROL_AIRFLOW) return;
   // Cardboard box (NormalCtrl): on land (not in water), show the box when it is the selected item,
   // else normal walk. Water keeps its animation (set by chkWater); punch overrides below; death is
   // handled separately. Box movement is identical to walking — it is only a sprite/flag.
@@ -8301,7 +8305,7 @@ function normalControl() {
     snake.dir = dir;
     const { dx, dy } = DELTA[dir];
     const nx = snake.x + dx * SPEED;
-    const ny = snake.y + dy * SPEED;
+    const ny = snake.y + (wind ? 0 : dy * SPEED);   // UpdatePlayerSpd: no Y speed while he braces against the wind
 
     // Pushing into a closed door opens it — but only if its lock allows (ChkOpenDoor). The step is
     // blocked by the door's footprint either way (a locked door stays shut).

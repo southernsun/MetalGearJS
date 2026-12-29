@@ -19,6 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.9 — 2026-12-29
+
+### Fixed
+- **Remote-controlled missile:** Snake stays still until the explosion is over, not only until the missile hits. (#161)
+- **Wind on the roof:** when you hold down, Snake is not blown back; he keeps his place and can walk left and right. (#161)
+- **Punch:** pressing again during a punch can still hit a guard who has just come within reach. (#161)
+
+---
+
 ## 0.13.8 — 2026-12-29
 
 ### Fixed

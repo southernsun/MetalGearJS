@@ -389,6 +389,8 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   that had been left out.
 - **Cameras (#160).** A comment cited `ActorTouchDamage[ID_CAMERA-1] = 0x10`; that is the next entry (land mine), the table says 0.
   The number was typed in by hand while `actorTouchDmg(id)` existed. Check: `lasers` reads the table and touches a real camera.
+- **Snake's control (#161).** Three conditions in `NormalCtrl` were ported from their comment ("too many shots", "pushed back by the
+  air") instead of from what the code tests. Check: `roof` and `shots` drive `normalControl` with keys held.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

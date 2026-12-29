@@ -205,8 +205,9 @@ namespace MetalGearSpriteMover
             // Atlas: walk1 = phase 0 (GuardWalk1), idle = phase 1 (the standing Guard<Dir>
             // frame, guard.asm GuardPatrolTurn: SpriteId = Direction + 8), walk2 = phase 2
             // (GuardWalk2). The walk cycle toggles walk1<->walk2; idle is only shown stopped.
+            // anchorY 27: SprOffsets1 puts the upper body at Y-27. (Was a hand-typed 30.)
             var sb = new StringBuilder();
-            sb.Append("{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 30,\n  \"frames\": {\n");
+            sb.Append("{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 27,\n  \"frames\": {\n");
             var rows = new List<string>();
             string[] states = { "walk1", "idle", "walk2" };
             for (int d = 0; d < dirs.Length; d++)
@@ -247,7 +248,8 @@ namespace MetalGearSpriteMover
             var topIdx  = new System.Collections.Generic.Dictionary<string, int> { { "down", 0 }, { "left", 2 }, { "up", 4 }, { "right", 6 } };
             var legIdx1 = new System.Collections.Generic.Dictionary<string, int> { { "down", 8 }, { "left", 10 }, { "up", 12 }, { "right", 14 } };
             var legIdx2 = new System.Collections.Generic.Dictionary<string, int> { { "down", 16 }, { "left", 18 }, { "up", 20 }, { "right", 22 } };
-            const int phases = 2, cellW = 16, cellH = 32;
+            // header 98h = SprOffsets8: upper body (-32, -7), legs (-16, -8) -> anchor (8, 32), a 17px cell
+            const int phases = 2, cellW = 17, cellH = 32;
             int frames = dirs.Length * phases;        // 4 dir x 2 leg phases = 8
             int w = frames * cellW, h = cellH;
             var px = new byte[w * h * 4];
@@ -272,7 +274,7 @@ namespace MetalGearSpriteMover
                     int cellX = (d * phases + p) * cellW;
                     int top = topIdx[dirs[d]];
                     int leg = (p == 0 ? legIdx1 : legIdx2)[dirs[d]];
-                    Composite(top, top + 1, cellX, 0);    // top = upper body
+                    Composite(top, top + 1, cellX + 1, 0); // top = upper body, 1px right of the legs
                     Composite(leg, leg + 1, cellX, 16);   // bottom = legs (2 walk phases)
                 }
 
@@ -284,7 +286,7 @@ namespace MetalGearSpriteMover
             using (var fs = File.Create(Path.Combine(outDir, "bigboss.png"))) enc.Save(fs);
 
             var sb = new StringBuilder();
-            sb.Append("{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 30,\n  \"frames\": {\n");
+            sb.Append("{\n  \"frameWidth\": 17,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 32,\n  \"frames\": {\n");
             var rows = new List<string>();
             for (int d = 0; d < dirs.Length; d++)
                 for (int p = 0; p < phases; p++)
@@ -355,8 +357,9 @@ namespace MetalGearSpriteMover
             enc.Frames.Add(BitmapFrame.Create(bmp));
             using (var fs = File.Create(Path.Combine(outDir, "prisoner.png"))) enc.Save(fs);
 
+            // anchorY 27: header 91h = SprOffsets1 (-27, -8)
             File.WriteAllText(Path.Combine(outDir, "prisoner.json"),
-                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 30,\n" +
+                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 27,\n" +
                 "  \"frames\": {\n    \"idle-1\": {\"x\": 0, \"y\": 0},\n    \"idle-2\": {\"x\": 16, \"y\": 0},\n" +
                 "    \"rescued\": {\"x\": 32, \"y\": 0}\n  }\n}\n");
 
@@ -712,8 +715,9 @@ namespace MetalGearSpriteMover
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
             using (var fs = File.Create(Path.Combine(outDir, "mgk.png"))) enc.Save(fs);
+            // anchorY 32: header 0A5h = SprOffsets20 (-32, -8)
             File.WriteAllText(Path.Combine(outDir, "mgk.json"),
-                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 30,\n" +
+                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 32,\n" +
                 "  \"frames\": {\n    \"fire\": {\"x\": 0, \"y\": 0},\n    \"recoil\": {\"x\": 16, \"y\": 0},\n" +
                 "    \"walk1\": {\"x\": 32, \"y\": 0},\n    \"walk2\": {\"x\": 48, \"y\": 0}\n  }\n}\n");
             Console.WriteLine("Wrote mgk.png (4 frames) + mgk.json");
@@ -794,10 +798,11 @@ namespace MetalGearSpriteMover
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
             using (var fs = File.Create(Path.Combine(outDir, "sgunner.png"))) enc.Save(fs);
+            // standing: header 91h = SprOffsets1 (-27, -8); rolls: 9Ah = SprOffsets10 (-32, -8)
             File.WriteAllText(Path.Combine(outDir, "sgunner.json"),
-                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 30,\n" +
-                "  \"frames\": {\n    \"stand\": {\"x\": 0, \"y\": 0},\n    \"roll1\": {\"x\": 16, \"y\": 0},\n" +
-                "    \"roll2\": {\"x\": 32, \"y\": 0},\n    \"roll3\": {\"x\": 48, \"y\": 0},\n" +
+                "{\n  \"frameWidth\": 16,\n  \"frameHeight\": 32,\n  \"anchorX\": 8,\n  \"anchorY\": 27,\n" +
+                "  \"frames\": {\n    \"stand\": {\"x\": 0, \"y\": 0},\n    \"roll1\": {\"x\": 16, \"y\": 0, \"anchorY\": 32},\n" +
+                "    \"roll2\": {\"x\": 32, \"y\": 0, \"anchorY\": 32},\n    \"roll3\": {\"x\": 48, \"y\": 0, \"anchorY\": 32},\n" +
                 "    \"pellet1\": {\"x\": 64, \"y\": 0, \"w\": 16, \"h\": 16},\n" +
                 "    \"pellet2\": {\"x\": 80, \"y\": 0, \"w\": 16, \"h\": 16},\n" +
                 "    \"pellet3\": {\"x\": 96, \"y\": 0, \"w\": 16, \"h\": 16},\n" +

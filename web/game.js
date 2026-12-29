@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.12.1';
+const APP_VERSION = '0.12.2';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -1823,11 +1823,11 @@ let jetguardSheet = null, shadowSheet = null;
 function buildJetpacks(n) {
   const a = actorsData && actorsData[n];
   jetpacks = ((a && a.jetpacks) || []).map((j) => ({
-    x: j.x, y: j.y, mode: j.mode, wait: 0x20, vx: 0, vy: 0, anim: 0, life: 2,
+    x: j.x, y: j.y, mode: j.mode, wait: 0x20, shadowY: j.y,     // floor sprite: SprOffsets11 shadow at +0 vx: 0, vy: 0, anim: 0, life: 2,
     shotShape: GUARD_SHAPE,
   }));
   if (a && a.powerswitch && a.powerswitch.jetpack)
-    jetpacks.push({ x: a.powerswitch.x, y: a.powerswitch.y, mode: 'descend',
+    jetpacks.push({ x: a.powerswitch.x, y: a.powerswitch.y, mode: 'descend', shadowY: a.powerswitch.y + 30,
                     wait: 0x20, vx: 0, vy: 0, anim: 0, life: 2, shotShape: GUARD_SHAPE });
 }
 function jetpackTick() {
@@ -1841,8 +1841,8 @@ function jetpackTick() {
     // CountEnemyType (:7411) compares the FULL byte, so a dying actor stops being counted the
     // instant it is killed — see respawnTick's live count.
     // (#136. The explosion COLOURS are identical to ExplosionAnim's — ExplosionSprColx1 and
-    // ExplosionSprColx3 are both `dw 4806h` — so the small-explosion sheet is reused. Not verified:
-    // whether pattern slots 7Ah-7Ch hold different art from 6Ah-6Ch; if so, export it separately.)
+    // ExplosionSprColx3 are both `dw 4806h` — and so are the patterns: NormalExplosion1-3 and
+    // SmallExplosion1-3 both use 38h/3Ch, 40h/44h, 48h/4Ch. So the small-explosion sheet is exact.)
     if (j.dying != null) {
       if (++j.dying >= 0x10) jetpacks.splice(i, 1);
       continue;
@@ -1889,18 +1889,19 @@ function drawJetpacks() {
   // SprJetGuard (loaded over the guard slots in jetpack rooms): two stacked OR-pairs
   // per facing (sheet: tops D,L,U,R = frames 0-3, bottoms = frames 4-7) + the SprShadow
   // ground spot. Airborne attr (JetPackDown, SprOffsets12): body at y-32/y-16 with the
-  // shadow cast at y+30. The event guard faces down throughout.
+  // shadow cast at y+30. It is only updated while flying (NumSprites 6); in the takeoff and the descent
+  // to the switch (NumSprites 4) it stays where the init frame drew it. The event guard faces down throughout.
   if (!jetguardSheet) return;
   for (const j of jetpacks) {
     const x = Math.round(j.x - 8);
     if (j.dying != null) {                          // KillJetpack: the explosion replaces him (#136)
       if (explosionSSheet) {
         const f = j.dying < 5 ? 0 : j.dying < 10 ? 1 : 2;
-        ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16, x, Math.round(j.y - 16), 16, 16);
+        ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16, x, Math.round(j.y - 24), 16, 16);   // NormalExplosion1-3: (-24, -8)
       }
       continue;
     }
-    if (shadowSheet) ctx.drawImage(shadowSheet, 0, 0, 16, 16, x, Math.round(j.y + 30 - 8), 16, 16);
+    if (shadowSheet) ctx.drawImage(shadowSheet, 0, 0, 16, 16, x, Math.round(j.mode === 'fly' ? j.y + 30 : j.shadowY), 16, 16);
     ctx.drawImage(jetguardSheet, 0, 0, 16, 16, x, Math.round(j.y - 32), 16, 16);
     ctx.drawImage(jetguardSheet, 4 * 16, 0, 16, 16, x, Math.round(j.y - 16), 16, 16);
   }
@@ -2186,8 +2187,9 @@ function drawDuck() {
   // frame B borrows the fire pose's legs, like the ROM's CowardDuck2 rows.
   const walk2 = !fire && duck.vx !== 0 && (duck.anim & 8);
   const dx = Math.round(duck.x - 8);
-  ctx.drawImage(duckSheet, base * 16, 0, 16, 16, dx, Math.round(duck.y - 24), 16, 16);
-  ctx.drawImage(duckSheet, (walk2 ? 3 : base + 1) * 16, 0, 16, 16, dx, Math.round(duck.y - 8), 16, 16);
+  // CowardDuck1/Fire: SprOffsets1 (-27/-11, -8); CowardDuck2's raw rows put the torso 1px to the right.
+  ctx.drawImage(duckSheet, base * 16, 0, 16, 16, dx + (walk2 ? 1 : 0), Math.round(duck.y - 27), 16, 16);
+  ctx.drawImage(duckSheet, (walk2 ? 3 : base + 1) * 16, 0, 16, 16, dx, Math.round(duck.y - 11), 16, 16);
   // The boomerang: SprBoomenrang's 3 spin frames (white, color 0x0E), advancing every
   // 2 iterations (BoomerangLogic's SPIN_CNT).
   for (const b of boomerangs) {
@@ -5996,6 +5998,15 @@ function lorryGuardExitDismiss() {
 
 // Enter the alert state once: play the alert music and flash the "!" icon briefly (the icon is
 // a momentary discovery cue in the ROM, not a persistent badge).
+// GuardSetAlarm4-7 (chkdiscover.asm:360-420): the "!" is a 16x16 BACKGROUND tile drawn once, beside the
+// guard's head: X+8 (the ROM's own "(!?)": always to the right) and Y-24, both rounded down to 8, with
+// Y >= BFh (wrapped) forced to 0. It stays there while he moves.
+function setAlertSign(g) {
+  g.alertIconTimer = ALERT_ICON_TICKS;
+  g.alertIconX = (Math.floor(g.x) + 8) & 0xF8;
+  const y = (Math.floor(g.y) - 24) & 0xF8;
+  g.alertIconY = y >= 0xBF ? 0 : y;
+}
 function enterAlert(g) {
   if (lorryGuardExitDismiss()) {                 // ChkDismissGuard: this lorry soldier already left
     const i = guards.indexOf(g);
@@ -6004,7 +6015,7 @@ function enterAlert(g) {
     return;
   }
   g.state = 'alert';
-  g.alertIconTimer = ALERT_ICON_TICKS;
+  setAlertSign(g);
   // InitGuardAlert: face the player (GetDirToPlayer), commit Counter=0x14, then start in the
   // status-4 wait-check-alert beat (GuardWaitChkAlert) before the full chase.
   g.dir = dirToPlayer(g).far;
@@ -6633,7 +6644,7 @@ function drawBoss() {
   const f = m.frames[key];
   if (!f) return;
   ctx.drawImage(sheet, f.x, f.y, f.w || m.frameWidth, f.h || m.frameHeight,
-                Math.round(b.x - m.anchorX), Math.round(b.y - m.anchorY),
+                Math.round(b.x - m.anchorX), Math.round(b.y - (f.anchorY || m.anchorY)),   // rolls: SprOffsets10
                 f.w || m.frameWidth, f.h || m.frameHeight);
 }
 
@@ -6649,7 +6660,7 @@ function drawBoss() {
 function swGoToSwitch(g) { g.swStatus = 2; g.dir = 'left'; g.moving = true; }
 function swAlarm(g) {
   raiseAlarm(currentRoom);
-  g.alertIconTimer = ALERT_ICON_TICKS;                  // DrawAlertSign flash
+  setAlertSign(g);                                      // DrawAlertSign flash
   g.swStatus = 6; g.swWait = 0x0F; g.dir = snake.x < g.x ? 'left' : 'right';
 }
 // GuardSwChkBox: the cardboard box hides Snake from the switch guard only while STILL — a MOVING box
@@ -7253,6 +7264,8 @@ function playDead() {
 // drawn upright in his frozen pose (the bounce comes from his shifted Y); a dead guard is
 // already gone (guard === null). The "!" alert icon sits above an alerted guard.
 function drawGuard() {
+  for (const g of guards)                  // background tile in the ROM: under every sprite
+    if (g.state === 'alert' && g.alertIconTimer > 0 && gameState !== 'dead') drawAlertIcon(g);
   for (const g of guards) drawGuardOne(g);
 }
 // Recolour guard.png for a room's sprite palette (ROM SetSprPal): the sheet is baked with ONE
@@ -7314,7 +7327,6 @@ function drawGuardOne(g) {
     ctx.drawImage(zzzImg, zf * zw, 0, zw, zh,
                   Math.round(g.x - a.anchorX) - 8, Math.round(g.y - a.anchorY) - 16, zw, zh);
   }
-  if (g.state === 'alert' && g.alertIconTimer > 0 && gameState !== 'dead') drawAlertIcon(g);
 }
 
 // ?collision debug: tint every solid tile so the collision footprint is visible vs. the room art.
@@ -7328,12 +7340,12 @@ function drawCollisionOverlay() {
 }
 
 function drawAlertIcon(g) {
-  const x = Math.round(g.x), y = Math.round(g.y);
+  const x = g.alertIconX, y = g.alertIconY;
   const icon = redAlertFlag ? (alertIconRed || alertIcon) : alertIcon;   // red sign for a red alert
-  if (icon) { ctx.drawImage(icon, x - 8, y - 48); return; }              // decoded "!" above head
+  if (icon) { ctx.drawImage(icon, x, y); return; }                       // decoded "!", see setAlertSign
   ctx.fillStyle = redAlertFlag ? '#ff0000' : '#ff3030';
-  ctx.fillRect(x - 1, y - 40, 3, 6);
-  ctx.fillRect(x - 1, y - 32, 3, 3);
+  ctx.fillRect(x + 7, y + 2, 3, 7);
+  ctx.fillRect(x + 7, y + 11, 3, 3);
 }
 
 // Fallback figure if the guard spritesheet is missing.
@@ -7342,7 +7354,6 @@ function drawGuardFallback(g) {
   const top = y - 18 + (g.walkPhase ? 1 : 0);
   ctx.fillStyle = '#2f5a2f'; ctx.fillRect(x - 6, top + 4, 12, 10);
   ctx.fillStyle = '#caa07a'; ctx.fillRect(x - 4, top, 8, 6);
-  if (g.state === 'alert' && g.alertIconTimer > 0 && gameState !== 'dead') drawAlertIcon(g);
 }
 
 // ---- The full arsenal (ChkWeaponShot, logic/weaponuse.asm + logic/weapon/*.asm) -------------

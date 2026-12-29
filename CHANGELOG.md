@@ -19,6 +19,17 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.12.2 — 2026-12-29
+
+### Fixed
+- **Characters stand where the original draws them.** Guards and prisoners were 3 pixels too high, Machine Gun
+  Kid, Big Boss and the rolling Shotgunner 2 too low, the standing Shotgunner 3 too high, and Coward Duck 3 too
+  low. Big Boss's and Coward Duck's upper bodies also get their 1-pixel shift.
+- **The "!" sign** appears beside the guard's head and stays in place, instead of floating above him and moving
+  along.
+- **Jetpack guards:** the shadow is 8 pixels lower and waits on the ground during takeoff, and the explosion is
+  8 pixels higher.
+
 ## 0.12.1 — 2026-12-29
 
 ### Fixed

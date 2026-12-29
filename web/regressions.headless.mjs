@@ -81,6 +81,29 @@ const test = `;(function () {
     const f = g.zzzFrame; g.zzzTimer = 0; let n = 0; while (g.zzzFrame === f && n < 99) { animateZzz(g); n++; }
     C('#15 a Zzz frame lasts 16 iterations = 32 ticks', n === 32, 'n=' + n); }
 
+  // Actor sprites sit at the ROM's shared offsets (idxSprOffsets, actorspriteattr.asm:549), not at a guessed anchor
+  { const G = __A('guard.json'), P = __A('prisoner.json'), M = __A('mgk.json'), S = __A('sgunner.json'), B = __A('bigboss.json');
+    const at = (m, f) => m.anchorX + ',' + ((f && f.anchorY) || m.anchorY);
+    C('sprite anchors: guard and prisoner use SprOffsets1 (-27)', at(G) === '8,27' && at(P) === '8,27', at(G) + ' ' + at(P));
+    C('sprite anchors: Machine Gun Kid uses SprOffsets20, Big Boss SprOffsets8 (-32)', at(M) === '8,32' && at(B) === '8,32' && B.frameWidth === 17, at(M) + ' ' + at(B));
+    C('sprite anchors: Shotgunner stands at -27 and rolls at -32', at(S, S.frames.stand) === '8,27' && ['roll1', 'roll2', 'roll3'].every((k) => at(S, S.frames[k]) === '8,32'));
+    const pos = (img) => __draws.filter((q) => q[0] === 'drawImage' && q[1] === img).map((q) => (q.length > 5 ? q.slice(6, 8) : q.slice(2, 4)).join()).join(' ');
+    sgSheet = { tag: 'sg' }; sgMeta = S; boss = { kind: 'sg', x: 100, y: 100, sprite: 'roll1', anim: 0 }; __draws.length = 0; drawBoss();
+    C('a rolling Shotgunner is drawn at Y-32', pos(sgSheet) === '92,68', pos(sgSheet)); boss = null;
+    duckSheet = { tag: 'duck' }; duck = { x: 100, y: 100, status: 0, vx: 1, anim: 0 }; __draws.length = 0; drawDuck(); const d1 = pos(duckSheet);
+    duck.anim = 8; __draws.length = 0; drawDuck();
+    C('Coward Duck: (-27,-11), and his torso 1px right in walk frame 2', d1 === '92,73 92,89' && pos(duckSheet) === '93,73 92,89', d1 + ' | ' + pos(duckSheet)); duck = null;
+    jetguardSheet = { tag: 'jet' }; shadowSheet = { tag: 'sh' }; explosionSSheet = { tag: 'ex' };
+    buildJetpacks(44); __draws.length = 0; const y0 = jetpacks[0].y; jetpacks[0].y -= 10; drawJetpacks(); const s1 = pos(shadowSheet);
+    jetpacks[0].mode = 'fly'; jetpacks[0].y = 100; __draws.length = 0; drawJetpacks();
+    C('jetpack: the shadow waits on the ground at takeoff, then follows at Y+30', s1 === (jetpacks[0].x - 8) + ',' + y0 && pos(shadowSheet) === (jetpacks[0].x - 8) + ',130', s1 + ' | ' + pos(shadowSheet));
+    jetpacks[0].dying = 0; __draws.length = 0; drawJetpacks();
+    C('jetpack: he explodes at Y-24', pos(explosionSSheet) === (jetpacks[0].x - 8) + ',76', pos(explosionSSheet)); jetpacks = [];
+    enter(4); { const g = guards[0]; alertIcon = { tag: '!' }; g.x = 101; g.y = 102; alertMode = true; roomAlert = 4; enterAlert(g); g.x = 120; __draws.length = 0; drawGuard();
+      const i = __draws.findIndex((q) => q[1] === alertIcon), k = __draws.findIndex((q) => q[1] === guardSheet);
+      C('the ! is a fixed tile at (X+8, Y-24) rounded to 8, under the sprites', pos(alertIcon) === '104,72' && i >= 0 && i < k, pos(alertIcon));
+      g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', g.alertIconY === 0); } }
+
   // #16 looping tracks skip their intro
   { musicLoops = __A('music-loops.json'); assets.taraBuf = { id: 'tara' }; MUSIC_LOOP_KEYS.clear();
     const src = { buffer: { duration: 170 } }; applyMusicLoop(src, assets.taraBuf);

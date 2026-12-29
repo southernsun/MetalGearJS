@@ -2,7 +2,7 @@
   "frameWidth": 16,
   "frameHeight": 32,
   "anchorX": 8,
-  "anchorY": 30,
+  "anchorY": 27,
   "frames": {
     "idle-1": {"x": 0, "y": 0},
     "idle-2": {"x": 16, "y": 0},

@@ -271,6 +271,10 @@ timer was the wrong one. **Rule:** a ratio between two values proves nothing abo
   demanded a sound from a door that `AddDoorsData` loads open. The routine that uses the value was read, not the
   one that sets it up. The tests now derive from the offset tables and drive every lift exit. **Rule:** before
   asserting a position or a door event, read the data loader too.
+- **Sprite anchors (0.12.2).** The exporter wrote a hand-typed `"anchorY": 30` for five actors, while the ROM
+  positions each through `idxSprOffsets` (27 or 32). The #149 test had even used that anchor as its reference.
+  Nothing compared an anchor with the ROM table; Snake's was right because it is computed. The tests now assert
+  the offsets of every actor that was wrong. **Rule:** an anchor in an exporter cites its `SprOffsets` row.
 - **Lift walls (#150).** The lift tests only walked on floors that exist, so nothing noticed that
   `elevatorControl` never tested collision. The test now walks right at all three heights in all 11 lift rooms.
 - **Demo abort (#10).** The suite only let demos run to their end. It now aborts one mid-text.

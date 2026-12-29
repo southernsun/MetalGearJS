@@ -2,7 +2,7 @@
   "frameWidth": 16,
   "frameHeight": 32,
   "anchorX": 8,
-  "anchorY": 30,
+  "anchorY": 27,
   "frames": {
     "down-walk1": {"x": 0, "y": 0},
     "down-idle": {"x": 16, "y": 0},

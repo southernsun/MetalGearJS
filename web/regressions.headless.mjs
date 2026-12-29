@@ -90,8 +90,8 @@ const test = `;(function () {
     const pos = (img) => __draws.filter((q) => q[0] === 'drawImage' && q[1] === img).map((q) => (q.length > 5 ? q.slice(6, 8) : q.slice(2, 4)).join()).join(' ');
     sgSheet = { tag: 'sg' }; sgMeta = S; boss = { kind: 'sg', x: 100, y: 100, sprite: 'roll1', anim: 0 }; __draws.length = 0; drawBoss();
     C('a rolling Shotgunner is drawn at Y-32', pos(sgSheet) === '92,68', pos(sgSheet)); boss = null;
-    duckSheet = { tag: 'duck' }; duck = { x: 100, y: 100, status: 0, vx: 1, anim: 0 }; __draws.length = 0; drawDuck(); const d1 = pos(duckSheet);
-    duck.anim = 8; __draws.length = 0; drawDuck();
+    duckSheet = { tag: 'duck' }; duck = { x: 100, y: 100, status: 0, vx: 1, anim: 0, frame: 0 }; __draws.length = 0; drawDuck(); const d1 = pos(duckSheet);
+    duck.frame = 1; __draws.length = 0; drawDuck();
     C('Coward Duck: (-27,-11), and his torso 1px right in walk frame 2', d1 === '92,73 92,89' && pos(duckSheet) === '93,73 92,89', d1 + ' | ' + pos(duckSheet)); duck = null;
     jetguardSheet = { tag: 'jet' }; shadowSheet = { tag: 'sh' }; explosionSSheet = { tag: 'ex' };
     buildJetpacks(44); __draws.length = 0; const y0 = jetpacks[0].y; jetpacks[0].y -= 10; drawJetpacks(); const s1 = pos(shadowSheet);

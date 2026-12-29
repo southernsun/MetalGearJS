@@ -274,8 +274,59 @@ const test = `
 })();
 `;
 
+// The four hit-box tables against the disassembly itself (data/shapes.asm), when the sibling repo is there.
+// Transcribing rows by hand, in the game AND in its tests, is how wrong boxes stayed green until 0.13.2.
+sandbox.__shapes = (() => {
+  const f = path.join(process.env.MG_ROM_DIR || path.join(dir, '../../MetalGear'), 'data/shapes.asm');
+  if (!fs.existsSync(f)) return null;
+  const T = {}; let k = null;
+  for (const l of fs.readFileSync(f, 'latin1').split(/\r?\n/)) {
+    const m = l.replace(/;.*/, '').match(/^(\w+:)?\s*db\s+(.*)$/);
+    if (m && m[1]) T[k = m[1].slice(0, -1)] = [];
+    if (m && k) T[k].push(...m[2].split(',').map((v) => (v = v.trim(), /h$/i.test(v) ? parseInt(v, 16) : +v)));
+  }
+  return T;
+})();
+const boxTest = `
+;(function(){
+  const S = __shapes;
+  if (S) {
+    const eq = (a, b) => a.length <= b.length && a.every((v, i) => v === b[i]);
+    __check('ActorShapeProject / ActorShapeExpl / ActorsShapeTouch match data/shapes.asm',
+      eq(ACTOR_SHAPE_PROJECT, S.ActorShapeProject) && eq(ACTOR_SHAPE_EXPL, S.ActorShapeExpl) && eq(ACTOR_SHAPE_TOUCH, S.ActorsShapeTouch),
+      [S.ActorShapeProject.length, S.ActorShapeExpl.length, S.ActorsShapeTouch.length].join());
+    __check('ImpactAreasInfo matches data/shapes.asm', IMPACT_AREAS.flat().every((v, i) => (v & 0xff) === S.ImpactAreasInfo[i]), 'rows=' + IMPACT_AREAS.length);
+  } else console.log('SKIP the shapes.asm comparison: no ../MetalGear');
+  // The boxes as the game applies them: a real shot against the real actor each room builder makes.
+  const hits = (list, i, type, dx, dy) => {
+    const t = list()[i], l0 = t.life; playerShots.length = 0; alertMode = true;
+    const s = { type, status: 0, timer: 1, range: 9, dir: 'up', x: t.x + dx, y: t.y + dy, yAlt: t.y + dy, vx: 0, vy: 0 };
+    playerShots.push(s); if (type === GRENADE_LAUNCHER) explodeShot(s, false); else updatePlayerShots();
+    const hit = t.life < l0; t.life = l0; playerShots.length = 0; return hit;
+  };
+  const MB = () => midBosses, DG = () => dogs, JP = () => jetpacks;
+  assets.collision = { width: 32, height: 24, solid: Array(768).fill(0), tiles: Array(768).fill(0) };
+  dozerKO = tankKO = false; buildMidBosses(71);
+  __check('bulldozer: a grenade reaches 23px from its centre, not 24 (ActorShapeExpl 0Eh; was 20)',
+    hits(MB, 0, 3, 0, 23) && hits(MB, 0, 3, 23, 0) && !hits(MB, 0, 3, 0, 24) && !hits(MB, 0, 3, 24, 0));
+  midBosses.length = 0;
+  actorsData = { 200: { dogs: [{ x: 100, y: 100 }, { x: 160, y: 100, basement: true }] }, 44: { jetpacks: [{ x: 100, y: 100, mode: 'takeoff' }] } };
+  buildDogs(200);
+  for (const i of [0, 1]) __check((i ? 'basement' : 'surface') + ' dog: bullets hit within 15px around its feet (shape 14h; was the box of a guard)',
+    hits(DG, i, 1, 15, 0) && hits(DG, i, 1, 0, 15) && hits(DG, i, 1, 0, -15) && !hits(DG, i, 1, 16, 0) && !hits(DG, i, 1, 0, -16));
+  __check('dog: a grenade reaches 27px up, 11px down and 19px sideways (shape 15h)',
+    hits(DG, 0, 3, 0, -27) && hits(DG, 0, 3, 0, 11) && hits(DG, 0, 3, 19, -8) && !hits(DG, 0, 3, 0, -28) && !hits(DG, 0, 3, 0, 12) && !hits(DG, 0, 3, 20, -8));
+  dogs.length = 0; buildJetpacks(44);
+  const j = jetpacks[0];
+  __check('a jetpack guard as the room builds him has life 2, speeds and a counter', j.life === 2 && j.vx === 0 && j.vy === 0 && j.anim === 0, 'life=' + j.life);
+  playerShots.push({ type: 1, status: 0, range: 9, dir: 'up', x: j.x, y: j.y - 16, yAlt: j.y - 16, vx: 0, vy: 0 }); updatePlayerShots();
+  tickCounter = 0; for (let i = 0; i < 40; i++) { tickCounter++; jetpackTick(); }
+  __check('...and one handgun bullet brings him down (he could not be killed in 0.12.2-0.13.1)', j.life === 0 && jetpacks.length === 0, 'life=' + j.life + ' n=' + jetpacks.length);
+})();
+`;
+
 vm.createContext(sandbox);
-try { vm.runInContext(src + test, sandbox, { filename: 'game.js+test' }); }
+try { vm.runInContext(src + test + boxTest, sandbox, { filename: 'game.js+test' }); }
 catch (e) { console.error('HARNESS ERROR:', e); process.exit(2); }
 
 let pass = 0;

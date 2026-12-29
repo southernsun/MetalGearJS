@@ -19,6 +19,29 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.2 — 2026-12-29
+
+The smaller boss fights (Machine Gun Kid, Shotgunner, Tank, Arnolds, Fire Trooper, Coward Duck), compared with the video of
+the original by replaying the player's moves in our game.
+
+### Fixed
+- **Jetpack guards in rooms 44, 48, 89 and 92 can be shot down again.** They could not be killed since 0.12.2.
+- **Where things hit**: enemy bullets, shells, flames, dogs and most bosses touch Snake in the original places; before, the
+  boxes were off. Grenades reach the Bulldozer from slightly further away, and dogs have their own hit box.
+- **Text windows** grow open, wait half as long between pages (1.6 instead of 3.2 seconds), and stand behind the
+  characters. The radio's window and two others have their original, smaller size. The prompt blinks twice as fast.
+- **Colours**: weapon and item pictures, grenades, rockets and bombs use Snake's own colours instead of bright blue and
+  yellow. The shadows on guards, prisoners and Big Boss are black instead of dark green.
+- **Coward Duck**: a boomerang costs 16 life instead of 8, and flies the original path.
+- **Fire Trooper** speaks on every visit, and his flames flicker one by one and stop bullets.
+- **Arnolds** see Snake only on their own row, no longer start the boss music, and start facing left.
+- **Shotgunner** rolls the original distance and cannot be hit before his first roll.
+- **Machine Gun Kid** and the **Tank** start their steps and bursts at the original moment. The Kid stands in his corner
+  while he speaks.
+- Defeated Arnolds and the Fire Trooper disappear at once, without an explosion.
+
+---
+
 ## 0.13.1 — 2026-12-29
 
 The Hind D, Bulldozer and Big Boss fights, compared frame by frame with the video of the original.

@@ -301,6 +301,36 @@ timer was the wrong one. **Rule:** a ratio between two values proves nothing abo
 
 ---
 
+### 2026-12: hit-box rows, copied by hand into the game and into its tests
+
+Found by replaying a recorded playthrough in our game (0.13.2). `ActorsShapeTouch` holds the 0-based row of
+`ImpactAreasInfo` (`ChkTouchEnemy2` does `inc a`, `GetShapeInfo` takes it off again). Each actor's row was looked up by hand,
+and read as 1-based for all enemy bullets, the shells, the flames and most bosses. Why did nothing catch it? The tests held the
+same hand-made numbers, so they agreed with the mistake. The boxes for Snake's shots had the same weakness: the Bulldozer had no
+explosion box of its own (20 px instead of 24), and the dogs used the guard's.
+
+Fix: one function per table (`touchShape`, `shotBoxes`) over the full tables. `shots.headless.mjs` parses `data/shapes.asm`
+and compares all four tables when the sibling repo is present; real shots test the result everywhere.
+
+### 2026-12: a comment that swallowed code
+
+0.12.2 put a `//` comment in the middle of the jetpack guard's object line, so `vx`, `vy`, `anim` and `life: 2` became part of
+the comment. `life` was `undefined`, a hit made it `NaN`, and he could not be killed in rooms 44, 48, 89 and 92. The roof suite
+missed it because it used room 40's guard (built on another line) and set `life = 0` itself. Fix: a test builds the guard through
+`buildJetpacks` and shoots him down with a real bullet.
+
+### 2026-12: colours taken from the boot palette
+
+The exporters used the boot values for palette slots 7 and 10, and a comment even gave the reason ("MSX2 default for untouched
+slots"). `SnakePal` sets both. The palette document listed the layers without `SnakePal`, so the exporters followed the document.
+`art.headless.mjs` now checks the exact colours of the icons, shots, guards, prisoners and Big Boss.
+
+### 2026-12: what a side-by-side replay finds
+
+The text window's waiting time, its size and its place behind the sprites were wrong for months while its suite passed. That suite
+tested the window's own state; none of it looked at the time a player waits or at what is drawn in front. Playing the recorded
+moves in the real game and subtracting the pictures showed all of it within minutes.
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

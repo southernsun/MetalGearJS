@@ -1219,3 +1219,19 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Colours:** `SetSprPal` recolours slots 2 and 0Dh for every `ActorSprColors3` actor. `export-guard-palettes.mjs` skipped rooms
   without `SprGuard`, and only guards were recoloured. Fix: all rooms exported; `sheetFor` also for Big Boss and prisoners.
 - **Rotor:** `AnimationCnt` is its own 0-1-2 counter, not `ANIM_CNT` mod 3.
+
+---
+
+# Batch 8 (2026-12-29): the smaller bosses, text windows, colours (0.13.2)
+
+- **Contact boxes:** `ActorsShapeTouch` = 0-based row of `ImpactAreasInfo`. Fix: `touchShape(id)` for every actor and bullet.
+- **Shot boxes:** `ActorShapeProject` / `ActorShapeExpl`. Fix: `shotBoxes(id)`; Bulldozer explosion 0Eh, dogs 14h / 15h.
+- **Jetpack guards:** a comment hid `life: 2`. Fix: `buildJetpacks`.
+- **Text window:** `TextBoxAppear` / `TextBoxEffectDat` (one step per tick), `TW_Wait` 60h ticks, prompt on `TickCounter` bit 4.
+  The window is bitmap, so the sprites stand in front. Fix: `updateTextBox`, `textBoxRect`, `draw`.
+- **Speech:** `UpdateEnemySprStr` runs before the logic, so a boss who steps while his text opens is shown one step back.
+- **Order:** logic, then `MoveActor`: Coward Duck, Arnolds, Fire Trooper, Machine Gun Kid, Tank.
+- **Coward Duck:** `ActorTouchDamage[ID_BOOMERANG]` = 10h. **Fire Trooper:** no speech flag; `InitFlame` gives each flame its own phase.
+- **Arnolds:** row check PlayerY - Y + 10h < 21h; no `SetBossMusic`. **Shotgunner:** `InitShotGunner` sets the speed at once.
+- **Deaths:** `IdsKillLogic` gives Arnold and the Fire Trooper `KillEnemy`: no explosion.
+- **Colours:** `SnakePal` = slots 7 and 10; slot 0Fh = black. Fix: both exporters; new icon, shot, guard, prisoner and Big Boss sheets.

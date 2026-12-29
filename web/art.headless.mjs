@@ -84,6 +84,21 @@ const ic = json('hud-icons.json').icons, hud = png('hud-icons.png');
 const WEAPON_XY = [0x6000, 0x6020, 0x6040, 0x6060, 0x6081, 0x6091, 0x60A1, 0x60B1];   // data/weapongfxxy.asm
 check('#144 weapon icon widths follow bit 0 of WeaponGfxXY (even 32, odd 16)',
   WEAPON_XY.every((w, i) => ic['w' + (i + 1)].w === ((w & 1) ? 16 : 32)));
+{ // GfxItems uses colours 7 and 10, which SnakePal owns (Banks0123.asm:2890: 7 = 12h,2 -> R1 G2 B2; 0Ah = 63h,4 -> R6 G4 B3)
+  const c = {}; for (let y = 0; y < hud.h; y++) for (let x = 0; x < hud.w; x++) { const k = hud.px(x, y); if (k) c[k] = (c[k] || 0) + 1; }
+  const LEVEL = [0, 1, 2, 3, 4, 5, 6, 7].map((v) => Math.floor(v * 255 / 7));   // RoomViewer truncates
+  const C = [[1, 2, 2], [6, 4, 3], [2, 6, 7], [6, 6, 1]].map((q) => q.map((v) => LEVEL[v]).join());
+  check('HUD icons: colours 7 and 10 come from SnakePal, none from the boot palette', c[C[0]] === 699 && c[C[1]] === 308 && !c[C[2]] && !c[C[3]], Object.entries(c).map((e) => e.join('x')).join(' '));
+}
+{ // Snake's shots use the same two slots (data/weaponspratt.asm: grenade 7 + 0Ah, rocket 7 + 0Ch)
+  const s = png('shots.png'), c = new Set(); for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const k = s.px(x, y); if (k) c.add(k); }
+  const ok = (k) => ['36,73,73', '218,146,109'].some((v) => v === k);
+  check('shots: slots 7 and 0Ah are the SnakePal colours, not the boot cyan and yellow', [...c].filter(ok).length === 2 && !c.has('73,218,255') && !c.has('218,218,36'), [...c].join(' | '));
+}
+for (const f of ['guard.png', 'prisoner.png', 'bigboss.png']) { // slot 0Fh is black (PalMenuWeapon 0,0); 2 and 0Dh are recoloured per room
+  const s = png(f), c = {}; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const k = s.px(x, y); if (k) c[k] = (c[k] || 0) + 1; }
+  check(f + ': the overlap is pure black', c['0,0,0'] > 600 && Object.keys(c).length === 3, JSON.stringify(c));
+}
 check('#144 colour 0 is transparent (VDP_Copy_Dot is a transparent copy)',
   Object.values(ic).every((c) => { const n = count(hud, c.x, 0, c.w, 16); return n > 0 && n < c.w * 16; }));
 

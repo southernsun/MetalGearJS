@@ -69,8 +69,9 @@ const test = `
   __check('after the intro he heads for a hide move (status 4)', boss.status === 4);
 
   // --- the cycle: walk 8 iterations at +-4, then think, then walk, then shoot 0x28 ---
-  const x0 = boss.x;
-  for (let i = 0; i < 8; i++) bossTick();              // MG_MoveToHide
+  const x0 = 0xE0;                                     // the choosing iteration already moves (logic, then MoveActor)
+  __check('he takes his first step in the iteration that chooses the direction', boss.x === 0xDC, 'x='+boss.x);
+  for (let i = 0; i < 8; i++) bossTick();              // MG_MoveToHide: 7 more steps, then he stops
   __check('he slides 8 iterations at 4px (32px total)', Math.abs(boss.x - x0) === 32 && boss.status === 1,
     'x '+x0+'->'+boss.x);
   // MG_ThinkMovement: while Snake HIDES in his column he waits the timer out...
@@ -126,6 +127,9 @@ const test = `
   rooms.set(57, { img: null, collision: __coll57 });
   gameState = 'play';
   setRoom(57);
+  __check('the bullets of the Kid start 16px above his feet (AddEnemyShot2)', (() => {
+    const old = boss; boss = { kind: 'mgk', x: 128, y: 0x34, status: 3, wait: 5, burst: 0, vx: 0, anim: 0, life: 20 };
+    snake.x = 128; snake.y = 0x98; bullets.length = 0; bossTick(); const r = bullets.length === 1 && bullets[0].y === 0x24; boss = old; bullets.length = 0; return r; })());
   __check('Shotgunner spawns at (0x90, 0x38) with 20 life',
     boss && boss.kind === 'sg' && boss.x === 0x90 && boss.y === 0x38 && boss.life === 0x14);
   snake.x = 0x40; snake.y = 0x80;
@@ -140,8 +144,13 @@ const test = `
   updatePlayerShots();
   __check('shots pass through the roll', boss.life === 0x14);
   playerShots.length = 0;
-  g = 0;
-  while (boss.status === 1 && g++ < 20) sgTick(boss);
+  // Seen in the video: 144 -> 96 with the first roll (2 steps during the intro + 10), then 44px per roll.
+  boss.x = 0x90 - 8; g = 0;
+  while (boss.status === 1 && g++ < 20) bossTick();
+  __check('Shotgunner: the first roll ends at X 96', boss.x === 96, 'x='+boss.x);
+  { const s = snake.x; snake.x = 200; boss.wait = 1; bossTick(); let n = 0; const x0 = 96; while (boss.status === 1 && n++ < 20) bossTick();
+    __check('Shotgunner: the next one takes him 44px, to X 140', boss.x === 140 && x0 === 96, 'x='+boss.x);
+    snake.x = s; }
   __check('the roll ends (timer/wall) into the standing window (0x2D, vulnerable)',
     boss.status === 2 && boss.inv === false && boss.wait === 0x2D, 'g='+g);
   // standing: he fires an aimed expanding blast every 16th iteration

@@ -48,6 +48,7 @@ public sealed class RoomRenderer
     {
         var palette = new Palette();
         palette.ApplyOverrides(_data.BasePaletteBlock());     // fixed gameplay slots
+        palette.ApplyOverrides(_data.SnakePaletteBlock());    // slots 7 and 10 (SetSnakePal): the HUD/item icons use them
         int palId = _data.PaletteId(room);
         palette.ApplyOverrides(_data.RoomPaletteBlock(palId)); // per-room slots 1,3,5,9
         if (extraPalBlock != null) palette.ApplyOverrides(extraPalBlock);

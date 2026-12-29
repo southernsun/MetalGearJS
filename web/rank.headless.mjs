@@ -132,6 +132,7 @@ const test = `
   // ROM cadence: one char per TickCounter & 3 == 0 at the FULL tick rate (text mode runs
   // light — no TickInProgress halving): every 4 of our 60Hz ticks.
   const txtTick = () => { tickCounter=(tickCounter+1)&0xff; updateTextBox(); };
+  textBox.grow = 99; textBox.hold = 0;              // the window has opened
   tickCounter=0;
   for (let i=0;i<3;i++) txtTick();
   __check('prints at most 1 char in 3 frames (mask 3, full tick rate)', textBox.shown<=1, 'shown='+textBox.shown);
@@ -139,7 +140,7 @@ const test = `
   __check('text prints to completion then waits', textBox.shown===7 && textBox.wait, 'shown='+textBox.shown);
   dismissText();
   __check('dismiss returns to play', gameState==='play' && textBox===null);
-  reset(); setText(131); txtTick(); dismissText();   // press mid-print = SkipText
+  reset(); setText(131); textBox.grow = 99; txtTick(); dismissText();   // press mid-print = SkipText
   __check('mid-print press skips the page (single page -> closes)', gameState==='play' && textBox===null);
 
   // --- per-room rescue dialogue (PrisonerRescued, logic/actors/prisoner.asm:216-260) ---

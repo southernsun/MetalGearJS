@@ -267,15 +267,19 @@ const test = `
       updateBullets();
       return snake.life < 40;
     };
-    __check('guard bullet at Snake\\'s feet hits', hitAt(ID_GUARD_BULLET, 0, 0));
-    __check('guard bullet 11px to the side hits (shape 9 distX 0x0C)', hitAt(ID_GUARD_BULLET, 11, 0));
-    __check('guard bullet 12px to the side misses', !hitAt(ID_GUARD_BULLET, 12, 0));
-    __check('guard bullet 7px above the feet hits', hitAt(ID_GUARD_BULLET, 0, -7));
-    __check('guard bullet 8px above the feet misses (shape 9 distY 8)', !hitAt(ID_GUARD_BULLET, 0, -8));
-    __check('guard bullet at head height (-20) misses', !hitAt(ID_GUARD_BULLET, 0, -20));
-    __check('shotgunner blast hits 0x17 away (shape 0x0F)', hitAt(ID_SGUNNER_SHOT, 0x17, -0x17));
-    __check('shotgunner blast misses 0x18 away', !hitAt(ID_SGUNNER_SHOT, 0x18, 0));
-    hitAt(ID_BULLET, 0, 0);
+    // Row 9 = (10h,0Ch,0,8): the box reaches from 27 to 5 px above the feet. A video of the original shows guards
+    // hitting Snake with bullets 19-22px above his feet; the row before it (0,8,0,0Ch) misses all of those.
+    __check('guard bullet at chest height (-20) hits', hitAt(ID_GUARD_BULLET, 0, -20));
+    __check('guard bullet 5px / 27px above the feet hits', hitAt(ID_GUARD_BULLET, 0, -5) && hitAt(ID_GUARD_BULLET, 0, -27));
+    __check('guard bullet 4px / 28px above the feet misses', !hitAt(ID_GUARD_BULLET, 0, -4) && !hitAt(ID_GUARD_BULLET, 0, -28));
+    __check('guard bullet 7px to the side hits, 8px misses', hitAt(ID_GUARD_BULLET, 7, -16) && !hitAt(ID_GUARD_BULLET, 8, -16));
+    __check('shotgunner blast: row 0Fh = (14h,10h,0,10h)', hitAt(ID_SGUNNER_SHOT, 15, -20 - 15) && hitAt(ID_SGUNNER_SHOT, 0, -5) &&
+      !hitAt(ID_SGUNNER_SHOT, 16, -20) && !hitAt(ID_SGUNNER_SHOT, 0, -4) && !hitAt(ID_SGUNNER_SHOT, 0, -36));
+    // The table itself: value = 0-based row (GetShapeInfo undoes the inc a of ChkTouchEnemy2).
+    const row = (id) => { const s = touchShape(id); return [s.offY, s.distY, s.offX, s.distX].join(); };
+    __check('contact boxes: tank, bulldozer, Arnold, Machine Gun Kid, Fire Trooper, flame, boomerang', [9, 0x12, 0x1A, 0x22, 0x24, 0x25, 0x3F].map(row).join(' ') ===
+      '-24,24,0,32 8,24,0,32 0,8,0,12 -4,8,0,12 20,8,0,12 16,12,0,8 20,16,0,16', [9, 0x12, 0x1A, 0x22, 0x24, 0x25, 0x3F].map(row).join(' '));
+    hitAt(ID_BULLET, 0, -16);
     __check('a bullet that hits Snake keeps flying (not dismissed on touch)', bullets.length === 1);
     bullets.length = 0; snake.invulnTimer = 0; snake.life = snake.maxLife;
   }

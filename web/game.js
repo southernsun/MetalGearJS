@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.1';
+const APP_VERSION = '0.13.2';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -97,7 +97,10 @@ const DOOR_OPEN_TICKS = 50;   // fallback / drawDoors progress denominator
 // (GUARD_LIFE/TOUCH_DAMAGE/BULLET_DAMAGE), which silently gave non-guard actors the guard
 // defaults. These are the real ROM tables — read HP/touch-damage through them so per-actor
 // values are data, not code. (Touch-SHAPE and the AlertRespawnTimer seeds are handled at their
-// own sites; the touch-shape table is a deliberate follow-up — see issue #48.)
+// own sites; the contact boxes come from touchShape() below.)
+const ID_CAMERA = 0x06, ID_JETPACK_SWITCH = 0x15, ID_JETPACK = 0x16, ID_DOG = 0x19, ID_DOG_BASEMENT = 0x1B;
+const ID_SCORPION = 0x1F, ID_FLAME = 0x25, ID_HIND_D = 0x26, ID_POWER_SWITCH = 0x2C, ID_CAMERA_LASER = 0x35;
+const ID_TANK = 0x09, ID_BULLDOZER = 0x12, ID_ARNOLD = 0x1A, ID_FIRE_TROOPER = 0x24;
 const ID_GUARD_SLOW = 0x04, ID_LAND_MINE = 0x07, ID_GUARD_SILENCER = 0x39, ID_PRISONER1 = 0x31;
 const ID_BIG_BOSS = 0x20, ID_MACH_GUN_KID = 0x22, ID_COWARD_DUCK = 0x29;
 const ID_SGUNNER_SHOT = 0x2B, ID_GUARD_BULLET = 0x2F, ID_BULLET_HORIZ = 0x3A, ID_BULLET_VERT = 0x3B;
@@ -122,6 +125,50 @@ const ACTOR_TOUCH_DMG = [
 ];
 const actorLife = (id) => ACTOR_LIFE[id - 1];
 const actorTouchDmg = (id) => ACTOR_TOUCH_DMG[id - 1];
+// ActorsShapeTouch (data/shapes.asm:27), indexed by actor ID - 1; FFh = never touches.
+const NO = 0xFF;
+const ACTOR_SHAPE_TOUCH = [
+  NO, 0x07, NO, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0D, 0x08, 0x08, 0x0F, 0x08, 0x08, 0x10, NO,
+  NO, 0x0C, 0x08, 0x08, 0x08, 0x08, 0x0F, 0x08, 0x19, 0x08, 0x19, 0x08, 0x08, 0x08, 0x08, 0x08,
+  0x08, 0x1A, 0x08, 0x13, 0x09, NO, 0x0F, 0x08, 0x08, NO, 0x0F, 0x08, 0x08, 0x0F, 0x09, 0x08,
+  0x17, 0x17, 0x17, 0x17, 0x08, 0x09, 0x18, 0x17, 0x08, 0x09, 0x09, 0x09, 0x09, 0x09, 0x0F, NO,
+  0x16,
+];
+// ImpactAreasInfo (data/shapes.asm:47): offset Y, distance Y, offset X, distance X.
+const IMPACT_AREAS = [
+  [-16, 16, 0, 8],  [0, 20, 0, 20],  [0, 8, 0, 8],  [-24, 24, 0, 24],
+  [-32, 32, 0, 16],  [-32, 16, 0, 16],  [-36, 32, 0, 16],  [0, 8, 0, 16],
+  [0, 8, 0, 12],  [16, 12, 0, 8],  [-48, 48, 0, 32],  [-16, 16, 0, 32],
+  [8, 24, 0, 32],  [-24, 24, 0, 32],  [0, 24, 0, 24],  [20, 16, 0, 16],
+  [72, 72, 0, 12],  [72, 72, 0, 16],  [4, 16, 0, 8],  [20, 8, 0, 12],
+  [0, 16, 0, 16],  [-8, 20, 0, 20],  [16, 24, 0, 24],  [-8, 16, 0, 16],
+  [-8, 32, 0, 32],  [0, 12, 0, 12],  [-4, 8, 0, 12],  [0, 20, 0, 16],
+];
+// The box in which Snake's feet touch an actor. The value in ActorsShapeTouch IS the 0-based row: ChkTouchEnemy2
+// (touchenemy.asm:83) tests for FFh with `inc a` and leaves value+1 in A; GetShapeInfo takes that 1 off again.
+// Always go through here: rows picked by hand were off by one for every bullet and most bosses until 0.13.2.
+const boxOf = (table, id) => {
+  const row = table[id - 1];
+  if (row === NO) return { offY: 0, distY: 0, offX: 0, distX: 0 };    // never hit
+  const [offY, distY, offX, distX] = IMPACT_AREAS[row];
+  return { offY, distY, offX, distX };
+};
+const touchShape = (id) => boxOf(ACTOR_SHAPE_TOUCH, id);
+// Where Snake's weapons hit an actor (ChkPlayerShots, damagetoenemy.asm): ActorShapeProject for the hand gun, SMG,
+// rocket and missile, ActorShapeExpl for the grenade, mine and plastic bomb (data/shapes.asm:5, :17). Same row rule.
+const ACTOR_SHAPE_PROJECT = [
+  NO, NO, NO, 0, 0, 2, NO, NO, 3, 0, 0, 2, 0, 0, 0x11, NO,
+  0x0A, 0x0E, 0, 0, 0, 0, 2, 0, 0x14, 0, 0x14, 0, NO, 0, 2, 0,
+  0, 0, NO, 0x12, 2, 4, NO, NO, 0, 6, NO, 2, NO, NO, NO, 0,
+  0, 0, 0, 0, 0, NO, 0, 0, 0, NO, NO, NO, NO, NO, NO, NO, NO,
+];
+const ACTOR_SHAPE_EXPL = [
+  NO, NO, NO, 1, 1, 1, NO, NO, 3, 1, 1, 2, 1, 1, 0x11, NO,
+  0x0B, 0x0E, 1, 1, 1, 1, 2, 1, 0x15, 1, 0x15, 1, NO, 1, 1, 1,
+  1, 0x1B, NO, 0x0F, NO, 5, NO, NO, 1, 6, NO, NO, NO, NO, NO, 1,
+  1, 1, 1, 1, 1, NO, 1, 1, 1, NO, NO, NO, NO, NO, NO, NO, NO,
+];
+const shotBoxes = (id) => ({ shotShape: boxOf(ACTOR_SHAPE_PROJECT, id), explShape: boxOf(ACTOR_SHAPE_EXPL, id) });
 // Armor (the bullet-proof vest) halves damage ONLY for these shot IDs — ChkUsingArmor
 // (logic/touchenemy.asm:169-187): ID_SGUNNER_SHOT, ID_GUARD_BULLET, and ID_BULLET_HORIZ..ID_TANK_BULLET.
 // It explicitly does NOT cover body contact, mines, explosions, or the boomerang (0x3F). (Issue #27.)
@@ -183,7 +230,8 @@ const TOUCH_DAMAGE  = actorTouchDmg(ID_GUARD_SLOW);   // ActorTouchDamage[ID_GUA
 // Guard TOUCH box (ChkTouchEnemy2: ActorsShapeTouch[ID_GUARD-1] = 8 → ImpactAreasInfo row 8,
 // data/shapes.asm: 0, 8, 0, 0Ch). ChkArea (logic/punchenemy.asm): touch iff
 // |guardY+offY − snakeY| < distY AND |guardX+offX − snakeX| < distX, strict <, Y then X.
-const GUARD_TOUCH_SHAPE = { offY: 0, distY: 8, offX: 0, distX: 12 };
+const GUARD_TOUCH_SHAPE = touchShape(ID_GUARD_SLOW);
+const DOG_TOUCH_SHAPE = touchShape(0x19);              // ID_DOG and ID_DOG_BASEMENT (1Bh): row 19h (0,0Ch,0,0Ch)
 const BULLET_DAMAGE = actorTouchDmg(ID_GUARD_BULLET); // ActorTouchDamage[ID_GUARD_BULLET] = 8 (was a flat
                                       //   2 — the ROM value is 8; #48 corrects every enemy bullet to 8)
 const INVULN_TICKS  = 0x20;           // DamageDelayTimer: i-frames after any enemy hit (32 ROM iterations)
@@ -208,7 +256,7 @@ const playerShots = [];               // active player shots: { x, y, vx, vy, ra
 // The guard's projectile impact box is shape 0 (ActorShapeProject[ID_GUARD-1] = 0, data/shapes.asm)
 // → ImpactAreasInfo row 0 (data/shapes.asm:47): offY=0F0h(−16), distY=10h(16), offX=0, distX=8.
 // A shot hits iff |guardY−16−shotY| < 16 AND |guardX−shotX| < 8 (strict <, Y checked first).
-const GUARD_SHAPE = { offY: -16, distY: 16, offX: 0, distX: 8 };  // ImpactAreasInfo shape 0
+const GUARD_SHAPE = boxOf(ACTOR_SHAPE_PROJECT, ID_GUARD_SLOW);
 const GUARD_BULLET_DAMAGE = 2;  // BulletDamage[ID_GUARD-1] (data/weapondamage.asm:18): handgun does 2
 const GUARD_LIFE = actorLife(ID_GUARD_SLOW);   // idxActorLife[ID_GUARD_SLOW] = 2 (data/actorspriteattr.asm);
                                 //   TransformAlertGuard never resets LIFE, so alert keeps the spawn 2
@@ -965,8 +1013,8 @@ function downgradeRank() {
 // Real port of the ROM text pipeline. texts.json is the decoded text table (idxTexts + the
 // dictionary, Tools/export-texts.mjs; format in docs/rom-data-formats.md "Texts") — strings
 // hold the RAW ROM char codes, which index font.png directly. A text prints one character per
-// TickCounter & 3 == 0 ROM ITERATION (TW_PrintChar2, Banks0123.asm:7989; the STAFF roll uses
-// mask 7; one iteration = two 60Hz ticks, see chkIncomingCall — so tickCounter & 7 here), with
+// TickCounter & 3 == 0 TICK (TW_PrintChar2, Banks0123.asm:7989; the STAFF roll uses
+// mask 7), with
 // print SFX 0x23 per non-space character (TW_PrintChar6), 8px advance (4px for the 0x97
 // apostrophe), +12px per line (TW_PrintNewLine :8113), and a wrap when X passes
 // TextX + TextNX − 8 (:8010). A page wait (the 0xFD between pages) waits for M/Enter
@@ -977,14 +1025,24 @@ function downgradeRank() {
 // type (cfg & 0x0F) is the ROM's TextBoxXYSize/TextXYSize (:8374-8387); the box is a black
 // fill with a WHITE border — DrawTextBoxIn (logic/textboxappear.asm:58-62) frames the box
 // with DrawRect in TextBoxEff_Col, which every TextBoxEffectDat row sets to 0x0E (white).
-// (The grow-in animation itself isn't reproduced — only its final bordered box.)
-const TEXT_BOX_XY = [                       // [winY, winX, winNY, winNX] (TextBoxXYSize :8383)
-  [0x18, 0xA0, 0x11, 0x40],
-  [0x08, 0x30, 0x29, 0xA0],
-  [0x04, 0x58, 0x40, 0x88],
-  [0x74, 0x20, 0x48, 0xC8],                 // type 3: the radio text box
-  [0x08, 0x30, 0x29, 0xA0],
+// The window GROWS from its centre, one step per tick, before the first character is printed
+// (TextBoxAppear :7932 -> DrawTextBoxIn). The size on screen is what that growing ends at:
+// TextBoxXYSize (:8383) is only the area that is saved and restored, and it is larger than the
+// window for types 2, 3 (radio) and 4.
+const TEXT_BOX_EFFECT = [                   // TextBoxEffectDat (:8365): [count, Y, X, stepY, stepX, NY, NX]
+  [0x08, 0x1F, 0xBC, 1, 4, 2, 0x08],
+  [0x13, 0x1A, 0x78, 1, 4, 4, 0x10],
+  [0x1E, 0x22, 0x94, 1, 2, 4, 0x10],
+  [0x21, 0x94, 0x80, 1, 3, 1, 0x03],        // type 3: the radio text box
+  [0x0C, 0x1A, 0x78, 1, 6, 4, 0x10],
 ];
+const textBoxEffect = (t) => TEXT_BOX_EFFECT[t.cfg & 0x0F] || TEXT_BOX_EFFECT[0];
+// The window rectangle after `s` steps (the last one is count - 1): both edges move out by a
+// step, and DrawTextBoxIn3 draws the frame one line taller than NY (`inc e`).
+function textBoxRect(t, s) {
+  const [, y, x, sy, sx, ny, nx] = textBoxEffect(t);
+  return { x: x - s * sx, y: y - s * sy, w: nx + 2 * s * sx, h: ny + 2 * s * sy + 1 };
+}
 const TEXT_XY = [        // [textY, textX, clearNY, clearNX, promptY, promptX] (TextXYSize :8374)
   [0x1C, 0xA4, 0x08, 0x38, 0x1C, 0xD4],
   [0x0C, 0x34, 0x20, 0x98, 0x24, 0xC4],
@@ -994,7 +1052,8 @@ const TEXT_XY = [        // [textY, textX, clearNY, clearNX, promptY, promptX] (
 ];
 const APOSTROPHE = 0x97;                    // half-width char (TW_PrintChar5)
 let textsData = null;                       // texts.json: id -> { cfg, pages: [[lines]] }
-let textBox = null;                         // { id, cfg, pages, page, shown, wait, waitCnt }
+let textBox = null;                         // { id, cfg, pages, page, shown, wait, waitCnt, grow, hold }
+                                            // grow = window steps done (-1 = TW_Init still to run), hold = idle ticks
 let textReturnState = 'play';
 
 // SetText (Banks0123.asm:7808): open text `id` in its window, pausing the current mode.
@@ -1011,7 +1070,7 @@ function setText(id, mode) {
   textReturnState = gameState;
   gameState = 'text';
   textBox = { id, cfg: t.cfg, pages: t.pages, page: 0, shown: 0, wait: false, waitCnt: 0x60,
-              mode: mode || 0 };
+              grow: -1, hold: 0, mode: mode || 0 };
 }
 const pageChars = (t) => t.pages[t.page].reduce((n, l) => n + l.length, 0);
 const textCharAt = (t, i) => {              // i-th printable char of the current page
@@ -1023,7 +1082,7 @@ const textCharAt = (t, i) => {              // i-th printable char of the curren
 };
 // Next page, or close and return to the paused mode (TextBox_End → PrevGameMode).
 function advanceTextPage(t) {
-  if (t.page + 1 < t.pages.length) { t.page++; t.shown = 0; t.wait = false; t.waitCnt = 0x60; }
+  if (t.page + 1 < t.pages.length) { t.page++; t.shown = 0; t.wait = false; t.waitCnt = 0x60; t.hold = 1; }   // TW_GetTextPage
   else {
     // TextBoxExit (Banks0123.asm:8301-8324): READING certain radio texts sets event
     // flags — Jennifer's rocket promise (117), Jennifer opening the compass door (118),
@@ -1045,22 +1104,26 @@ let switchOffMsx = false;   // SwitchOffMSXF — set on entering room 111 (ChkSw
 function updateTextBox() {
   const t = textBox;
   if (!t) { gameState = textReturnState; return; }
+  // Every state below runs once per TICK: text mode is light, so an iteration never overruns into
+  // the next tick (TickInProgress) as it does while playing.
+  const steps = textBoxEffect(t)[0];
+  if (t.grow < steps) {                     // TW_Init, then TextBoxAppear: one window step per tick
+    if (++t.grow === steps) t.hold = 1;     // DrawTextBoxIn4 (finished) -> TW_GetTextPage takes the next tick
+    return;
+  }
+  if (t.hold > 0) { t.hold--; return; }
   if (!t.wait) {
-    if (t.shown >= pageChars(t)) { t.wait = true; return; }   // page printed → TW_Wait
-    // TW_PrintChar3 (Banks0123.asm:7994): print delay mask 3 on TickCounter. Text-box mode
-    // replaces the play logic with the light TextBoxLogic, so the ROM's TickInProgress skip
-    // doesn't halve it — the mask runs at the FULL tick rate (~15 chars/s, user-verified
-    // against the original; the page-wait timer below stays on the iteration domain).
+    // TW_PrintChar3 (Banks0123.asm:7994): print delay mask 3 on TickCounter (~15 chars/s).
     // TW_PrintChar2 (Banks0123.asm:7986-7994) picks the mask from the text id: the STAFF roll
     // (text 45) prints at mask 7 (half speed), everything else at mask 3. (#82)
     if ((tickCounter & (t.id === 45 ? 7 : 3)) !== 0) return;
+    if (t.shown >= pageChars(t)) { t.wait = true; return; }   // the FF token -> TW_TextEnd (same mask)
     const ch = textCharAt(t, t.shown++);
     // TW_PrintChar6 (:8035-8043): the print SFX is suppressed during the ending staff roll
     // (`ld a,(EndingStatus) / cp 10 / call nz`). Spaces are always silent. (#82)
     if (ch !== ' ' && endingStatus !== 10) playBuf(assets.textBuf);   // SFX 0x23
     return;
   }
-  if ((tickCounter & 1) !== 0) return;                        // ROM iteration boundary
   // TW_Wait (Banks0123.asm:8143-8198), in the ROM's own branch order:
   //   mode 2            -> timer only, keys ignored, no prompt
   //   mode 1            -> keys accepted (dismissText) AND the timer; never a prompt (#79)
@@ -1069,6 +1132,7 @@ function updateTextBox() {
   //   high nibble set   -> keys + the blinking prompt, no timer
   //   otherwise         -> keys AND the timer (a mode-0 page with the nibble clear self-advances)
   // (The port only auto-advanced text 10 and mode 2, so other mode-0 pages stalled. #44)
+  // The 0x60 timer counts TICKS: 96 of them, measured as such in a recording of the original.
   if (!textWaitAutoAdvances(t)) return;
   if (--t.waitCnt <= 0) advanceTextPage(t);
 }
@@ -1092,6 +1156,7 @@ function textShowsEnterIcon(t) {
 function dismissText() {
   const t = textBox;
   if (!t || t.mode === 2) return;
+  if (t.grow < textBoxEffect(t)[0]) return;     // TextBoxAppear does not read the keys
   // SkipText (:8130) sets SkipTextF when a key cuts a page short — that latch is what TextBoxExit
   // tests to withhold the event flags. Advancing a page that had ALREADY finished printing is the
   // normal read-through, not a skip. (#80)
@@ -1101,10 +1166,12 @@ function dismissText() {
 function drawTextWindow() {
   const t = textBox;
   if (!t) return;
-  const type = t.cfg & 0x0F;
-  const [wy, wx, wny, wnx] = TEXT_BOX_XY[type] || TEXT_BOX_XY[0];
-  ctx.fillStyle = '#000'; ctx.fillRect(wx, wy, wnx, wny);
-  drawHudBox(wx, wy, wnx, wny);    // white DrawRect frame (DrawTextBoxIn3, colour 0x0E)
+  if (t.grow < 1) return;                                     // TW_Init: nothing drawn yet
+  const type = t.cfg & 0x0F, last = textBoxEffect(t)[0] - 1;
+  const r = textBoxRect(t, Math.min(t.grow, last));
+  ctx.fillStyle = '#000'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  drawHudBox(r.x, r.y, r.w, r.h);                             // white DrawRect frame (DrawTextBoxIn3, colour 0x0E)
+  if (t.grow < last) return;
   const [ty, tx, , clearNX, py, px] = TEXT_XY[type] || TEXT_XY[0];
   let x = tx, y = ty, drawn = 0;
   outer: for (const line of t.pages[t.page]) {
@@ -1118,7 +1185,7 @@ function drawTextWindow() {
     x = tx; y += 12;                                          // explicit newline (+12)
   }
   // Blinking enter icon (DrawEnterIcon, char 0x3F) — mode-0 non-last pages with the high nibble.
-  if (textShowsEnterIcon(t) && (tickCounter & 0x20))
+  if (textShowsEnterIcon(t) && (tickCounter & 0x10))               // bit 4, at the full tick rate
     drawText(String.fromCharCode(0x3F), px, py);
 }
 
@@ -1221,7 +1288,6 @@ const SCORPION_SPEED = { 1: [-1, -1], 2: [1, 1], 3: [1, -1], 4: [-1, 1] };  // (
 // — no difficulty setting here, so the base); the quantized-angle velocity comes from
 // calcShot() per iteration.
 const SCORPION_FRAME = { 1: 0, 3: 2, 4: 4, 2: 6 };   // sheet: UL1,UL2,LD1,LD2,RU1,RU2,DR1,DR2
-const SCORPION_SHOT_SHAPE = { offY: 0, distY: 8, offX: 0, distX: 8 };       // shape 2
 let scorpionSheet = null, scorpionMeta = null;
 
 function buildScorpions(n) {
@@ -1230,7 +1296,7 @@ function buildScorpions(n) {
     x: s.x, y: s.y, dir: 1 + ((Math.random() * 4) | 0),     // InitScorpion's random frame/dir
     status: 2, wait: 8, anim: 0, life: 2,
     frame: SCORPION_FRAME[1 + ((Math.random() * 4) | 0)],   // InitScorpion -> SetScorpionSprId
-    shotShape: SCORPION_SHOT_SHAPE,
+    ...shotBoxes(ID_SCORPION),
   }));
 }
 
@@ -1627,8 +1693,7 @@ function buildPowerSwitch(n) {
   // A JETPACK switch (room 40) does NOT arm the floor at entry — the jetpack guard's
   // descend-and-flip event creates the real power switch mid-scene (JetpackSwitchLogic2).
   if (p && p.jetpack) { powerSwitch = null; powerSwitchOn = false; return; }
-  powerSwitch = p ? { x: p.x, y: p.y, life: 2, dmgTable: POWER_SWITCH_DMG,
-                      shotShape: { offY: 0, distY: 8, offX: 0, distX: 8 } } : null;
+  powerSwitch = p ? { x: p.x, y: p.y, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) } : null;
   powerSwitchOn = !!p;                             // InitPowerSwitch: on while the switch lives
 }
 function chkElectricFloor() {
@@ -1847,12 +1912,12 @@ let jetguardSheet = null, shadowSheet = null;
 function buildJetpacks(n) {
   const a = actorsData && actorsData[n];
   jetpacks = ((a && a.jetpacks) || []).map((j) => ({
-    x: j.x, y: j.y, mode: j.mode, wait: 0x20, shadowY: j.y,     // floor sprite: SprOffsets11 shadow at +0 vx: 0, vy: 0, anim: 0, life: 2,
-    shotShape: GUARD_SHAPE,
+    x: j.x, y: j.y, mode: j.mode, wait: 0x20, shadowY: j.y,     // floor sprite: SprOffsets11 shadow at +0
+    vx: 0, vy: 0, anim: 0, life: actorLife(ID_JETPACK), ...shotBoxes(ID_JETPACK),
   }));
   if (a && a.powerswitch && a.powerswitch.jetpack)
     jetpacks.push({ x: a.powerswitch.x, y: a.powerswitch.y, mode: 'descend', shadowY: a.powerswitch.y + 30,
-                    wait: 0x20, vx: 0, vy: 0, anim: 0, life: 2, shotShape: GUARD_SHAPE });
+                    wait: 0x20, vx: 0, vy: 0, anim: 0, life: actorLife(ID_JETPACK_SWITCH), ...shotBoxes(ID_JETPACK_SWITCH) });
 }
 function jetpackTick() {
   if ((tickCounter & 1) !== 0) return;
@@ -1879,8 +1944,7 @@ function jetpackTick() {
         j.y += 2;
         if (j.y >= 0x86) {
           playBuf(assets.clickBuf);                // SFX 0x15
-          powerSwitch = { x: 0x44, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG,
-                          shotShape: { offY: 0, distY: 8, offX: 0, distX: 8 } };
+          powerSwitch = { x: 0x44, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) };
           powerSwitchOn = true;                    // the floor goes LIVE
           j.mode = 'takeoff'; j.wait = 0x20;
         }
@@ -1950,7 +2014,7 @@ let dogSpawner = null;
 function buildDogs(n) {
   const a = actorsData && actorsData[n];
   dogs = ((a && a.dogs) || []).map((d) => ({
-    x: d.x, y: d.y, vx: 0, vy: 0, anim: 0, life: 2, shotShape: GUARD_SHAPE,
+    x: d.x, y: d.y, vx: 0, vy: 0, anim: 0, life: 2, ...shotBoxes(d.basement ? ID_DOG_BASEMENT : ID_DOG),
     basement: !!d.basement,
     // InitDogBasement: a placed dog lies asleep (status 0, Timer 0x40). A surface dog (room 207)
     // uses the sleep/listen/charge DogLogic.
@@ -1972,7 +2036,7 @@ function dogSpawnerTick() {
   numBasementDogs--;
   dogSpawner.timer = 0x30;
   dogs.push({
-    x: dogSpawner.x, y: dogSpawner.y, vx: 0, vy: 0, anim: 0, life: 2, shotShape: GUARD_SHAPE,
+    x: dogSpawner.x, y: dogSpawner.y, vx: 0, vy: 0, anim: 0, life: 2, ...shotBoxes(ID_DOG_BASEMENT),
     basement: true, status: 1, wait: 0,
     dir: snake.y < dogSpawner.y ? 1 : 2,
   });
@@ -2049,7 +2113,8 @@ function dogTick() {
     d.anim = (d.anim + 1) & 0xff;
     if (d.basement) {
       basementDogMove(d);
-      if (Math.abs(snake.y - d.y) < 8 && Math.abs(snake.x - d.x) < 12 && snake.invulnTimer === 0) {
+      if (Math.abs(d.y + DOG_TOUCH_SHAPE.offY - snake.y) < DOG_TOUCH_SHAPE.distY &&
+        Math.abs(d.x - snake.x) < DOG_TOUCH_SHAPE.distX && snake.invulnTimer === 0) {
         damage(2);
         if (!alertMode) raiseAlarm(currentRoom);
       }
@@ -2075,7 +2140,8 @@ function dogTick() {
         break;
       }
     }
-    if (Math.abs(snake.y - d.y) < 8 && Math.abs(snake.x - d.x) < 12 && snake.invulnTimer === 0) {
+    if (Math.abs(d.y + DOG_TOUCH_SHAPE.offY - snake.y) < DOG_TOUCH_SHAPE.distY &&
+        Math.abs(d.x - snake.x) < DOG_TOUCH_SHAPE.distX && snake.invulnTimer === 0) {
       damage(2);                                   // ActorTouchDamage[ID_DOG-1] = 2
       if (!alertMode) raiseAlarm(currentRoom);     // a biting dog wakes the base
     }
@@ -2125,13 +2191,13 @@ function buildDuck(n) {
   const a = actorsData && actorsData[n];
   if (!a || !a.duck || card8Taken()) { duck = null; return; }
   duck = { x: a.duck.x, y: a.duck.y, homeX: a.duck.x, status: 0, timer: 3,
-           vx: 0, anim: 0, life: 0x14, shotShape: GUARD_SHAPE };
+           vx: 0, anim: 0, frame: 0, life: 0x14, ...shotBoxes(ID_COWARD_DUCK) };
   startBossMusic();                                // SetBossMusic
 }
 // Coward Duck body contact: InitCowardDuck leaves COLLISION_CFG=3 (default), so his body deals
 // ActorTouchDamage[ID_COWARD_DUCK]=4 on top of the boomerang. Touch shape 8 = (0,8,0,0x0C). (#42)
 const DUCK_TOUCH_DMG = actorTouchDmg(ID_COWARD_DUCK);
-const DUCK_TOUCH_SHAPE = { offY: 0, distY: 8, offX: 0, distX: 0x0C };
+const DUCK_TOUCH_SHAPE = touchShape(ID_COWARD_DUCK);
 function duckTick() {
   if ((tickCounter & 1) !== 0 || !duck) return;
   const d = duck;
@@ -2147,6 +2213,10 @@ function duckTick() {
   if (Math.abs(d.y + DUCK_TOUCH_SHAPE.offY - snake.y) < DUCK_TOUCH_SHAPE.distY &&
       Math.abs(d.x + DUCK_TOUCH_SHAPE.offX - snake.x) < DUCK_TOUCH_SHAPE.distX)
     damage(DUCK_TOUCH_DMG);                        // ChkTouchEnemy: body contact (no armor)
+  duckLogic(d);
+  d.x += d.vx;                                     // MoveActor runs after the logic
+}
+function duckLogic(d) {
   switch (d.status) {
     case 0:                                        // the intro speech (text 139, once)
       if (--d.timer > 0) return;
@@ -2158,7 +2228,7 @@ function duckTick() {
       d.timer = 8; d.vx = snake.x >= d.x ? 2 : -2; d.status = 2;
       return;
     case 2:                                        // CD_MoveAndShot
-      d.x += d.vx;
+      if ((d.anim & 7) === 0) d.frame ^= 1;        // Anim2FramesActor: toggles, and keeps the pose afterwards
       if (--d.timer > 0) return;
       d.timer = 5; d.vx = 0; d.status = 3;
       boomerangs.push({                            // InitBoomerang
@@ -2171,45 +2241,49 @@ function duckTick() {
     case 3:                                        // CD_ChoseLRCenter
       if (--d.timer > 0) return;
       d.timer = 8; d.vx = d.x >= 0x80 ? -2 : 2; d.status = 4;
+      d.frame = 0;                                 // SpriteId 18h
       return;
     case 4:                                        // CW_MoveRestart
-      d.x += d.vx;
+      if ((d.anim & 7) === 0) d.frame ^= 1;
       if (--d.timer > 0) return;
       d.timer = 8; d.vx = 0; d.status = 1;
       return;
   }
 }
+// Boomerang contact: ActorsShapeTouch[ID_BOOMERANG-1] = 0Fh -> row 0Fh (14h,10h,0,10h); ActorTouchDamage = 10h.
+const BOOMERANG_TOUCH_DMG = actorTouchDmg(ID_BOOMERANG);
 function boomerangTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = boomerangs.length - 1; i >= 0; i--) {
     const b = boomerangs[i];
     b.anim++;
     b.angY += b.dAngY;
-    if (b.angY >= 64 || b.angY < 0) {              // BoomInvertYSpeed
+    let a = b.angY;
+    if (b.angY >= 64 || b.angY < 0) {              // BoomInvertYSpeed, which leaves the new delta + 2 in A
       b.dAngY = -b.dAngY;
       if (b.dAngY === -2) { boomerangs.splice(i, 1); continue; }   // returned: dismissed
+      a = b.dAngY + 2;
     }
+    // GetSinCos: B = SinTable[3Fh - (A & 3Fh)], 0-255. The ROM halves it for Y (or quarters, short range) and
+    // quarters it for X.
+    const cosY = SIN_TABLE[0x3F - (a & 0x3F)];
     b.angX += b.dAngX;
-    if (b.angX >= 0x40 || b.angX < 0) { b.dAngX = -b.dAngX; b.counter++; }
-    // GetSinCos returns 0-255; the ROM then halves (cos/2 -> depth 127, or /4 short)
-    // and quarters for X (cos/4 -> +-63). (The old x127-then-/2 double-scaled to half
-    // the real sweep — the boomerang never reached the player.)
-    const cosY = Math.cos((Math.max(0, Math.min(63, b.angY)) / 64) * Math.PI / 2) * 255;
-    const cosX = Math.cos((Math.max(0, Math.min(63, b.angX)) / 64) * Math.PI / 2) * 255;
+    a = b.angX;
+    if (b.angX >= 0x40 || b.angX < 0) { a = b.dAngX = -b.dAngX; b.counter++; }   // BoomChgXDelta: the new delta in A
+    const cosX = SIN_TABLE[0x3F - (a & 0x3F)];
     b.y = b.sy + (b.short ? cosY >> 2 : cosY >> 1);        // srl b: whole pixels
     b.x = b.sx + ((b.counter >= 2 && b.counter < 4) ? -(cosX >> 2) : cosX >> 2);
-    // The hit (the standard small-shot box, guard-class damage 8).
-    if (Math.abs(snake.y - b.y) < 8 && Math.abs(snake.x - b.x) < 12 && snake.invulnTimer === 0)
-      damage(8);
+    if (Math.abs(b.y + BULLET_SHAPE_0F.offY - snake.y) < BULLET_SHAPE_0F.distY &&
+        Math.abs(b.x - snake.x) < BULLET_SHAPE_0F.distX) damage(BOOMERANG_TOUCH_DMG);
   }
 }
 function drawDuck() {
   if (!duck || !duckSheet) return;
   const fire = duck.status === 3;
   const base = fire ? 2 : 0;
-  // Anim2FramesActor (mask 7) alternates the walk pose (CowardDuck1/2) while moving —
-  // frame B borrows the fire pose's legs, like the ROM's CowardDuck2 rows.
-  const walk2 = !fire && duck.vx !== 0 && (duck.anim & 8);
+  // Anim2FramesActor (mask 7) toggles the walk pose (CowardDuck1/2) while moving, and he keeps the last pose while
+  // he waits — frame B borrows the fire pose's legs, like the ROM's CowardDuck2 rows.
+  const walk2 = !fire && duck.frame === 1;
   const dx = Math.round(duck.x - 8);
   // CowardDuck1/Fire: SprOffsets1 (-27/-11, -8); CowardDuck2's raw rows put the torso 1px to the right.
   ctx.drawImage(duckSheet, base * 16, 0, 16, 16, dx + (walk2 ? 1 : 0), Math.round(duck.y - 27), 16, 16);
@@ -2239,7 +2313,6 @@ let midBosses = [], ftFlames = [];
 let tankSheet = null, dozerSheet = null, arnoldSheet = null, ftSheet = null;
 let arnoldLegsSheet = null, flameSheet = null, tankShellSheet = null;
 let tankKO = false, dozerKO = false, card7Taken = false, ftKO = false;
-let ftSpeechDone = false;
 let tankShells = [];
 function buildMidBosses(n) {
   midBosses = []; ftFlames = []; tankShells = [];
@@ -2251,51 +2324,51 @@ function buildMidBosses(n) {
   const ARNOLD_DMG = { 1: 0, 2: 0, 3: 0, 4: 10, 5: 0, 6: 0, 7: 0 };
   if (n === 67 && !tankKO) {
     // ActorsRoom067: (0x90, 0x10) — the sprite hangs y-48..0 ABOVE the actor, so it
-    // emerges from the top gate. Shapes: Project/Expl 3 (-0x18, 0x18, 0, 0x18).
+    // emerges from the top gate.
     midBosses.push({ kind: 'tank', x: 0x90, y: 0x10, vy: 0.5, life: 0x37, anim: 0,
                      cannon: 0x3C, mgTimer: 0x1E, mgOn: false, mgSide: 1, mgShot: 0,
                      // InitTank (tank.asm:7-25): MovingTime 0x9A, Status 0 (TankMove), speed +0.5 down.
                      moveTime: 0x9A, tankStatus: 0, tankStatusCopy: 0, stopTime: 0, dmgTable: TANK_DMG,
-                     shotShape: { offY: -0x18, distY: 0x18, offX: 0, distX: 0x18 },
-                     explShape: { offY: -0x18, distY: 0x18, offX: 0, distX: 0x18 } });
+                     ...shotBoxes(ID_TANK) });
     startBossMusic();
   } else if (n === 71 && !dozerKO) {
     // ActorsRoom071: (0x70, 0x20), the 48x48 blade block centered on the actor.
     midBosses.push({ kind: 'dozer', x: 0x70, y: 0x20, vy: 0x60 / 256, life: 0x28, anim: 0,
                      phase: 0, timer: 0x30, dmgTable: DOZER_DMG,
-                     shotShape: { offY: 0, distY: 0x18, offX: 0, distX: 0x18 } });
+                     ...shotBoxes(ID_BULLDOZER) });
     startBossMusic();
   } else if (n === 83 && !card7Taken) {
     // ActorsRoom083: both at x 0x80 — the top row (y 0x2C) and the bottom row (0xB2).
-    // Shapes: Project 0 (-0x10, 0x10, 0, 8), Expl 1 (0, 0x14, 0, 0x14).
-    const ARNOLD_SHOT = { offY: -0x10, distY: 0x10, offX: 0, distX: 8 };
-    const ARNOLD_EXPL = { offY: 0, distY: 0x14, offX: 0, distX: 0x14 };
     midBosses.push({ kind: 'arnold', x: 0x80, y: 0x2C, life: 0x28, anim: 0, status: 0,
-                     wait: 8, vx: 0, dir: 'left', dmgTable: ARNOLD_DMG,
-                     shotShape: ARNOLD_SHOT, explShape: ARNOLD_EXPL });
+                     wait: arnoldRndWait(), vx: 0, dir: 'left', face: 'left', dmgTable: ARNOLD_DMG,
+                     ...shotBoxes(ID_ARNOLD) });
     midBosses.push({ kind: 'arnold', x: 0x80, y: 0xB2, life: 0x28, anim: 0, status: 0,
-                     wait: 8, vx: 0, dir: 'right', dmgTable: ARNOLD_DMG,
-                     shotShape: ARNOLD_SHOT, explShape: ARNOLD_EXPL });
-    startBossMusic();
+                     wait: arnoldRndWait(), vx: 0, dir: 'left', face: 'left', dmgTable: ARNOLD_DMG,
+                     ...shotBoxes(ID_ARNOLD) });
+    // InitArnold (arnold.asm:7-28): Direction = DIR_LEFT + bit 6 of Y, which is 0 for both rows (2Ch, B2h), and
+    // NO SetBossMusic: the area music keeps playing.
   } else if (n === 95 && !ftKO) {
-    // ActorsRoom095: (0x70, 0x20). Shapes: Project 0x12 (+4, 0x10, 0, 8),
-    // Expl 0x0F (+0x14, 0x10, 0, 0x10).
+    // ActorsRoom095: (0x70, 0x20).
     midBosses.push({ kind: 'ft', x: 0x70, y: 0x20, life: 0x1E, anim: 0, status: 0,
-                     wait: 2, vx: 0, facing: 'left', jet: 0,
-                     shotShape: { offY: 4, distY: 0x10, offX: 0, distX: 8 },
-                     explShape: { offY: 0x14, distY: 0x10, offX: 0, distX: 0x10 } });
+                     wait: 2, vx: 0, facing: 'right', step: 0, jet: 0,   // InitFireTrooper: SpriteId 2Ch
+                     ...shotBoxes(ID_FIRE_TROOPER) });
+    // The 8 flame actors exist from the start, hidden. InitFlame: ANIM_CNT = R, so each flickers at its own time.
+    ftFlames = Array.from({ length: 8 }, () => {
+      const a0 = (Math.random() * 128) | 0;
+      return { x: 0x70, y: 0x20, a0, anim: a0, hidden: true, life: 0xFF, kind: 'flame', dmgTable: null,
+               ...shotBoxes(ID_FLAME) };
+    });
     startBossMusic();
   }
 }
-// Mid-boss body-contact boxes: ActorsShapeTouch[ID-1] -> ImpactAreasInfo (offY, distY, offX, distX),
-// data/shapes.asm. ID_TANK 09h -> 0Dh (8,18h,0,20h); ID_BULLDOZER 12h -> 0Ch (F0h,10h,0,20h);
-// ID_ARNOLD 1Ah -> 08h (0,8,0,10h); ID_FIRE_TROOPER 24h -> 13h (4,10h,0,8). Replaces one shared
-// hand-sized 12x16 box that had no ROM counterpart.
+// SetArnoldRndWait (arnold.asm:266): r = (R xor ANIM_CNT) >> 3, wait = r + r/2 + 1 = 1..47 iterations.
+function arnoldRndWait() { const r = (Math.random() * 32) | 0; return r + (r >> 1) + 1; }
+// Mid-boss body-contact boxes: ActorsShapeTouch[ID-1] = 0-based row of ImpactAreasInfo (offY, distY, offX, distX),
+// data/shapes.asm. ID_TANK 09h -> 0Dh (E8h,18h,0,20h); ID_BULLDOZER 12h -> 0Ch (8,18h,0,20h);
+// ID_ARNOLD 1Ah -> 08h (0,8,0,0Ch); ID_FIRE_TROOPER 24h -> 13h (14h,8,0,0Ch); ID_FLAME 25h -> 09h.
 const MIDBOSS_TOUCH_SHAPE = {
-  tank:   { offY: 8,     distY: 0x18, offX: 0, distX: 0x20 },
-  dozer:  { offY: -0x10, distY: 0x10, offX: 0, distX: 0x20 },
-  arnold: { offY: 0,     distY: 8,    offX: 0, distX: 0x10 },
-  ft:     { offY: 4,     distY: 0x10, offX: 0, distX: 8 },
+  tank: touchShape(ID_TANK), dozer: touchShape(ID_BULLDOZER),
+  arnold: touchShape(ID_ARNOLD), ft: touchShape(ID_FIRE_TROOPER),
 };
 function midBossTick() {
   if ((tickCounter & 1) !== 0) return;
@@ -2318,8 +2391,8 @@ function midBossTick() {
       // drift at a constant rate. (#73)
       s.vx = (s.vx || 0) + (s.left ? -0x18 : 0x18) / 256;
       s.x += s.vx;
-      // ActorsShapeTouch[ID_TANK_SHELL_AIR-1] = 0x0F -> ImpactAreasInfo (0,18h,0,18h): |dy|,|dx| < 24.
-      if (Math.abs(snake.y - s.y) < 0x18 && Math.abs(snake.x - s.x) < 0x18 && snake.invulnTimer === 0)
+      // ActorsShapeTouch[ID_TANK_SHELL_AIR-1] = 0x0F -> ImpactAreasInfo row 0Fh (14h,10h,0,10h).
+      if (Math.abs(s.y + 0x14 - snake.y) < 0x10 && Math.abs(snake.x - s.x) < 0x10 && snake.invulnTimer === 0)
         damage(0x20);                                       // ActorTouchDamage[ID_TANK_SHELL_AIR-1] = 0x20
       if (--s.timer <= 0 || s.y > 184) {                    // flying time elapsed
         playBuf(assets.explosionBuf);                       // SFX 0x1A
@@ -2331,9 +2404,9 @@ function midBossTick() {
     }
     // The tank's cannon shell (ID_TANK_SHELL_BOSS 17h) runs DummyLogic2 (Banks0123.asm logic table,
     // "Tank shell"): it just falls at SpeedY 6 — no burst at Snake's row, no explosion. Contact is
-    // the generic ChkTouchEnemy: ActorsShapeTouch 0Fh = (0,18h,0,18h), ActorTouchDamage 20h, and
+    // the generic ChkTouchEnemy: ActorsShapeTouch 0Fh = (14h,10h,0,10h), ActorTouchDamage 20h, and
     // the shell keeps falling through Snake until it leaves the playfield.
-    if (Math.abs(snake.y - s.y) < 0x18 && Math.abs(snake.x - s.x) < 0x18 && snake.invulnTimer === 0)
+    if (Math.abs(s.y + 0x14 - snake.y) < 0x10 && Math.abs(snake.x - s.x) < 0x10 && snake.invulnTimer === 0)
       damage(0x20);
     if (s.y > 184) tankShells.splice(i, 1);
   }
@@ -2347,7 +2420,8 @@ function midBossTick() {
         playBuf(assets.rocketBuf);                          // shell shot
         b.cannon = 0x1E;
       } else if (b.cannon > 1) b.cannon--;
-      if (!b.mgOn) { if (--b.mgTimer <= 0) { b.mgOn = true; b.mgTimer = 0x2D; } }
+      if (!b.mgOn && --b.mgTimer <= 0) { b.mgOn = true; b.mgTimer = 0x2D; }   // falls through: the burst starts at once
+      if (!b.mgOn) { /* AnimateTank */ }
       else if (--b.mgTimer <= 0) { b.mgOn = false; b.mgTimer = 0x1E; b.mgSide = -b.mgSide; }
       else if ((b.anim & 7) === 0) {                        // the machine-gun fan
         b.mgShot = (b.mgShot + 1) & 7;
@@ -2372,7 +2446,7 @@ function midBossTick() {
       }
       b.stood = b.tankStatus === 2;                          // TankIdle leaves the sprite alone, also as it ends
       if (b.tankStatus === 2) {                              // TankIdle: frozen
-        if (--b.stopTime <= 0) b.tankStatus = b.tankStatusCopy;
+        if (--b.stopTime <= 0) { b.tankStatus = b.tankStatusCopy; b.y += b.vy; }   // Moving = 1, then MoveActor
       } else if (b.tankStatus === 1) {                       // TankMoveLong: hold, then go down
         if (--b.moveTime <= 0) { b.moveTime = 0x9A; b.tankStatus = 0; b.vy = 0.5; }
         b.y += b.vy;
@@ -2405,119 +2479,15 @@ function midBossTick() {
       } else if (--b.timer <= 0) { b.phase++; b.timer = 0x10; b.vy = 0; }   // BuldozerMoving
       b.y += b.vy;                                          // MoveActor
     } else if (b.kind === 'arnold') {
-      // ArnoldLogic (arnold.asm): watch -> chase (3px, re-aiming each random wait) ->
-      // when Snake leaves the row, WALK BACK to x 0x80 (1px) and REST (watch) -> and
-      // ANY weapon hit (even 0 damage — TOUCH_INFO is set before the damage lookup)
-      // bounces him +-2 AWAY from the player for weaponId+3 iterations, shots disabled.
-      const inRow = Math.abs(snake.y - b.y + 0x10) < 0x21;
-      const seePlayer = () => {                             // ArnoldSeePlayer
-        b.status = 1; b.wait = 1 + ((Math.random() * 24) | 0);   // SetArnoldRndWait
-        b.vx = snake.x < b.x ? -3 : 3;                      // SetChaseSpeed (DogSpeeds)
-        b.dir = b.vx < 0 ? 'left' : 'right';
-      };
-      if (b.hitBy && b.status !== 3) {                      // ArnoldBounceBack
-        b.pushCnt = b.hitBy + 3;
-        b.oldStatus = b.status; b.oldVx = b.vx;
-        b.vx = snake.x < b.x ? 2 : -2;                      // away from the player
-        b.status = 3; b.shotsOff = true;
-      }
-      b.hitBy = 0;
-      switch (b.status) {
-        case 0:                                             // ArnoldWatch
-          if (inRow) seePlayer();
-          else if (--b.wait <= 0) {                         // ArnoldTurn: random facing
-            b.wait = 1 + ((Math.random() * 24) | 0);
-            b.dir = Math.random() < 0.5 ? 'left' : 'right';
-          }
-          break;
-        case 1:                                             // ArnoldTowardsPlayer
-          if (!inRow) {                                     // ArnoldStopChase
-            if (b.x === 0x80) { b.status = 0; b.vx = 0; b.wait = 1 + ((Math.random() * 24) | 0); }
-            // SetWalkSpeed -> DirectionSpeeds: the walk back is 1px/iteration
-            else { b.status = 2; b.vx = b.x < 0x80 ? 1 : -1; b.dir = b.vx < 0 ? 'left' : 'right'; }
-            break;
-          }
-          b.x += b.vx;
-          if (b.x < 0x18 || b.x > 0xE8) { b.x = Math.max(0x18, Math.min(0xE8, b.x)); seePlayer(); }
-          else if (--b.wait <= 0) seePlayer();              // re-aim
-          break;
-        case 2:                                             // ArnoldReturn
-          if (inRow) { seePlayer(); break; }
-          b.x += b.vx;
-          if ((b.vx > 0 && b.x >= 0x80) || (b.vx < 0 && b.x <= 0x80)) {   // recenter + rest
-            b.x = 0x80; b.vx = 0; b.status = 0;
-            b.wait = 1 + ((Math.random() * 24) | 0);
-          }
-          break;
-        case 3:                                             // ArnoldBounceBack3
-          b.x += b.vx;
-          if (b.x < 0x18 || b.x > 0xE8 || --b.pushCnt <= 0) {
-            b.x = Math.max(0x18, Math.min(0xE8, b.x));
-            b.vx = b.pushCnt > 0 ? 0 : b.oldVx;             // wall: stop; else resume
-            b.status = b.oldStatus; b.shotsOff = false;
-          }
-          break;
-      }
+      arnoldLogic(b);
+      b.x += b.vx;                                          // MoveActor
     } else if (b.kind === 'ft') {
-      // FireTrooperLoogic's 6-status machine (firetropper.asm). The flames are a RAY of
-      // 8 actors at cumulative (gapX, gapY) steps from the plant point, extended
-      // straight down (FT_ThrowFlames) and then swept like a pendulum (FT_MoveFlames:
-      // ANGLE 0x3F..0x18 with DELTA +-4; step = sin/16 down, +-cos/16 across, the X
-      // sign cycling with FLAME_MOV_ID), retracted one per iteration, then he walks
-      // toward the player's side again — CLAMPED to the X band 0x60..0x80.
-      switch (b.status) {
-        case 0:                                             // the intro (text 108)
-          if (--b.wait <= 0) {
-            if (!ftSpeechDone) { ftSpeechDone = true; setText(108, 1); }   // SetTextUnskip2: mode 1 (#79)
-            b.status = 1;
-          }
-          break;
-        case 1:                                             // FT_GetFlames + MoveToPlayer
-          b.vx = snake.x < b.x ? -2 : 2;
-          b.facing = b.vx < 0 ? 'left' : 'right';
-          b.status = 2;
-          break;
-        case 2: {                                           // FT_Walk: clamp to 0x60..0x80
-          b.x += b.vx;
-          const plant = b.x >= 0x80 ? 0x80 : (b.x < 0x60 ? 0x60 : null);
-          if (plant != null) {
-            b.x = plant; b.startX = plant; b.startY = b.y; b.vx = 0;
-            b.facing = 'down'; b.jet = 0x10; b.status = 3;
-            b.angle = 0x3F; b.delta = 4; b.movId = 2; b.gx = 0; b.gy = 0;
-            ftFlames = Array.from({ length: 8 }, () => ({ x: plant, y: b.y + 0x0B, anim: 0 }));
-          }
-          break;
-        }
-        case 3: {                                           // FT_ThrowFlames: extend down
-          if (--b.jet <= 0) { b.jet = 0x50; b.status = 4; break; }
-          const gap = 0x10 - b.jet;
-          ftFlames.forEach((f, k) => { f.y = b.startY + (k + 1) * gap; f.x = b.startX; });
-          break;
-        }
-        case 4: {                                           // FT_MoveFlames: the pendulum
-          if (--b.jet <= 0) { b.jet = 9; b.status = 5; break; }
-          b.angle += b.delta;
-          if (b.angle < 0x18) { b.angle = 0x18; b.delta = -b.delta; b.movId = (b.movId + 1) & 3; }
-          else if (b.angle >= 0x3F) { b.angle = 0x3F; b.delta = -b.delta; b.movId = (b.movId + 1) & 3; }
-          const sin = SIN_TABLE[b.angle], cos = SIN_TABLE[0x3F - b.angle];
-          const sx = (b.movId === 1 || b.movId === 2) ? -1 : 1;
-          const stepY = sin >> 4, stepX = sx * (cos >> 4);
-          b.facing = b.angle >= 0x2C ? 'down' : (sx < 0 ? 'left' : 'right');
-          ftFlames.forEach((f, k) => {
-            f.y = b.startY + (k + 1) * stepY;
-            f.x = b.startX + (k + 1) * stepX;
-          });
-          break;
-        }
-        case 5:                                             // FT_BringInFlames + restart
-          if (--b.jet <= 0) { ftFlames = []; b.status = 1; break; }
-          ftFlames.length = Math.max(0, ftFlames.length - 1);
-          break;
-      }
+      fireTrooperLogic(b);
+      b.x += b.vx;                                          // MoveActor
       for (const f of ftFlames) {                           // ActorTouchDamage[ID_FLAME] = 8
         f.anim = (f.anim + 1) & 0xff;
-        // ActorsShapeTouch[ID_FLAME-1] = 9 -> ImpactAreasInfo (0,8,0,0Ch): |dy| < 8, |dx| < 12.
-        if (Math.abs(snake.y - f.y) < 8 && Math.abs(snake.x - f.x) < 0x0C && snake.invulnTimer === 0)
+        // ActorsShapeTouch[ID_FLAME-1] = 9 -> ImpactAreasInfo row 9 (10h,0Ch,0,8).
+        if (!f.hidden && Math.abs(f.y + 0x10 - snake.y) < 0x0C && Math.abs(snake.x - f.x) < 8 && snake.invulnTimer === 0)
           damage(8);
       }
     }
@@ -2529,18 +2499,122 @@ function midBossTick() {
       damage(dmgMap[b.kind]);
   }
 }
+// ArnoldLogic (arnold.asm): watch -> chase (3px, re-aiming each random wait and at every wall) -> when Snake leaves
+// the row, WALK BACK to x 80h (1px) and REST. ANY weapon hit (even 0 damage — TOUCH_INFO is set before the damage
+// lookup) pushes him 2px per iteration AWAY from the player, shots disabled. MoveActor runs after this.
+function arnoldWalkSpr(b, mask) { b.face = b.dir; b.step = (b.anim & mask) ? 1 : 0; }   // SetArnoldWalkSpr
+function arnoldSeePlayer(b) {                               // ArnoldSeePlayer
+  b.status = 1; b.wait = arnoldRndWait();
+  b.dir = snake.x < b.x ? 'left' : 'right';
+  arnoldWalkSpr(b, 4);
+  b.vx = b.dir === 'left' ? -3 : 3;                         // SetChaseSpeed (DogSpeeds)
+}
+function arnoldRest(b) {                                    // ArnoldReturn2
+  b.face = b.dir; b.step = 0; b.status = 0; b.vx = 0; b.wait = arnoldRndWait();
+}
+function arnoldLogic(b) {
+  // PlayerY - Y + 10h < 21h, UNSIGNED: Snake within 16px above or below.
+  const inRow = ((Math.floor(snake.y) - b.y + 0x10) & 0xff) < 0x21;
+  if (b.hitBy && b.status !== 3) {                          // ArnoldBounceBack
+    b.pushCnt = b.hitBy + 3;
+    b.oldStatus = b.status; b.oldVx = b.vx;
+    b.vx = snake.x < b.x ? 2 : -2;                          // away from the player
+    b.status = 3; b.shotsOff = true;                        // ...and on into ArnoldBounceBack3
+  }
+  b.hitBy = 0;
+  switch (b.status) {
+    case 0:                                                 // ArnoldWatch
+      if (inRow) arnoldSeePlayer(b);
+      else if (--b.wait <= 0) {                             // ArnoldTurn: a random standing pose
+        b.wait = arnoldRndWait();
+        b.face = Math.random() < 0.5 ? 'left' : 'right'; b.step = 0;
+      }
+      return;
+    case 1:                                                 // ArnoldTowardsPlayer
+      if (!inRow) {                                         // ArnoldStopChase
+        if (b.x === 0x80) { arnoldRest(b); return; }
+        b.status = 2; b.dir = b.x < 0x80 ? 'right' : 'left';
+        arnoldWalkSpr(b, 4);
+        b.vx = b.dir === 'left' ? -1 : 1;                   // SetWalkSpeed -> DirectionSpeeds
+        return;
+      }
+      arnoldWalkSpr(b, 4);
+      if (blocked(b.x, b.y, b.dir) || --b.wait <= 0) arnoldSeePlayer(b);   // ChkTileCollision where he stands
+      return;
+    case 2:                                                 // ArnoldReturn
+      if (inRow) { arnoldSeePlayer(b); return; }
+      arnoldWalkSpr(b, 8);
+      if (b.x === 0x80) arnoldRest(b);
+      return;
+    case 3: {                                               // ArnoldBounceBack3: the sprite is left alone
+      const hit = blocked(b.x, b.y, b.vx < 0 ? 'left' : 'right');
+      if (!hit && --b.pushCnt > 0) return;
+      b.vx = hit ? 0 : b.oldVx;                             // wall: stop; else resume
+      b.status = b.oldStatus; b.shotsOff = false;
+      arnoldWalkSpr(b, 4);
+    }
+  }
+}
+// FireTrooperLoogic's 6-status machine (firetropper.asm). The flames are a RAY of 8 actors at cumulative (gapX, gapY)
+// steps from the plant point, extended straight down (FT_ThrowFlames) and then swept like a pendulum (FT_MoveFlames:
+// ANGLE 3Fh..18h with DELTA +-4; step = sin/16 down, +-cos/16 across, the X sign cycling with FLAME_MOV_ID), pulled in
+// one per iteration, then he walks toward the player's side again, clamped to X 60h..80h. MoveActor runs after this.
+function ftMoveToPlayer(b) {                                // FT_MoveToPlayer
+  b.vx = snake.x < b.x ? -2 : 2;
+  b.facing = b.vx < 0 ? 'left' : 'right'; b.step = 0;
+}
+function fireTrooperLogic(b) {
+  switch (b.status) {
+    case 0:                                                 // FireTrooperIntro: he speaks on EVERY entry (no flag)
+      if (--b.wait <= 0) { b.status = 1; setText(108, 1); } // SetTextUnskip2: mode 1 (#79)
+      return;
+    case 1:                                                 // FT_GetFlames + FT_MoveToPlayer
+      ftMoveToPlayer(b); b.status = 2;
+      return;
+    case 2: {                                               // FT_Walk: clamp to 60h..80h
+      if ((b.anim & 3) === 0) b.step ^= 1;                  // Anim2FramesActor
+      const plant = b.x >= 0x80 ? 0x80 : (b.x < 0x60 ? 0x60 : null);
+      if (plant == null) return;
+      b.x = plant; b.startX = plant; b.startY = b.y; b.vx = 0;
+      b.facing = 'down'; b.jet = 0x10; b.status = 3;
+      b.angle = 0x3F; b.delta = 4; b.movId = 2;
+      for (const f of ftFlames) { f.x = plant; f.y = b.y + 0x0B; f.hidden = false; }
+      return;
+    }
+    case 3: {                                               // FT_ThrowFlames: extend down
+      if (--b.jet <= 0) { b.jet = 0x50; b.status = 4; return; }
+      const gap = 0x10 - b.jet;
+      ftFlames.forEach((f, k) => { f.y = b.startY + (k + 1) * gap; f.x = b.startX; });
+      return;
+    }
+    case 4: {                                               // FT_MoveFlames: the pendulum
+      if (--b.jet <= 0) { b.jet = ftFlames.length + 1; b.status = 5; return; }
+      b.angle += b.delta;
+      if (b.angle < 0x18) { b.angle = 0x18; b.delta = -b.delta; b.movId = (b.movId + 1) & 3; }
+      else if (b.angle >= 0x3F) { b.angle = 0x3F; b.delta = -b.delta; b.movId = (b.movId + 1) & 3; }
+      const sin = SIN_TABLE[b.angle], cos = SIN_TABLE[0x3F - b.angle];
+      const sx = (b.movId === 1 || b.movId === 2) ? -1 : 1;
+      const stepY = sin >> 4, stepX = sx * (cos >> 4);
+      b.facing = b.angle >= 0x2C ? 'down' : (sx < 0 ? 'left' : 'right');
+      ftFlames.forEach((f, k) => { f.y = b.startY + (k + 1) * stepY; f.x = b.startX + (k + 1) * stepX; });
+      return;
+    }
+    case 5:                                                 // FT_BringInFlames: the far end first, then RestartFireTropper
+      if (--b.jet <= 0) { b.status = 1; ftMoveToPlayer(b); return; }
+      ftFlames[b.jet - 1].hidden = true;
+  }
+}
 function midBossKill(b, i) {
-  // The big bosses (tank/dozer) die through BossDefeatedLogic's 0x10-iteration
-  // 3-phase explosion; the Arnolds/Fire Trooper through the small ExplosionAnim.
+  // IdsKillLogic (Banks0123.asm): the tank and the bulldozer die through BossDefeatedLogic's 0x10-iteration
+  // 3-phase explosion; the Arnolds and the Fire Trooper are KillEnemy: gone in the same iteration, no explosion.
   if (b.dying == null) {
-    b.dying = 0;
+    b.dying = b.kind === 'tank' || b.kind === 'dozer' ? 0 : 0x10;
     playBuf(assets.guardDeadBuf);                           // KillActor: SFX 0x16 for every actor
     // BossDefeatedLogic, first iteration: set the flag behind KO_POINTER and restore the area music.
     // InitBulldozer stores BossTank_KO there (bulldozer.asm:99, "(!?)"), so it marks the tank as dead.
     if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; stopBossMusic(); }
-    return;
-  }
-  if (++b.dying < 0x10) return;
+    if (b.dying === 0) return;
+  } else if (++b.dying < 0x10) return;
   midBosses.splice(i, 1);
   if (b.kind === 'dozer') dozerKO = true;                   // SetBulldozerKO (DismissActor9)
   if (b.kind === 'ft') { ftKO = true; ftFlames = []; }      // FireTrooper_KO (the flames die too)
@@ -2585,22 +2659,13 @@ function drawMidBosses() {
       ctx.drawImage(tankShellSheet, 0, 0, 16, 16, Math.floor(s.x - 8), Math.floor(s.y - 8), 16, 16);
   }
   for (const b of midBosses) {
-    if (b.dying != null) {       // BossDefeatedLogic / ExplosionAnim replace the sprites
-      if (b.kind === 'tank' || b.kind === 'dozer') drawBossExplosion(b.x, b.y, b.dying);
-      else if (explosionSSheet) {
-        const f = b.dying < 5 ? 0 : b.dying < 10 ? 1 : 2;   // SmallExplosion1-3
-        ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16,
-                      Math.round(b.x - 8), Math.round(b.y - 8), 16, 16);
-      }
+    if (b.dying != null) {       // BossDefeatedLogic replaces the sprites (tank, bulldozer)
+      drawBossExplosion(b.x, b.y, b.dying);
       continue;
     }
     let blink = (b.anim & 4) ? 1 : 0;
     // AnimateTank jumps to TankIdle before it sets the sprite, and stops on ANIM_CNT & 7Fh = 0: tracks at frame 1.
     if (b.kind === 'tank' && (b.tankStatus === 2 || b.stood)) blink = 0;
-    // Arnold: SetArnoldWalkSpr alternates on ANIM_CNT bit 2 while chasing and bit 3 while walking back; he watches
-    // in SetArnoldSprStill's pose, and ArnoldBounceBack leaves the sprite alone.
-    if (b.kind === 'arnold') blink = b.status === 0 ? 0 : b.status === 3 ? (b.step || 0) : (b.anim & (b.status === 2 ? 8 : 4)) ? 1 : 0;
-    b.step = blink;
     if (b.kind === 'tank' && tankSheet) {
       // Tank1/Tank2 (actorspriteattr.asm:325-328) on SprOffsets6: a 3x3 pair block at
       // offY -48/-32/-16, offX -24/-8/+8; the bottom (tread) row animates 6,7,8 <-> 9,7,10.
@@ -2608,7 +2673,7 @@ function drawMidBosses() {
       const frames = [0, 1, 2, 3, 4, 5, ...row2];
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++)
         ctx.drawImage(tankSheet, frames[r * 3 + c] * 16, 0, 16, 16,
-                      Math.round(b.x - 24 + c * 16), Math.round(b.y - 48 + r * 16), 16, 16);
+                      Math.floor(b.x - 24 + c * 16), Math.floor(b.y - 48 + r * 16), 16, 16);
     } else if (b.kind === 'dozer' && dozerSheet) {
       // Bulldozer (attr raw rows): a 3x3 pair block CENTERED on the actor (+-24).
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++)
@@ -2618,28 +2683,29 @@ function drawMidBosses() {
       // ArnoldLeft/Right 1/2 on SprOffsets9: a 2x2 pair block spanning y-32..0, x-16..16;
       // the torso pairs use the blue colors, the leg pairs the olive ones (ActorSprColors10
       // splits the rows — hence the two sheets). Frame map per facing/step (base 0x38).
-      const A = b.dir === 'left'
-        ? (blink ? { tl: 14, tr: 15, bl: 12, br: 13 } : { tl: 8, tr: 9, bl: 10, br: 11 })
-        : (blink ? { tl: 6, tr: 7, bl: 4, br: 5 } : { tl: 0, tr: 1, bl: 2, br: 3 });
+      const step = b.step;                 // set by arnoldLogic: SetArnoldWalkSpr / SetArnoldSprStill
+      const A = b.face === 'left'
+        ? (step ? { tl: 14, tr: 15, bl: 12, br: 13 } : { tl: 8, tr: 9, bl: 10, br: 11 })
+        : (step ? { tl: 6, tr: 7, bl: 4, br: 5 } : { tl: 0, tr: 1, bl: 2, br: 3 });
       ctx.drawImage(arnoldSheet, A.tl * 16, 0, 16, 16, Math.round(b.x - 16), Math.round(b.y - 32), 16, 16);
       ctx.drawImage(arnoldSheet, A.tr * 16, 0, 16, 16, Math.round(b.x), Math.round(b.y - 32), 16, 16);
       const legs = arnoldLegsSheet || arnoldSheet;
       ctx.drawImage(legs, A.bl * 16, 0, 16, 16, Math.round(b.x - 16), Math.round(b.y - 16), 16, 16);
       ctx.drawImage(legs, A.br * 16, 0, 16, 16, Math.round(b.x), Math.round(b.y - 16), 16, 16);
     } else if (b.kind === 'ft' && ftSheet) {
-      // FireTrooperL/D/R (SprOffsets3/4): the head pair at y-11 (walk2 bobs to -10) and
-      // the legs at y+4. Heads: L=0, D=1, R=2; legs: walk 3<->5, firing 4.
+      // FireTrooperL/D/R (SprOffsets3/4): the head pair at y-11 (FireTrooperL2 alone is 94h: -10) and
+      // the legs at y+4. Heads: L=0, D=1, R=2; legs: walk 3<->5, firing 4 (kept while the flames come in).
       const head = b.facing === 'down' ? 1 : (b.facing === 'left' ? 0 : 2);
-      const firing = b.status >= 3 && b.status <= 4;
-      const legsF = firing ? 4 : (blink ? 5 : 3);
-      const bob = !firing && blink ? -10 : -11;
+      const firing = b.status >= 3;
+      const legsF = firing ? 4 : (b.step ? 5 : 3);
+      const bob = !firing && b.step && b.facing === 'left' ? -10 : -11;
       ctx.drawImage(ftSheet, head * 16, 0, 16, 16, Math.round(b.x - 8), Math.round(b.y + bob), 16, 16);
       ctx.drawImage(ftSheet, legsF * 16, 0, 16, 16, Math.round(b.x - 8), Math.round(b.y + 4), 16, 16);
     }
   }
   for (const f of ftFlames) {       // Fire1/Fire2: red + CC yellow pairs, white core
-    if (flameSheet)
-      ctx.drawImage(flameSheet, ((f.anim & 8) ? 1 : 0) * 16, 0, 16, 16,
+    if (flameSheet && !f.hidden && f.x >= 7 && f.x < 255)   // FlameOutScreen; Anim2FramesActor, mask 7, from sprite 10h at ANIM_CNT a0
+      ctx.drawImage(flameSheet, (((f.anim >> 3) - (f.a0 >> 3)) & 1) * 16, 0, 16, 16,
                     Math.floor(f.x - 8), Math.floor(f.y - 8), 16, 16);
   }
 }
@@ -2660,8 +2726,7 @@ function buildHindD(n) {
         // bullets: ActorShapeProject 4 (ImpactAreasInfo row 4: -0x20,0x20,0,0x10);
         // explosives: ActorShapeExpl 5 (row 5: -0x20,0x10,0,0x10) — the grenade must
         // burst right under the cockpit block.
-        shotShape: { offY: -0x20, distY: 0x20, offX: 0, distX: 0x10 },
-        explShape: { offY: -0x20, distY: 0x10, offX: 0, distX: 0x10 },
+        ...shotBoxes(ID_HIND_D),
         // weapondamage.asm, the ID 0x26 column: ONLY the grenade launcher hurts it
         // (5 per hit -> 20 grenades for the 0x64 life); everything else is 0.
         dmgTable: { 1: 0, 2: 0, 3: 5, 4: 0, 5: 0, 6: 0, 7: 0 } }
@@ -2907,7 +2972,7 @@ function buildBigBoss(n) {
 // ActorTouchDamage[ID_BIG_BOSS]=8. Touch shape 8 = (0,8,0,0x0C). He flees within ~72px
 // (BBChkPlayerNear), so contact is rare but real. (#42)
 const BIGBOSS_TOUCH_DMG = actorTouchDmg(ID_BIG_BOSS);
-const BIGBOSS_TOUCH_SHAPE = { offY: 0, distY: 8, offX: 0, distX: 0x0C };
+const BIGBOSS_TOUCH_SHAPE = touchShape(ID_BIG_BOSS);
 function bigBossTick() {
   if ((tickCounter & 1) !== 0 || !bigBoss) return;       // ROM iteration cadence (~30Hz)
   const b = bigBoss;
@@ -3011,9 +3076,9 @@ function fakeMadnarTick() {
   // (SpeedY 0x100 = 1px/iteration for 0x10 iterations) and is dismissed.
   switch (f.status) {
     case 0:                                        // FakeMadnarWait
-      // ActorsShapeTouch[ID_FAKE_MADNAR-1] = 18h -> ImpactAreasInfo (F8h,10h,0,10h): the box sits
-      // 8px ABOVE his feet (|Y-8-PlayerY| < 16), not centred on them.
-      if (Math.abs(f.y - 8 - snake.y) < 16 && Math.abs(snake.x - f.x) < 16) f.status = 1;
+      // ActorsShapeTouch[ID_FAKE_MADNAR-1] = 18h -> ImpactAreasInfo row 18h (F8h,20h,0,20h): twice the size of a
+      // real prisoner's box (17h), 8px ABOVE his feet.
+      if (Math.abs(f.y - 8 - snake.y) < 0x20 && Math.abs(snake.x - f.x) < 0x20) f.status = 1;
       return;
     case 1:                                        // FakeMadnarSpeak
       fakeMadnarDone = true;                       // the RescuedArray latch
@@ -4910,9 +4975,7 @@ function buildCameras(n) {
     // explosive destroys a camera and bullets never do. The laser cameras take 0 from every
     // weapon: they are killed only with Metal Gear (destroyMetalGear), never by the player.
     life: c.laser ? 2 : 5,
-    shotShape: c.laser ? { offY: -16, distY: 16, offX: 0, distX: 8 }
-                       : { offY: 0, distY: 8, offX: 0, distX: 8 },
-    explShape: { offY: 0, distY: 20, offX: 0, distX: 20 },
+    ...shotBoxes(c.laser ? ID_CAMERA_LASER : ID_CAMERA),
     dmgTable: c.laser ? { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 }
                       : { 1: 0, 2: 0, 3: 5, 4: 10, 5: 5, 6: 0, 7: 5 },
   }));
@@ -6535,11 +6598,11 @@ let mgkSheet = null, mgkMeta = null;
 let bossMusicSrc = null;
 const MGK_LIFE = 0x14;                        // idxActorLife[ID_MACH_GUN_KID-1] = 20
 const MGK_BULLET_DMG = 8;                     // ActorTouchDamage[ID_SHOT_M_GUN_KID-1]
-const MGK_EXPL_SHAPE = { offY: 0, distY: 0x14, offX: 0, distX: 0x10 };  // ActorShapeExpl 0x1B
+const MGK_EXPL_SHAPE = boxOf(ACTOR_SHAPE_EXPL, ID_MACH_GUN_KID);
 // MGK body contact: InitMachGunKid leaves COLLISION_CFG=3, so his body deals
 // ActorTouchDamage[ID_MACH_GUN_KID]=4. Touch shape 0x1A = (-4,8,0,0x0C). (#42)
 const MGK_TOUCH_DMG = actorTouchDmg(ID_MACH_GUN_KID);
-const MGK_TOUCH_SHAPE = { offY: -4, distY: 8, offX: 0, distX: 0x0C };
+const MGK_TOUCH_SHAPE = touchShape(ID_MACH_GUN_KID);
 
 function buildBoss(n) {
   stopBossMusic();
@@ -6548,7 +6611,7 @@ function buildBoss(n) {
              sprite: 'fire', anim: 0, life: MGK_LIFE };
   } else if (n === 57 && !sgDead) {           // ActorsRoom057: ID_SHOT_GUNNER at (0x90, 0x38)
     boss = { kind: 'sg', x: 0x90, y: 0x38, status: 0, timer: 2, wait: 0, vx: 0, dir: 'left',
-             sprite: 'stand', anim: 0, life: SG_LIFE, inv: false };
+             sprite: 'stand', anim: 0, life: SG_LIFE, inv: true };
   } else boss = null;
 }
 
@@ -6581,7 +6644,11 @@ function bossTick() {
     boss = null;
     return;
   }
-  if (b.kind === 'sg') { sgTick(b); return; }
+  b.shownX = b.x;                             // see drawBoss
+  if (b.kind === 'sg') sgTick(b); else mgkTick(b);
+  b.x += b.vx;                                // MoveActor: after the logic, in the same iteration
+}
+function mgkTick(b) {
   b.anim++;
   if (Math.abs(b.y + MGK_TOUCH_SHAPE.offY - snake.y) < MGK_TOUCH_SHAPE.distY &&
       Math.abs(b.x + MGK_TOUCH_SHAPE.offX - snake.x) < MGK_TOUCH_SHAPE.distX)
@@ -6606,7 +6673,6 @@ function bossTick() {
       return;
     }
     case 2:                                   // MG_MoveToShot: walk 8 iterations, then stop
-      b.x += b.vx;
       if (--b.wait > 0) return;
       b.sprite = 'fire'; b.wait = 0x28; b.status = 3; b.vx = 0;
       return;
@@ -6620,12 +6686,12 @@ function bossTick() {
       if (d >= 5) d = 8 - d;                  // the 0..4..0 fan cycle
       // ID_SHOT_M_GUN_KID: speedX = (d*0x40 - 0x80)/256 px/iteration, speedY = 5 —
       // halved to our per-tick bullet units (the guard-bullet convention).
-      bullets.push({ x: b.x, y: b.y, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID });
+      // AddEnemyShot2: from 16px above his feet.
+      bullets.push({ x: b.x, y: b.y - 16, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID });
       playBuf(assets.bulletShotBuf);          // SFX 5 "Bullet shot"
       return;
     }
     case 4:                                   // MG_MoveToHide
-      b.x += b.vx;
       if (--b.wait > 0) return;
       b.status = 1; b.vx = 0; b.wait = 0x2D; b.sprite = 'fire';
       return;
@@ -6649,19 +6715,18 @@ function sgTick(b) {
   b.anim++;
   switch (b.status) {
     case 0:                                   // ShotGunnerIntro
+      // InitShotGunner: Moving = 1 with the speed already set, so he slides 4px per iteration through the intro.
+      if (b.vx === 0) b.vx = snake.x < b.x ? -4 : 4;
       if (--b.timer > 0) return;
       if (!sgSpeechDone) { sgSpeechDone = true; setText(61, 2); }   // "I'M SHOOT GUNNER!..."
       startBossMusic();
-      sgStartRoll(b);
+      b.wait = 0x0B; b.status = 1;            // InitShotGunner2 chose the direction
       return;
     case 1: {                                 // ShotGunnerRoll: invulnerable, no touch
       b.sprite = 'roll' + ([1, 2, 3, 2][(b.anim >> 1) & 3]);        // SGunnerRollSpr cycle
-      const nx = b.x + b.vx;
-      if (blocked(nx, b.y, b.dir) || --b.wait <= 0) {               // ChkTileCollision / timer
+      if (blocked(b.x, b.y, b.vx < 0 ? 'left' : 'right') || --b.wait <= 0) {   // ChkTileCollision where he is / timer
         b.vx = 0; b.sprite = 'stand'; b.wait = 0x2D; b.status = 2; b.inv = false;
-        return;
       }
-      b.x = nx;
       return;
     }
     case 2: {                                 // SGunnerShotLogic: stand and shoot
@@ -6687,12 +6752,14 @@ function sgTick(b) {
   }
 }
 
-// SGunnerThinkDir / InitShotGunner2: roll toward the player at ±4 for 0x0B iterations.
+// SGunnerThinkDir: roll toward the player at ±4. It falls through into SetSGunnerRollSpr and MoveActor, so the roll
+// is 11 steps = 44px.
 function sgStartRoll(b) {
   b.vx = snake.x < b.x ? -4 : 4;
   b.dir = b.vx < 0 ? 'left' : 'right';
   b.wait = 0x0B;
   b.status = 1;
+  b.sprite = 'roll' + ([1, 2, 3, 2][(b.anim >> 1) & 3]);
   b.inv = true;                               // COLLISION_CFG 0: shots pass through, no touch
 }
 
@@ -6713,8 +6780,11 @@ function drawBoss() {
   const key = b.sprite === 'walk' ? ((b.anim & 4) ? 'walk2' : 'walk1') : b.sprite;
   const f = m.frames[key];
   if (!f) return;
+  // UpdateEnemySprStr takes the sprite positions BEFORE the iteration's logic and MoveActor, and a text
+  // window freezes them: a boss who steps in the iteration that opens his speech is seen 4px back.
+  const x = gameState === 'text' && b.shownX != null ? b.shownX : b.x;
   ctx.drawImage(sheet, f.x, f.y, f.w || m.frameWidth, f.h || m.frameHeight,
-                Math.round(b.x - m.anchorX), Math.round(b.y - (f.anchorY || m.anchorY)),   // rolls: SprOffsets10
+                Math.round(x - m.anchorX), Math.round(b.y - (f.anchorY || m.anchorY)),   // rolls: SprOffsets10
                 f.w || m.frameWidth, f.h || m.frameHeight);
 }
 
@@ -6773,7 +6843,7 @@ function switchGuardLogic(g) {
       if (g.x < 0x25) {
         g.x = 0x25; g.swStatus = 3; g.swWait = 0x0A; g.dir = 'up';
         playBuf(assets.clickBuf);                        // SFX 0x15
-        powerSwitch = { x: 0x24, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG, shotShape: { offY: 0, distY: 8, offX: 0, distX: 8 } };
+        powerSwitch = { x: 0x24, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) };
         powerSwitchOn = true;                            // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
       }
       return;
@@ -7139,11 +7209,11 @@ function updateAreaMusic() {
 // ---- Snake damage, death + restart -----------------------------------------
 // Enemy-bullet touch boxes: ActorsShapeTouch[ID-1] (data/shapes.asm) -> ImpactAreasInfo row
 // (offY, distY, offX, distX), tested by ChkArea against PlayerX/PlayerY (Snake's feet anchor).
-// 0x2F guard bullet and 0x3A-0x3E (horiz/vert/MGK/aimed/tank) -> shape 9 = (0,8,0,0x0C);
-// 0x2B shotgunner blast -> shape 0x0F = (0,0x18,0,0x18). Replaces the hand-sized hitsSnake
-// "body box" (±7 x -30..+2), which had no ROM counterpart.
-const BULLET_SHAPE_9  = { offY: 0, distY: 8,    offX: 0, distX: 0x0C };
-const BULLET_SHAPE_0F = { offY: 0, distY: 0x18, offX: 0, distX: 0x18 };
+// ChkTouchEnemy2 leaves value+1 in A and GetShapeInfo takes 1 off again, so the value IS the 0-based row:
+// 0x2F guard bullet and 0x3A-0x3E (horiz/vert/MGK/aimed/tank) -> row 9 = (10h,0Ch,0,8): the bullet flies
+// at chest height, 16px above the feet; 0x2B shotgunner blast -> row 0Fh = (14h,10h,0,10h).
+const BULLET_SHAPE_9  = touchShape(ID_GUARD_BULLET);
+const BULLET_SHAPE_0F = touchShape(ID_SGUNNER_SHOT);
 function bulletTouchShape(srcId) {
   return srcId === ID_SGUNNER_SHOT ? BULLET_SHAPE_0F : BULLET_SHAPE_9;
 }
@@ -7448,7 +7518,7 @@ const WEAPON_SHOT_SLOTS = [0, 6, 6, 2, 1, 1, 3, 1];
 const WEAPON_DMG = [0, 2, 2, 5, 0x0A, 5, 5, 5];   // damage vs guards (weapondamage.asm)
 // ActorShapeExpl=1 -> ImpactAreasInfo row 1 (0,14h,0,14h): grenade/bomb/mine hits use a
 // +-20px box; bullets/rocket/missile keep the projectile shape (GUARD_SHAPE).
-const EXPL_SHAPE = { offY: 0, distY: 0x14, offX: 0, distX: 0x14 };
+const EXPL_SHAPE = boxOf(ACTOR_SHAPE_EXPL, ID_GUARD_SLOW);
 // Per-enemy weapon damage (idxWeaponPow, data/weapondamage.asm): each weapon's table is
 // indexed by ACTOR ID. Actors carrying their own dmgTable row override the guard-class
 // WEAPON_DMG default — e.g. the Hind D is damaged ONLY by the grenade launcher.
@@ -7627,8 +7697,9 @@ function shotTargetsAll(b, explosion) {
   const out = [];
   if (!shotCanDamage(b)) return out;
   for (const t of [...guards, ...prisoners, boss, ...scorpions, powerSwitch, ...cameras,
-                   ...jetpacks, ...dogs, duck, ...midBosses, hindD, bigBoss]) {
+                   ...jetpacks, ...dogs, duck, ...midBosses, ...ftFlames, hindD, bigBoss]) {
     if (!t) continue;
+    if (t.hidden) continue;                    // a flame that was pulled in: COLLISION_CFG 0
     if (t.dying != null) continue;             // already exploding — KillActor cleared COLLISION_CFG
     if (t === boss && boss.inv) continue;     // the Shotgunner's rolls disable collisions
     if (t.shotsOff || t.lorryHidden) continue; // COLLISION_CFG bit1 off (Arnold's bounce / hidden lorry shooter)
@@ -8915,6 +8986,7 @@ function draw() {
   drawMines();                                    // buried mines (revealed by the detector)
   drawHindDBody();                                // Hind D (room 50): the helicopter itself is tiles
   drawAlertSign();                                // GuardSetAlarm's "!" tile
+  drawTextWindow();                               // GAME_MODE_TEXT_BOX: bitmap, so every sprite stands in FRONT of it
   asSprites(
     drawElevator,                                 // the cabin, in elevator rooms
     drawCameras,                                  // wall cameras + live laser shots
@@ -8941,7 +9013,6 @@ function draw() {
 
   ctx.restore();        // end the lorry shake translate
   renderHud();
-  drawTextWindow();   // text window over the scene (GAME_MODE_TEXT_BOX)
   drawCaptureFade();  // FadeOutLogic's black-out covers the whole frame, HUD included
 }
 

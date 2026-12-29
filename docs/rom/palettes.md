@@ -87,6 +87,7 @@ the colors a room actually shows are:
 ```
 boot:    DefaultPalette          (all 16 slots)
   then:  PalMenuWeapon overlay   (slots 0, 6, 8, 12, 14, 15)   ← persists
+  then:  SnakePal overlay        (slots 7 = (1,2,2), 10 = (6,4,3))   ← persists
   then:  RoomPalette<n> overlay  (slots 1, 3, 5, 9)            ← per room
 ```
 
@@ -132,6 +133,9 @@ By area (from `IdsRoomPal × RoomGfxSetIds`):
 | 12 | Hind D (boss) |
 | 13, 15 | Special (red) |
 | 14 | Basement / lorry |
+
+> **Slots 7 and 10 are not the boot cyan and yellow.** `SetSnakePal` (`Banks0123.asm:2886`) sets them before every game, and
+> nothing sets them back. Everything drawn with them follows: the HUD and item icons (`ColorsItems`), grenades, rockets and bombs.
 
 ### Special-case palettes (`SetRoomPal`)
 

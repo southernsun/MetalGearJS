@@ -151,7 +151,7 @@ namespace MetalGearSpriteMover
             var pal = new Color[16];
             pal[2] = Color.FromRgb(40, 120, 40);     // body / uniform green
             pal[0x0D] = Color.FromRgb(216, 176, 104); // face / hands tan
-            pal[0x0F] = Color.FromRgb(8, 16, 8);      // outline (the OR overlap)
+            pal[0x0F] = Color.FromRgb(0, 0, 0);      // outline (the OR overlap)
             const int colA = 2, colB = 0x0D;            // ActorSprColors3: index 2 and CC|0Dh
 
             // SprGuard layout (confirmed by inspection + actorspriteattr.asm):
@@ -241,7 +241,7 @@ namespace MetalGearSpriteMover
             var pal = new Color[16];
             pal[2] = Color.FromRgb(40, 120, 40);      // index 2: uniform green
             pal[0x0D] = Color.FromRgb(216, 176, 104); // 0x0D: face / hands tan
-            pal[0x0F] = Color.FromRgb(8, 16, 8);      // 0x0F: outline (the OR overlap)
+            pal[0x0F] = Color.FromRgb(0, 0, 0);      // 0x0F: outline (the OR overlap)
             const int colA = 2, colB = 0x0D;
 
             string[] dirs = { "up", "down", "left", "right" };  // SpriteId order 0x41..0x48
@@ -321,7 +321,7 @@ namespace MetalGearSpriteMover
             var pal = new Color[16];
             pal[2] = Color.FromRgb(40, 120, 40);      // uniform (palette index 2, as the guard)
             pal[0x0D] = Color.FromRgb(216, 176, 104); // face / hands tan
-            pal[0x0F] = Color.FromRgb(8, 16, 8);      // outline (the OR overlap)
+            pal[0x0F] = Color.FromRgb(0, 0, 0);      // outline (the OR overlap)
             const int colA = 2, colB = 0x0D;          // ActorSprColors3
 
             // Cells: 0 = idle-1, 1 = idle-2, 2 = rescued. (upperPair, lowerPair) sprite indices.
@@ -816,8 +816,8 @@ namespace MetalGearSpriteMover
         // rocket 7+CC|0Ch, mine 0Ch+CC|07h, missile 8+0Fh, small/medium explosions 6+CC|08h
         // (overlap 0x0E = white core), and the medium explosion's FINAL frame = a 32x32
         // white 4-sprite burst (SprExplosB3Attr). Palette: the game's fixed slots
-        // (PalMenuWeapon: 6 yellow, 8 red, 0xC grey, 0xE white, 0xF black) + the MSX2
-        // default for untouched slots 7 (2,6,7) and 0xA (6,6,1).
+        // (PalMenuWeapon: 6 yellow, 8 red, 0xC grey, 0xE white, 0xF black) + SnakePal's
+        // slots 7 and 0xA (Banks0123.asm:2890), set before every game and never undone.
         public static void ExportShots(string outDir)
         {
             var sprites = SnakeSprites.Load(
@@ -826,9 +826,9 @@ namespace MetalGearSpriteMover
 
             var pal = new Color[16];
             pal[6] = Color.FromRgb(255, 255, 0);      // yellow (PalMenuWeapon 70h/7)
-            pal[7] = Color.FromRgb(73, 218, 255);     // cyan   (MSX2 default 2,6,7)
+            pal[7] = Color.FromRgb(36, 73, 73);       // dark teal (SnakePal 12h/2 = R1 G2 B2)
             pal[8] = Color.FromRgb(255, 0, 0);        // red    (PalMenuWeapon 70h/0)
-            pal[0x0A] = Color.FromRgb(218, 218, 36);  // dark yellow (MSX2 default 6,6,1)
+            pal[0x0A] = Color.FromRgb(218, 146, 109); // skin tone (SnakePal 63h/4 = R6 G4 B3)
             pal[0x0C] = Color.FromRgb(109, 109, 109); // grey   (PalMenuWeapon 33h/3)
             pal[0x0E] = Color.FromRgb(255, 255, 255); // white  (PalMenuWeapon 77h/7)
             pal[0x0F] = Color.FromRgb(0, 0, 0);       // black  (PalMenuWeapon 0/0)

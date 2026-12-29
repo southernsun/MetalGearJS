@@ -80,7 +80,7 @@ const test = `
   __check('guard B enters at (0xF0, 0xB0) — below Snake (Y < 0x98)',
     captureGuards[1].x === 0xF0 && captureGuards[1].y === 0xB0, 'by='+captureGuards[1].y);
   __check('the text is unskippable: M/Enter is ignored (SetTextUnskippable mode 2)',
-    (dismissText(), gameState === 'text'));
+    (textBox.grow = 99, dismissText(), gameState === 'text'));
   let g = 0;
   while (gameState === 'text' && g++ < 1000) tick(1);
   __check('the unskippable text auto-advances on the 0x60 timer', gameState === 'capture', 'g='+g);
@@ -156,7 +156,7 @@ const test = `
     !equipRemoved && equipBagTaken);
   __check('text 62 (the one Western take-description) shows',
     gameState === 'text' && textBox && textBox.id === 62);
-  while (gameState === 'text') dismissText();
+  while (gameState === 'text') { textBox.grow = 99; dismissText(); }
   __check('the TRANSMITTER is planted in the inventory (AddTransmitter)',
     items.get(SELECTED_TRANSMITTER) === 1 && transmiTaken);
 

@@ -198,9 +198,13 @@ d = scene(59, () => {
       return draws.filter((c) => c.op === 'drawImage' && c.args[0].__tag === tag).map((c) => c.args[1] / 16).join(); };
     check('tank: the tracks turn while it drives', tiles({ kind: 'tank', tankStatus: 0, anim: 4 }, 'tank') === '0,1,2,3,4,5,9,7,10');
     check('tank: ...and stop while it stands (TankIdle)', tiles({ kind: 'tank', tankStatus: 2, anim: 4 }, 'tank') === '0,1,2,3,4,5,6,7,8');
-    check('Arnold: stands still while he watches', tiles({ kind: 'arnold', status: 0, anim: 4 }, 'legs') === '10,11');
-    check('Arnold: legs on ANIM_CNT bit 2 in a chase', tiles({ kind: 'arnold', status: 1, anim: 4 }, 'legs') === '12,13');
-    check('Arnold: ...and on bit 3 on the way back', tiles({ kind: 'arnold', status: 2, anim: 4 }, 'legs') === '10,11' && tiles({ kind: 'arnold', status: 2, anim: 8 }, 'legs') === '12,13');
+    const step = (o) => { const b = { kind: 'arnold', x: 128, y: 44, dir: 'left', vx: 0, wait: 9, ...o }; G('arnoldLogic')(b); return tiles(b, 'legs'); };
+    { const sn = G('snake'), was = sn.y; sn.y = 100;
+      check('Arnold: stands still while he watches', step({ status: 0, anim: 4, face: 'left', step: 0 }) === '10,11');
+      check('Arnold: legs on ANIM_CNT bit 3 on the way back', step({ status: 2, x: 140, anim: 4 }) === '10,11' && step({ status: 2, x: 140, anim: 8 }) === '12,13');
+      sn.y = 44; sn.x = 60;
+      check('Arnold: ...and on bit 2 in a chase', step({ status: 1, anim: 4 }) === '12,13' && step({ status: 1, anim: 8 }) === '10,11');
+      sn.y = was; }
     { const old = ['explosionBSheet', 'explosionSSheet'].map((k) => [k, G(k)]); S('explosionBSheet', img('expB')); S('explosionSSheet', img('expS'));
       S('midBosses', [{ kind: 'dozer', x: 112, y: 109.625, dying: 0 }]); draws.length = 0; G('drawMidBosses')();
       const at = draws.filter((c) => c.op === 'drawImage').map((c) => c.args.slice(5, 7).join()).join(' ');
@@ -340,6 +344,31 @@ check('#140 west half-open keeps the TOP half of the sheared door (bottom->up)',
 w = shearedWipe(4);
 check('#140 east half-open keeps the BOTTOM half of the sheared door (top->down)',
   w.r && w.r.args.join(',') === '0,16,8,16', w.r ? w.r.args.join(',') : 'no rect');
+
+// ---- the text window is part of the bitmap: the sprites stand in front of it, the room behind ------
+S('textsData', A('texts.json'));
+d = scene(95, () => { G('setText')(108, 1); G('textBox').grow = 99; });
+{
+  const box = d.findIndex((c) => c.op === 'fillRect' && c.args.join() === '54,15,148,27');
+  const room = d.findIndex((c) => c.op === 'drawImage' && c.args[0].__tag === 'room95');
+  const man = d.findIndex((c) => c.op === 'drawImage' && c.args[0].__tag === 'snake');
+  check('the text window is drawn over the room and UNDER the sprites', room >= 0 && box > room && man > box, [room, box, man].join(' < '));
+}
+S('textBox', null); S('gameState', 'play');
+
+// ---- UpdateEnemySprStr runs before the logic, so a speech freezes the Kid BEFORE his first step ----
+S('mgkSheet', img('mgk')); S('mgkMeta', A('mgk.json'));
+{
+  let x0;
+  const kidX = (dd) => { const c = blits(dd, 'mgk')[0]; return c && c.args[5] + G('mgkMeta').anchorX; };
+  S('mgkDead', false); S('mgkSpeechDone', false);
+  d = scene(20, () => { G('buildBoss')(20); x0 = G('boss').x; G('bossTick')(); G('bossTick')(); });
+  check('Machine Gun Kid: the step was taken, but he is SEEN at his start (224) while he speaks',
+    G('gameState') === 'text' && G('boss').x === x0 - 4 && kidX(d) === x0 && x0 === 0xE0, 'x=' + G('boss').x + ' drawn=' + kidX(d));
+  S('textBox', null); S('gameState', 'play'); draws.length = 0; frame();
+  check('...and at the stepped place once the text is gone', kidX(draws) === x0 - 4, 'drawn=' + kidX(draws));
+  S('boss', null);
+}
 
 let pass = 0;
 for (const r of results) {

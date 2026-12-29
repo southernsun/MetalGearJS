@@ -57,7 +57,7 @@ const test = `
   __check('#102 no cannon shot 8px LEFT of the tank (symmetric window)', tankShells.length===0);
   t.cannon=1; snake.x=t.x-4; tankShells.length=0; iter2(midBossTick, 1);
   __check('#102 cannon fires 4px left of the tank', tankShells.length===1);
-  snake.x=10; snake.y=Math.round(tankShells[0].y+4); snake.invulnTimer=0; snake.life=200;
+  snake.x=10; snake.y=Math.round(tankShells[0].y+20); snake.invulnTimer=0; snake.life=200;
   tankShells[0].x=snake.x;
   iter2(midBossTick, 2);
   __check('the shell bursts for 0x20 damage', snake.life===200-0x20, 'life='+snake.life);
@@ -116,17 +116,57 @@ const test = `
   __check('with CARD7 taken the Arnolds never return', midBosses.length===0);
 
   // ==== Fire Trooper (room 95) ====
-  ftKO=false; ftSpeechDone=false; snake.x=0x40; snake.y=200; snake.life=200; snake.invulnTimer=0;
+  ftKO=false; snake.x=0x40; snake.y=200; snake.life=200; snake.invulnTimer=0;
   buildMidBosses(95);
   __check('the Fire Trooper holds room 95 (life 0x1E)', midBosses.length===1 && midBosses[0].life===0x1E);
   iter2(midBossTick, 2);
-  __check('the intro speech (text 108, unskippable, once)',
+  __check('the intro speech (text 108, unskippable)',
     gameState==='text' && textBox && textBox.id===108);
   textBox=null; gameState='play';
   iter2(midBossTick, 12);                        // walk to the 0x60 clamp, plant, throw
   __check('the flame jet sweeps (8 flames live)', ftFlames.length===8);
-  midBosses[0].life=0; iter2(midBossTick, 0x12);
-  __check('his death kills the flames and latches', ftKO===true && ftFlames.length===0);
+  midBosses[0].life=0; iter2(midBossTick, 1);
+  __check('he dies AT ONCE (KillEnemy, no explosion); the flames go too', ftKO===true && ftFlames.length===0 && midBosses.length===0);
+  { // The whole cycle, against firetropper.asm (v0.13.2)
+    ftKO=false; snake.x=0xC0; snake.y=200; snake.invulnTimer=0; buildMidBosses(95); const f=midBosses[0];
+    __check('Fire Trooper: he faces right while he talks (sprite 2Ch) and the flames are hidden', f.facing==='right' && ftFlames.every(q=>q.hidden));
+    iter2(midBossTick, 2);
+    __check('Fire Trooper: he speaks again on the next visit (no speech flag)', textBox && textBox.id===108);
+    textBox=null; gameState='play';
+    iter2(midBossTick, 1); __check('Fire Trooper: the first step comes in the iteration that picks the side', f.x===0x72 && f.status===2, 'x='+f.x);
+    iter2(midBossTick, 7); __check('Fire Trooper: walks to 80h...', f.x===0x80 && f.status===2, 'x='+f.x);
+    iter2(midBossTick, 1); __check('...and plants there one iteration later, all flames in the nozzle at Y+0Bh', f.status===3 && f.x===0x80 && ftFlames.every(q=>q.x===0x80 && q.y===0x2B && !q.hidden));
+    iter2(midBossTick, 15); __check('the jet reaches 8 x 15 = 120px down', ftFlames[7].y===0x20+120 && ftFlames[0].y===0x20+15);
+    iter2(midBossTick, 1+0x50); __check('80 iterations of sweeping, then the flames come in', f.status===5 && f.jet===9, 'st='+f.status+' jet='+f.jet);
+    iter2(midBossTick, 1); __check('the far flame goes first', ftFlames[7].hidden && !ftFlames[6].hidden);
+    __check('Fire Trooper: keeps his firing legs while the flames come in', (() => { ftSheet={tag:'ft'}; const n=[], o=ctx.drawImage; ctx.drawImage=(...a)=>n.push(a); drawMidBosses(); ctx.drawImage=o; return n.filter(a=>a[0]===ftSheet)[1][1]===4*16; })());
+    iter2(midBossTick, 8); __check('after 9 iterations he walks again', f.status===1 && f.vx===2 && ftFlames.every(q=>q.hidden));
+    // a flame stops a bullet (ActorShapeProject[ID_FLAME-1] = 2), a hidden one does not
+    ftFlames[4].hidden=false; ftFlames[4].x=60; ftFlames[4].y=120; const sh={x:60,y:120};
+    __check('a flame stops bullets, a hidden one does not', shotTargetsAll(sh,false).includes(ftFlames[4]) && (ftFlames[4].hidden=true, shotTargetsAll(sh,false).length===0) && (ftFlames[4].hidden=false, shotTargetsAll(sh,true).length===0));
+    ftKO=true; midBosses.length=0; ftFlames=[];
+  }
+  { // Arnold, against arnold.asm (v0.13.2)
+    card7Taken=false; snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=startBossMusic; startBossMusic=()=>{mus++;}; buildMidBosses(83); startBossMusic=om;
+    const [p,q]=midBosses; roomItems=[null,null,null];
+    __check('Arnolds: both start facing left (bit 6 of Y is 0), and there is NO boss music', p.face==='left' && q.face==='left' && mus===0);
+    __check('Arnold: the wait is 1..47 iterations', (() => { const w=Array.from({length:4000},arnoldRndWait); return Math.min(...w)===1 && Math.max(...w)===47; })());
+    p.wait=99; snake.y=p.y+17; iter2(midBossTick,1); const far=p.status; p.wait=99; snake.y=p.y-17; iter2(midBossTick,1);
+    __check('Arnold: 17px above or below his row he does not see Snake', far===0 && p.status===0, far+','+p.status);
+    snake.y=p.y-16; iter2(midBossTick,1);
+    __check('Arnold: 16px above he does, and dashes at once', p.status===1 && p.x===0x80-3, 'x='+p.x);
+    p.wait=30; p.x=0x80; p.vx=-3; p.dir='left'; p.hitBy=1; iter2(midBossTick,1); const x1=p.x; iter2(midBossTick,3);
+    __check('Arnold: a handgun hit pushes him 3 x 2px, then the dash resumes', x1===0x82 && p.status===1 && p.x===0x86-3 && p.shotsOff===false, 'x1='+x1+' x='+p.x+' st='+p.status);
+    p.life=0; iter2(midBossTick,1); __check('Arnold: gone in one iteration, no explosion', !midBosses.includes(p) && roomItems[0]===null);
+    q.life=0; iter2(midBossTick,1); __check('Arnold: the second one drops CARD7 at once', midBosses.length===0 && roomItems[0] && roomItems[0].id===0x1C);
+    roomItems=[null,null,null]; card7Taken=true; snake.y=200;
+  }
+  { // The Tank's machine gun: the iteration that starts a burst is its first one -> a cycle of 1Eh + 2Ch
+    tankKO=false; currentRoom=67; buildMidBosses(67); const t=midBosses[0]; snake.x=10; snake.y=180; const on=[]; let was=false;
+    for (let i=1;i<=0x4A*2+0x1E;i++) { iter2(midBossTick,1); if (t.mgOn && !was) on.push(i); was=t.mgOn; }
+    __check('Tank: bursts start every 4Ah iterations', on.join()===[0x1E, 0x1E+0x4A, 0x1E+0x4A*2].join(), on.join());
+    tankKO=true; midBosses.length=0; bullets.length=0;
+  }
 
   // ===== #71 tank vertical: idle beats + the long-move state =====
   currentRoom = 67; tankKO = false; buildMidBosses(67);
@@ -222,29 +262,31 @@ const test = `
 
   // ===== ROM touch boxes (ActorsShapeTouch -> ImpactAreasInfo), not hand-sized ones =====
   tankShells.length = 0; tankShells.push({ x: 100, y: 100, vx: 0, left: false, timer: 9 });
-  gameState = 'play'; snake.life = 0x40; snake.invulnTimer = 0; snake.x = 100 + 22; snake.y = 100 + 6 + 22;
+  gameState = 'play'; snake.life = 0x40; snake.invulnTimer = 0; snake.x = 100 + 15; snake.y = 100 + 6 + 20 + 15;
   iter2(midBossTick, 1);
-  __check('the air shell hits 22px away diagonally (shape 0Fh: 18h x 18h)', snake.life === 0x40 - 0x20, 'life='+snake.life);
+  __check('the air shell hits 15px beside and 35px below (row 0Fh: 14h,10h,0,10h)', snake.life === 0x40 - 0x20, 'life='+snake.life);
   tankShells.length = 0;
   const box = (kind, room, dx, dy) => {
-    midBosses.length = 0; tankKO = false; dozerKO = false; card7Taken = false; buildMidBosses(room);
+    midBosses.length = 0; tankKO = false; dozerKO = false; card7Taken = false; ftKO = false; buildMidBosses(room);
     const b = midBosses.find((m) => m.kind === kind);
     snake.life = 0x40; snake.invulnTimer = 0; snake.x = b.x + dx; snake.y = b.y + dy;
     const before = snake.life; iter2(midBossTick, 1); return snake.life < before;
   };
-  __check('tank contact reaches 31px to the side (shape 0Dh distX 20h)', box('tank', 67, 31, 8));
-  __check('tank contact box sits 8px below its anchor (+8+23 hits)', box('tank', 67, 0, 8 + 23));
-  __check('tank contact misses 25px above its anchor (offY +8)', !box('tank', 67, 0, -17));
-  __check('Arnold contact misses 9px above (shape 08h distY 8)', !box('arnold', 83, 0, -9));
-  __check('Arnold contact reaches 15px to the side (distX 10h)', box('arnold', 83, 15, 0));
+  __check('tank contact reaches 31px to the side (row 0Dh distX 20h)', box('tank', 67, 31, -24));
+  __check('tank contact box covers the hull ABOVE its anchor (offY -24)', box('tank', 67, 0, -24 - 22) && box('tank', 67, 0, -2));
+  __check('...and not the ground below it', !box('tank', 67, 0, 1));
+  __check('bulldozer contact box hangs below its anchor (row 0Ch: 8,18h)', box('dozer', 71, 31, 8 + 22) && !box('dozer', 71, 0, -17));
+  __check('Arnold contact misses 9px above (row 08h distY 8)', !box('arnold', 83, 0, -9));
+  __check('Arnold contact reaches 11px to the side, not 13 (distX 0Ch)', box('arnold', 83, 11, 0) && !box('arnold', 83, 15, 7));
+  __check('Fire Trooper contact: row 13h = (14h,8,0,0Ch)', box('ft', 95, 0, 20) && !box('ft', 95, 0, 0));
   midBosses.length = 0; snake.life = snake.maxLife; snake.invulnTimer = 0;
 
   // The tank's cannon shell (17h) is DummyLogic2: it falls through Snake's row (no burst there)
   // and hurts through shape 0Fh while it passes.
   tankShells.length = 0; tankShells.push({ x: 100, y: 40 });
-  snake.x = 100 + 20; snake.y = 40 + 6 + 20; snake.life = 0x40; snake.invulnTimer = 0;
+  snake.x = 100 + 15; snake.y = 40 + 6 + 20; snake.life = 0x40; snake.invulnTimer = 0;
   iter2(midBossTick, 1);
-  __check('the cannon shell hits 20px off-centre while falling (shape 0Fh)', snake.life === 0x40 - 0x20, 'life='+snake.life);
+  __check('the cannon shell hits 15px off-centre while falling (row 0Fh)', snake.life === 0x40 - 0x20, 'life='+snake.life);
   snake.x = 10; snake.y = 60; iter2(midBossTick, 3);
   __check('the cannon shell does NOT burst at the row of Snake (DummyLogic2 keeps falling)', tankShells.length === 1 && tankShells[0].y > 60);
   iter2(midBossTick, 40);

@@ -66,9 +66,11 @@ const test = `
   __check('text 131 = RESCUED (prisoner)', rd(textsData[131].pages[0][0]) === 'RESCUED');
 
   // --- cadence: one char per TickCounter & 3 == 0 iteration (= every 8 of our 60Hz ticks) ---
+  const opened = () => { while (textBox && textBox.grow < textBoxEffect(textBox)[0]) updateTextBox(); if (textBox) textBox.hold = 0; };   // let the window finish growing
   const tick = () => { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); };
   setText(3);
   __check('setText pauses play into the text mode', gameState === 'text' && textBox.id === 3);
+  opened();
   // TW_PrintChar3 mask 3 at the FULL tick rate (text mode runs light — no TickInProgress
   // halving): one char per 4 ticks, ~15 chars/s.
   tickCounter = 0; sfx.length = 0;
@@ -86,36 +88,53 @@ const test = `
   __check('page 0 printed -> waiting', textBox.wait === true && textBox.page === 0 && textBox.shown === page0len,
     'shown='+textBox.shown+'/'+page0len);
   const ARROW_SX = (0x3F - fontMeta.first) * fontMeta.charW;
-  tickCounter = 0x20; __calls.length = 0; drawTextWindow();
+  tickCounter = 0x10; __calls.length = 0; drawTextWindow();
   const icon = () => __calls.some(c => c.m === 'drawImage' && c.a[0] === fontImg && c.a[1] === ARROW_SX
                                        && c.a[5] === 0xD4 && c.a[6] === 0xA8);
   __check('enter icon blinks at PromptXY (212,168) while waiting', icon());
-  tickCounter = 0; __calls.length = 0; drawTextWindow();
+  tickCounter = 0x20; __calls.length = 0; drawTextWindow();
   __check('enter icon off-phase', !icon());
-  // window geometry: type 3 = the radio text box at (32,116) size 200x72 (TextBoxXYSize)
+  // window geometry: type 3 = the radio text box at (32,116), 195x66: where TextBoxEffectDat's
+  // growing ends (0x20 steps), measured the same in a recording of the original. TextBoxXYSize's 200x72 is only the saved area.
   __calls.length = 0; drawTextWindow();
   __check('type-3 window box at ROM geometry', __calls.some(c => c.m === 'fillRect'
-    && c.a[0] === 0x20 && c.a[1] === 0x74 && c.a[2] === 0xC8 && c.a[3] === 0x48));
+    && c.a[0] === 0x20 && c.a[1] === 0x74 && c.a[2] === 195 && c.a[3] === 66));
   __check('white border frames the box (DrawTextBoxIn3)', __calls.some(c => c.m === 'strokeRect'
     && c.a[0] === 0x20 + 0.5 && c.a[1] === 0x74 + 0.5));
 
-  dismissText();
+  dismissText(); tick();
   __check('dismiss advances to page 1', textBox.page === 1 && textBox.shown === 0 && !textBox.wait);
   dismissText();
   __check('skip mid-print jumps past the LAST page -> closes (SkipText)', textBox === null && gameState === 'play');
 
   // --- text 10 auto-advances after 0x60 iterations (TW_Wait, Banks0123.asm:8175) ---
-  setText(10);
+  setText(10); opened();
   const len10 = textBox.pages[0].reduce((n, l) => n + l.length, 0);
   tickCounter = 0;
   while (textBox && textBox.shown < len10) tick();
   let guard_ = 0;
   while (textBox && guard_++ < 0x70 * 2 + 8) tick();
-  __check('text 10 dismisses itself on the wait timer', textBox === null && gameState === 'play', 'iters='+guard_);
+  __check('text 10 dismisses itself 4 + 96 TICKS after its last character (100 frames in a recording of the original)',
+    textBox === null && gameState === 'play' && guard_ === 100, 'ticks='+guard_);
+
+  // --- the window grows one step per tick before anything is printed (TextBoxAppear, TextBoxEffectDat) ---
+  {
+    setText(1); textBox.cfg = 1; tickCounter = 0; const box = [];
+    for (let i = 0; i < 24 && textBox.shown === 0; i++) { tick(); __calls.length = 0; drawTextWindow(); const c = __calls.find(c => c.m === 'fillRect'); box.push(c ? c.a.join() : '-'); }
+    __check('TW_Init draws nothing, then step 1 = 24x7 at (116,25)', box[0] === '-' && box[1] === '116,25,24,7', box.slice(0, 3).join(' | '));
+    __check('step 9 = 88x23 at (84,17)', box[9] === '84,17,88,23', box[9]);
+    __check('step 18 is the full window, 160x41 at (48,8)', box[17] !== box[18] && box[18] === '48,8,160,41' && box[19] === box[18], box[18]);
+    __check('the first character comes on the first mask tick after that (24)', textBox.shown === 1 && box.length === 24, 'ticks='+box.length);
+    textBox = null; gameState = 'play'; setText(1); dismissText();
+    __check('keys are ignored while the window grows', textBox !== null && textBox.page === 0 && !textBox.skipped);
+    textBox = null; gameState = 'play';
+    const size = [0, 1, 2, 3, 4].map(c => { const r = textBoxRect({ cfg: c }, TEXT_BOX_EFFECT[c][0] - 1); return [r.x, r.y, r.w, r.h].join(); });
+    __check('final windows of the five types', size.join(' ') === '160,24,64,17 48,8,160,41 90,5,132,63 32,116,195,66 54,15,148,27', size.join(' '));
+  }
 
   // --- wrap: a synthetic long line wraps at TextX + clearNX - 8 and steps +12 per line ---
   textsData[999] = { cfg: 3, pages: [[ 'A'.repeat(40) ]] };
-  setText(999);
+  setText(999); opened();
   textBox.shown = 40;
   __calls.length = 0; drawTextWindow();
   const ys = [...new Set(__calls.filter(c => c.m === 'drawImage' && c.a[0] === fontImg).map(c => c.a[6]))];
@@ -144,22 +163,22 @@ const test = `
     textWaitAutoAdvances(mk({ id: 10, cfg: 0xF0 })));
 
   // ===== #79 mode 1 accepts keys, mode 2 does not =====
-  setText(1, 1); textBox.wait = true; textBox.pages = [['a'], ['b']]; textBox.page = 0;
+  setText(1, 1); textBox.wait = true; textBox.pages = [['a'], ['b']]; textBox.page = 0; opened();
   dismissText();
   __check('#79 mode 1 advances on a key press', textBox && textBox.page === 1);
-  setText(1, 2); textBox.wait = true; textBox.pages = [['a'], ['b']]; textBox.page = 0;
+  setText(1, 2); textBox.wait = true; textBox.pages = [['a'], ['b']]; textBox.page = 0; opened();
   dismissText();
   __check('#79 mode 2 still ignores keys', textBox && textBox.page === 0);
   textBox = null; gameState = 'play';
 
   // ===== #80 a SKIPPED text must not set its event flag =====
   jeniRocket = false;
-  setText(117); textBox.shown = 0; textBox.wait = false;   // mid-print
+  setText(117); opened(); textBox.shown = 0; textBox.wait = false;   // mid-print
   dismissText();                                           // SkipText -> sets SkipTextF
   while (textBox) dismissText();
   __check('#80 mashing through text 117 does NOT set JeniRocketF', jeniRocket === false);
   jeniRocket = false;
-  setText(117); textBox.wait = true; textBox.shown = pageChars(textBox);
+  setText(117); opened(); textBox.wait = true; textBox.shown = pageChars(textBox);
   while (textBox) { textBox.wait = true; dismissText(); }
   __check('#80 reading text 117 through DOES set JeniRocketF', jeniRocket === true);
   jeniRocket = false; textBox = null; gameState = 'play';
@@ -168,7 +187,7 @@ const test = `
   { // #82 measure the actual print RATE: mask 7 must yield half the characters of mask 3
     const realPlay = playBuf; playBuf = () => {};
     const printed = (id) => {
-      endingStatus = 0; setText(id); textBox.pages = [['ABCDEFGHIJKLMNOP']];
+      endingStatus = 0; setText(id); opened(); textBox.pages = [['ABCDEFGHIJKLMNOP']];
       textBox.shown = 0; textBox.wait = false; tickCounter = 0;
       for (let k = 0; k < 64; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); }
       const n = textBox.shown; textBox = null; gameState = 'play'; return n;
@@ -180,11 +199,11 @@ const test = `
   }
   { // drive the printer and count SFX per tick-mask
     const realPlay = playBuf; let blips = 0; playBuf = () => { blips++; };
-    endingStatus = 10; setText(45); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
+    endingStatus = 10; setText(45); opened(); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
     for (let k = 0; k < 64; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); }
     __check('#82 the ending staff roll prints SILENTLY (EndingStatus 10)', blips === 0, 'blips='+blips);
     endingStatus = 0; blips = 0;
-    setText(1); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
+    setText(1); opened(); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
     for (let k = 0; k < 64; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); }
     __check('#82 a normal text still blips per character', blips > 0, 'blips='+blips);
     playBuf = realPlay; textBox = null; gameState = 'play';

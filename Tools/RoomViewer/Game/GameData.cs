@@ -179,4 +179,7 @@ public sealed class GameData
     /// against room_images.
     /// </summary>
     public byte[] BasePaletteBlock() => _asm.Bytes("PalMenuWeapon");
+
+    /// <summary>SnakePal (Banks0123.asm:2890): slots 7 and 10, set before every game (SetSnakePal) and never undone.</summary>
+    public byte[] SnakePaletteBlock() => _asm.Bytes("SnakePal");
 }

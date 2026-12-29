@@ -61,13 +61,13 @@ const test = `
   buildFakeMadnar(189);
   __check('the trap never re-arms (the RescuedArray latch)', fakeMadnar===null);
 
-  // The trap trigger uses ActorsShapeTouch 18h = (F8h,10h,0,10h): the box sits 8px ABOVE his feet.
+  // The trap trigger uses ActorsShapeTouch 18h = row 18h (F8h,20h,0,20h): twice a real prisoner's box.
   fakeMadnarDone=false; buildFakeMadnar(189);
-  snake.x=fakeMadnar.x; snake.y=fakeMadnar.y+10; textBox=null; gameState='play';
+  snake.x=fakeMadnar.x; snake.y=fakeMadnar.y+24; textBox=null; gameState='play';
   iter2(fakeMadnarTick, 1);
-  __check('10px BELOW his feet does not spring the trap (box offset -8)', fakeMadnar.status===0);
-  snake.y=fakeMadnar.y-20; iter2(fakeMadnarTick, 1);
-  __check('20px ABOVE his feet springs it (|Y-8-PlayerY| < 16)', fakeMadnar.status!==0);
+  __check('24px BELOW his feet does not spring the trap (|Y-8-PlayerY| < 32)', fakeMadnar.status===0);
+  snake.y=fakeMadnar.y-39; snake.x=fakeMadnar.x+31; iter2(fakeMadnarTick, 1);
+  __check('39px ABOVE and 31px beside his feet springs it', fakeMadnar.status!==0);
   textBox=null; gameState='play'; fakeMadnar=null;
 })();
 `;

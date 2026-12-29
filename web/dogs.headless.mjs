@@ -71,9 +71,10 @@ const test = `
   snake.invulnTimer=0;
   duck.status=1; duck.timer=1; snake.x=duck.x+60;
   iter2(duckTick, 1);
-  __check('he sidesteps TOWARD the player (2px)', duck.status===2 && duck.vx===2,
+  __check('he sidesteps TOWARD the player (2px), the first step at once', duck.status===2 && duck.vx===2 && duck.x===snake.x-58,
     'st='+duck.status+' vx='+duck.vx);
-  iter2(duckTick, 8);
+  duck.anim=6; iter2(duckTick, 8);
+  __check('he keeps the walk pose Anim2FramesActor left him in', duck.frame===1);
   __check('after 8 iterations he stops and THROWS the boomerang',
     duck.status===3 && boomerangs.length===1);
   const b=boomerangs[0]; const bx0=b.x;
@@ -82,8 +83,13 @@ const test = `
   // the full-range sweep dives cos(angY)/2 = up to 127px below the throw point
   b.short=false;
   iter2(boomerangTick, 24);                       // 32 total: angY 64 -> 0 (cos max)
+  __check('its path comes from SinTable: X = +-(SinTable/4), Y = SinTable/2', b.y===b.sy+127 && Math.abs(b.x-b.sx)===SIN_TABLE[7]>>2, (b.x-b.sx)+','+(b.y-b.sy));
   __check('the full-range arc reaches ~127px deep (GetSinCos /2)', b.y - b.sy > 120,
     'depth='+(b.y-b.sy));
+  { const [sx,sy]=[snake.x,snake.y]; b.dAngY=-2; b.angY=40; snake.life=24; snake.invulnTimer=0;
+    const c=SIN_TABLE[0x3F-38]>>1; snake.x=b.x; snake.y=b.sy+c+20; iter2(boomerangTick, 1);
+    __check('the boomerang costs 16 life, not 8 (seen in the video: 48 -> 32)', snake.life===8, 'life='+snake.life);
+    snake.x=sx; snake.y=sy; snake.life=24; }
   let guard_=0; while (boomerangs.length && guard_++<300) iter2(boomerangTick, 1);
   __check('the boomerang returns and vanishes', boomerangs.length===0);
   duck.life=0; iter2(duckTick, 1);

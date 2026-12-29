@@ -99,6 +99,10 @@ for (const f of ['guard.png', 'prisoner.png', 'bigboss.png']) { // slot 0Fh is b
   const s = png(f), c = {}; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const k = s.px(x, y); if (k) c[k] = (c[k] || 0) + 1; }
   check(f + ': the overlap is pure black', c['0,0,0'] > 600 && Object.keys(c).length === 3, JSON.stringify(c));
 }
+{ // ActorSprColors8: the shadow is colour 9; RoomPalette8 (every room with jetpacks) has (0,1,1) there
+  const s = png('shadow.png'), c = {}; for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const k = s.px(x, y); if (k) c[k] = (c[k] || 0) + 1; }
+  check('the shadow of a flying guard is slot 9 of RoomPalette8, not black', JSON.stringify(c) === '{"0,36,36":107}', JSON.stringify(c));
+}
 check('#144 colour 0 is transparent (VDP_Copy_Dot is a transparent copy)',
   Object.values(ic).every((c) => { const n = count(hud, c.x, 0, c.w, 16); return n > 0 && n < c.w * 16; }));
 

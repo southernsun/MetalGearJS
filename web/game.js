@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.3';
+const APP_VERSION = '0.13.4';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -98,6 +98,7 @@ const DOOR_OPEN_TICKS = 50;   // fallback / drawDoors progress denominator
 // defaults. These are the real ROM tables — read HP/touch-damage through them so per-actor
 // values are data, not code. (Touch-SHAPE and the AlertRespawnTimer seeds are handled at their
 // own sites; the contact boxes come from touchShape() below.)
+const ID_JETPACK_TAKEOFF = 0x14;
 const ID_CAMERA = 0x06, ID_JETPACK_SWITCH = 0x15, ID_JETPACK = 0x16, ID_DOG = 0x19, ID_DOG_BASEMENT = 0x1B;
 const ID_SCORPION = 0x1F, ID_FLAME = 0x25, ID_HIND_D = 0x26, ID_POWER_SWITCH = 0x2C, ID_CAMERA_LASER = 0x35;
 const ID_TANK = 0x09, ID_BULLDOZER = 0x12, ID_ARNOLD = 0x1A, ID_FIRE_TROOPER = 0x24;
@@ -1678,7 +1679,13 @@ let powerSwitchOn = false;
 // :13647) redraw it every frame while PowerSwitchOn == 0 and the coordinates are non-zero.
 let powerSwitchOff = null;
 let powSwOffImg = null, powSwOffRoofImg = null, powSwOffMeta = null;
-let powerFadeBright = 1, powerFadeDelta = 1;   // PowerSwitchLogic palette fade: BRIGHT 1..7 (white at 7)
+let powerFadeBright = 4, powerFadeDelta = 1;   // PowerSwitchLogic palette fade: BRIGHT 0..6
+let powerSwitchAnim = 0;                       // its ANIM_CNT: the fade runs from the moment the switch appears
+// InitPowerSwitch (powerswitch.asm): BRIGHT = 4, fading in, the floor live.
+function startPowerSwitch(x, y) {
+  powerSwitch = { x, y, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) };
+  powerSwitchOn = true; powerFadeBright = 4; powerFadeDelta = 1; powerSwitchAnim = 0;
+}
 // weapondamage.asm row for ID_POWER_SWITCH (index 0x2C-1=43): every weapon is 0xFF (no damage)
 // EXCEPT the remote-control MISSILE (=5). With LIFE 2, only the missile (weapon id 7) can blow the
 // fuse — the whole point of the electric-floor puzzle. (Was destroyable by any weapon — issue #26.)
@@ -1694,8 +1701,8 @@ function buildPowerSwitch(n) {
   // A JETPACK switch (room 40) does NOT arm the floor at entry — the jetpack guard's
   // descend-and-flip event creates the real power switch mid-scene (JetpackSwitchLogic2).
   if (p && p.jetpack) { powerSwitch = null; powerSwitchOn = false; return; }
-  powerSwitch = p ? { x: p.x, y: p.y, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) } : null;
-  powerSwitchOn = !!p;                             // InitPowerSwitch: on while the switch lives
+  powerSwitch = null; powerSwitchOn = false;
+  if (p) startPowerSwitch(p.x, p.y);
 }
 function chkElectricFloor() {
   if (!powerSwitchOn) return;
@@ -1736,7 +1743,7 @@ function powerSwitchTick() {
   //   BRIGHT hits 0xFF-> clamped to 1, DELTA = +1   (0 IS displayed on the way down — full black)
   // Displayed ramp: ...5,6,6,5,4,3,2,1,0,1,2,3,4,5,6,6,... (The port used to clamp to 1..7 with a
   // pure-white peak at 7 — wrong at both ends. Earlier still it was a yellow sine pulse — #24.)
-  if (powerSwitchOn && (tickCounter & 7) === 0) {
+  if (powerSwitchOn && (tickCounter & 1) === 0 && (++powerSwitchAnim & 3) === 0) {
     powerFadeBright = (powerFadeBright + powerFadeDelta) & 0xFF;
     if (powerFadeBright >= 7) {                       // cp 7 -> carry clear
       if (((powerFadeBright + 1) & 0xFF) === 0) powerFadeBright = 1;   // the 0xFF wrap
@@ -1778,8 +1785,39 @@ function drawDestroyedPowerSwitch() {
   if (!img) return;
   ctx.drawImage(img, powerSwitchOff.x, powerSwitchOff.y);
 }
+// The door is drawn from the same tiles, so its slot-5 (or 9) pixels pulse with the floor. The slot's colour is read from the
+// room picture under the stencil; no other slot has that colour (counted in room 40: 14491 of 14491 pixels).
+function recolourPixels(d, from, to) {
+  for (let i = 0; i < d.length; i += 4)
+    if (d[i + 3] && d[i] === from[0] && d[i + 1] === from[1] && d[i + 2] === from[2]) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; }
+}
+const pixelsOf = (img) => {
+  const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+  const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return { cv, c, data: c.getImageData(0, 0, cv.width, cv.height) };
+};
+const electricSlotColour = new Map();                // room -> [r,g,b]
+function electricDoor(img) {
+  const r = rooms.get(currentRoom);
+  if (!electricLive() || !r || !r.electric || !r.img || !img.width) return img;
+  let from = electricSlotColour.get(currentRoom);
+  if (!from) {
+    const s = pixelsOf(r.electric).data.data, p = pixelsOf(r.img).data.data;
+    for (let i = 3; i < s.length && !from; i += 4) if (s[i]) from = [p[i - 3], p[i - 2], p[i - 1]];
+    electricSlotColour.set(currentRoom, from || (from = [-1, -1, -1]));
+  }
+  const key = img.src + ':' + powerFadeBright;
+  let cv = electricTintCache.get(key);
+  if (!cv) {
+    const q = pixelsOf(img), v = Math.round(powerFadeBright * 255 / 7);
+    recolourPixels(q.data.data, from, [v, v, v]); q.c.putImageData(q.data, 0, 0);
+    electricTintCache.set(key, cv = q.cv);
+  }
+  return cv;
+}
+// PowerSwitchLogic writes the palette for the first time in its 4th iteration.
+const electricLive = () => powerSwitchOn && powerSwitchAnim >= 4;
 function drawPowerSwitchFloor() {
-  if (!powerSwitchOn) return;
+  if (!electricLive()) return;
   const r = rooms.get(currentRoom);
   const stencil = r && r.electric;
   if (!stencil) return;
@@ -1912,13 +1950,20 @@ let jetpacks = [];
 let jetguardSheet = null, shadowSheet = null;
 function buildJetpacks(n) {
   const a = actorsData && actorsData[n];
-  jetpacks = ((a && a.jetpacks) || []).map((j) => ({
-    x: j.x, y: j.y, mode: j.mode, wait: 0x20, shadowY: j.y,     // floor sprite: SprOffsets11 shadow at +0
-    vx: 0, vy: 0, anim: 0, life: actorLife(ID_JETPACK), ...shotBoxes(ID_JETPACK),
-  }));
-  if (a && a.powerswitch && a.powerswitch.jetpack)
-    jetpacks.push({ x: a.powerswitch.x, y: a.powerswitch.y, mode: 'descend', shadowY: a.powerswitch.y + 30,
-                    wait: 0x20, vx: 0, vy: 0, anim: 0, life: actorLife(ID_JETPACK_SWITCH), ...shotBoxes(ID_JETPACK_SWITCH) });
+  jetpacks = ((a && a.jetpacks) || []).map((j) =>                 // InitJetpackTakeoff: on his feet, looking at Snake
+    makeJetpack(j.x, j.y, j.mode, ID_JETPACK_TAKEOFF, { dir: dirToPlayer(j).far, floor: true }));   // SprOffsets11: shadow at +0
+  // InitJetpackSwitch: he is not there when Snake comes back out of room 160, so the floor stays safe.
+  if (a && a.powerswitch && a.powerswitch.jetpack && previousRoom !== 160)
+    jetpacks.push(makeJetpack(a.powerswitch.x, a.powerswitch.y, 'descend', ID_JETPACK_SWITCH, { dir: 'up', shadowY: a.powerswitch.y + 30 }));
+}
+function makeJetpack(x, y, mode, id, more) {
+  return { x, y, mode, wait: 0x20, shadowY: y, vx: 0, vy: 0, anim: 0, life: actorLife(id), ...shotBoxes(id), ...more };
+}
+// JetPackMove: accelerate towards (78h,60h), or (88h,70h) in the second half of ANIM_CNT.
+function jetpackMove(j) {
+  const late = (j.anim & 0x80) !== 0;
+  j.vy += (Math.floor(j.y) < (late ? 0x70 : 0x60) ? 0x18 : -0x18) / 256;
+  j.vx += (Math.floor(j.x) < (late ? 0x88 : 0x78) ? 0x30 : -0x30) / 256;
 }
 function jetpackTick() {
   if ((tickCounter & 1) !== 0) return;
@@ -1937,35 +1982,39 @@ function jetpackTick() {
       if (++j.dying >= 0x10) jetpacks.splice(i, 1);
       continue;
     }
-    if (j.life <= 0) { j.dying = 0; playBuf(assets.guardDeadBuf); continue; }
+    if (j.life <= 0) {
+      j.dying = 0; playBuf(assets.guardDeadBuf);
+      if (numRespawnGuards > 0) numRespawnGuards--;      // KillActor -> DecRespawnGuards: ids 14h, 15h and 16h all count
+      continue;
+    }
+    j.floor = false;
     j.anim = (j.anim + 1) & 0xff;
     switch (j.mode) {
       case 'descend':                              // JetpackSwitchLogic: down to the switch
-        if (!alertMode) raiseAlarm(currentRoom, false, 0x5A);
-        j.y += 2;
-        if (j.y >= 0x86) {
+        if (!j.started) { j.started = true; if (!alertMode) raiseAlarm(currentRoom, false, 0x5A); }
+        if (j.y < 0x86) j.y += 2;                  // MoveActor, until he stands at the switch
+        else {
           playBuf(assets.clickBuf);                // SFX 0x15
-          powerSwitch = { x: 0x44, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) };
-          powerSwitchOn = true;                    // the floor goes LIVE
+          startPowerSwitch(0x44, 0x70);            // the floor goes LIVE
+          j.dir = dirToPlayer(j).far;
           j.mode = 'takeoff'; j.wait = 0x20;
         }
         break;
       case 'takeoff':                              // JetpacTakeoff: rise, then fly
-        j.y -= 1;
-        if (--j.wait <= 0) {
+        if (--j.wait > 0) j.y -= 1;
+        else {
           j.mode = 'fly'; j.wait = 0x2D;
           if (!alertMode) raiseAlarm(currentRoom, false, 0x1E);
         }
         break;
       case 'fly': {                                // JetPackMove: the hover oscillation
-        const ty = (j.anim & 0x80) ? 0x70 : 0x60, tx = (j.anim & 0x80) ? 0x88 : 0x78;
-        j.vy += (j.y < ty ? 0x18 : -0x18) / 256;
-        j.vx += (j.x < tx ? 0x30 : -0x30) / 256;
-        j.y += j.vy; j.x += j.vx;
+        j.dir = dirToPlayer(j).far;                // GetDirToPlayer: he keeps looking at Snake
+        jetpackMove(j);
         if (--j.wait <= 0) {                       // a random-cadence shot at the player
           j.wait = 0x1E + ((Math.random() * 16) | 0);
           fireGuardBullet(j, false);               // ID_BULLET (0x3D): flies through walls
         }
+        j.y += j.vy; j.x += j.vx;                  // MoveActor, after the logic
         break;
       }
     }
@@ -1979,7 +2028,8 @@ function drawJetpacks() {
   // per facing (sheet: tops D,L,U,R = frames 0-3, bottoms = frames 4-7) + the SprShadow
   // ground spot. Airborne attr (JetPackDown, SprOffsets12): body at y-32/y-16 with the
   // shadow cast at y+30. It is only updated while flying (NumSprites 6); in the takeoff and the descent
-  // to the switch (NumSprites 4) it stays where the init frame drew it. The event guard faces down throughout.
+  // to the switch (NumSprites 4) it stays where the init frame drew it. On his feet (JetPackDown_, SprOffsets11) the
+  // body is 1px lower. The shadow is ActorSprColors8's slot 9: RoomPalette8's (0,1,1) in every room with jetpacks.
   if (!jetguardSheet) return;
   for (const j of jetpacks) {
     const x = Math.floor(j.x - 8);
@@ -1991,8 +2041,9 @@ function drawJetpacks() {
       continue;
     }
     if (shadowSheet) ctx.drawImage(shadowSheet, 0, 0, 16, 16, x, Math.floor(j.mode === 'fly' ? j.y + 30 : j.shadowY), 16, 16);
-    ctx.drawImage(jetguardSheet, 0, 0, 16, 16, x, Math.floor(j.y - 32), 16, 16);
-    ctx.drawImage(jetguardSheet, 4 * 16, 0, 16, 16, x, Math.floor(j.y - 16), 16, 16);
+    const f = { down: 0, left: 1, up: 2, right: 3 }[j.dir] || 0;
+    ctx.drawImage(jetguardSheet, f * 16, 0, 16, 16, x, Math.floor(j.y - (j.floor ? 31 : 32)), 16, 16);
+    ctx.drawImage(jetguardSheet, (4 + f) * 16, 0, 16, 16, x, Math.floor(j.y - 16), 16, 16);
   }
 }
 
@@ -5769,8 +5820,7 @@ function chkAlarmEnd() {
   //     a previous spot" of #110.
   //   - Counting ALL guards (guards.length) kept red-alert rooms armed forever — #22.
   const info = respawnData && respawnData[roomAlert];
-  const remaining = info ? guards.filter((g) => g.state === 'alert' || g.respawnKill).length
-                         : guards.length;
+  const remaining = info ? countRespawnType(info.id) : guards.length;
   if (remaining === 0) { stopAlarm(); return; }                // alert room cleared of its alert enemies
 }
 
@@ -5951,6 +6001,10 @@ function highestCardOwned() {     // SetAlertMode2: scan Card8..Card1 for the hi
 // RespawnInfo actor ids (constants/Enums.asm, via the InitActor dispatch): 10 = ID_GUARD_ALERT,
 // 11 = ID_GUARD_REDALERT, 22 = ID_JETPACK. These are the only three the table uses.
 const ID_GUARD_ALERT_R = 10, ID_GUARD_REDALERT_R = 11, ID_JETPACK_R = 22;
+function countRespawnType(id) {
+  return id === ID_JETPACK_R ? jetpacks.filter((j) => j.mode === 'fly' && j.dying == null).length   // only id 16h, not 14h / 15h
+                             : guards.filter((g) => g.state === 'alert' || g.respawnKill).length;
+}
 function respawnTick() {
   if ((tickCounter & 1) !== 0) return;             // ROM iteration boundary
   if (!alertMode || alertRespawnTimer <= 0) return;
@@ -5974,16 +6028,15 @@ function respawnTick() {
   // CountEnemyType (Banks0123.asm:7411) compares the FULL id byte, and KillActor sets bit 7 on a
   // killed actor's ID — so an actor that is mid-death-explosion is NOT counted and its slot frees
   // immediately, not 0x10 iterations later. (#136 added that explosion window for jetpacks.)
-  const live = id === ID_JETPACK_R
-    ? jetpacks.filter((j) => j.dying == null).length
-    : guards.filter((g) => g.state === 'alert' || g.respawnKill).length;
+  const live = countRespawnType(id);
   if (live >= cap) return;
   const [x, y] = info.locs[tickCounter & 2 ? 1 : 0];
   if (id === ID_JETPACK_R) {
     // InitJetpack (logic/actors/jetpack.asm:143-153): the reinforcement in these seven rooms is a
     // FLYING jetpack trooper — Moving 1, facing left, COLLISION_CFG 2 (shots only, no body touch).
-    jetpacks.push({ x, y, mode: 'fly', wait: 0x20, vx: 0, vy: 0, anim: 0, life: 2,
-                    shotShape: GUARD_SHAPE, reinforcement: true });
+    const j = makeJetpack(x, y, 'fly', ID_JETPACK, { wait: 0x2D, dir: 'left' });
+    jetpackMove(j); jetpacks.push(j);
+    setRespawnTime();                              // the roof of building 2: a new timer and 10 more each time
   } else {
     const g = makeGuard({ x, y, dir: 'down', speed: SPEED, path: [[x, y]],
                           redalert: id === ID_GUARD_REDALERT_R,   // the TYPE, not the room's bit
@@ -6601,6 +6654,7 @@ function updateBullets() {
     const sh = bulletTouchShape(b.srcId);
     if (Math.abs(Math.floor(b.y) + sh.offY - snake.y) < sh.distY && Math.abs(Math.floor(b.x) + sh.offX - snake.x) < sh.distX)
       damage(b.dmg || BULLET_DAMAGE, b.srcId);
+    if (!bullets.length) return;              // that killed him: SetDead (enterDead) has cleared every bullet
   }
 }
 
@@ -6861,8 +6915,7 @@ function switchGuardLogic(g) {
       if (g.x < 0x25) {
         g.x = 0x25; g.swStatus = 3; g.swWait = 0x0A; g.dir = 'up';
         playBuf(assets.clickBuf);                        // SFX 0x15
-        powerSwitch = { x: 0x24, y: 0x70, life: 2, dmgTable: POWER_SWITCH_DMG, ...shotBoxes(ID_POWER_SWITCH) };
-        powerSwitchOn = true;                            // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
+        startPowerSwitch(0x24, 0x70);                    // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
       }
       return;
     case 3:                                             // GuardSwWait
@@ -9208,7 +9261,7 @@ function drawDoors() {
     // SetRoomPal: a dark room is black unless the flashlight is selected (ChkFlashLight runs instead of
     // ChkGogglesPal there, so the goggles do not help); elsewhere the goggles select RoomPalette10. (#141)
     const unlit = DARK_ROOMS.has(d.room) && selectedItem !== SELECTED_FLASHLIGHT;
-    const dImg = (unlit && d.darkImg) || (infrared && d.gogglesImg) || d.img;
+    const dImg = electricDoor((unlit && d.darkImg) || (infrared && d.gogglesImg) || d.img);
     const s = d.srect, shear = d.shear;
     const prog = d.opening ? Math.max(0, 1 - d.openTimer / (d.openTotal || DOOR_OPEN_TICKS)) : 0;  // 0 closed .. 1 open
 

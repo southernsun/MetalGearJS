@@ -356,6 +356,12 @@ const boxTest = `
     const doors = activeDoors.splice(0); gameState = 'play'; guards.length = 0; dogs.length = 0; snake.x = 60; snake.y = 100; snake.life = 40; midBosses.length = 0; midBosses.push({ kind: 'ft', x: 0x70, y: 50, life: 30, anim: 0, status: 3 });
     const ft = run(); midBosses.length = 0; const none = run(); midBossTick = real; currentRoom = room; activeDoors.push(...doors);
     __check('Fire Trooper: every step takes 3 frames, and 2 again once he is gone', ft.length > 15 && ft.every((v) => v === 3) && none.length > 25 && none.every((v) => v === 2), ft.length + ' / ' + none.length); }
+  // A deadly bullet with others in the air: SetDead clears the bullets in the middle of the loop, which used to crash the game.
+  { let threw = ''; for (const n of [1, 2, 4]) { gameState = 'play'; bullets.length = 0; snake.life = 1; snake.invulnTimer = 0; snake.x = 100; snake.y = 100; selectedItem = 0;
+      for (let i = 0; i < n; i++) bullets.push({ x: 100, y: 90, vx: 0, vy: 0, srcId: ID_BULLET }); tickCounter = 0;
+      try { updateBullets(); } catch (e) { threw += n + ': ' + e.message + ' '; } if (gameState !== 'dead' || bullets.length) threw += n + ': not dead '; }
+    gameState = 'play'; snake.life = 40; snake.controlMod = CONTROL_NORMAL;
+    __check('Snake can die from one of several bullets without a crash', !threw, threw); }
   SOLID([]); buildJetpacks(44);
   const j = jetpacks[0];
   __check('a jetpack guard as the room builds him has life 2, speeds and a counter', j.life === 2 && j.vx === 0 && j.vy === 0 && j.anim === 0, 'life=' + j.life);

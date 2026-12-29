@@ -346,6 +346,19 @@ moves in the real game and subtracting the pictures showed all of it within minu
 - **Speed.** Iteration counts were right, but not their length: a step takes 3 frames in the Fire Trooper's room. Code reading
   cannot show that; only the video does.
 
+### 2026-12: the roof and the flying guards (0.13.4)
+
+Found by replaying 37:41-39:07 of the recorded playthrough.
+
+| Bug | Why the checks missed it | Check added |
+|---|---|---|
+| Game loop threw when a bullet killed Snake with more bullets in the air | `updateBullets` walks `bullets` while `enterDead` empties it; every damage test used ONE bullet | `shots`: death with 2 and 4 bullets in the air |
+| Shot-down jetpack guards did not spend `NumRespawnGuards` | `DecRespawnGuards` lives in `Banks0123.asm` and was ported into `killGuard` only; jetpacks have their own list and death path | `roof`: the limit after killing ids 15h and 14h |
+| Jetpack guards always faced down | a code comment said so ("faces down throughout") with no divergence row, and the position test read only x and y, not the picture | `regressions`: picture per direction; `roof`: direction per Snake position |
+| Switch guard present when coming from room 160 | the tests enter room 40 with one previous room only | `roof`: room 40 from 160 |
+| Fade not restarted per switch, driven by the global tick | the ramp test set BRIGHT, DELTA and the tick by hand, so it could not see that nothing else set them | `roof`: first colours after the real creation; `hazards` no longer sets them per step |
+| Door did not flash; shadow black | the stencil covers the room picture and doors are drawn separately; `shadow.png` has no exporter and no colour check | `roof`: door recolour; `art`: shadow pixels = RoomPalette8 slot 9 |
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

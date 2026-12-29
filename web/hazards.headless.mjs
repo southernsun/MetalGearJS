@@ -193,14 +193,14 @@ const test = `
   // wrap, which clamps to 1. Expected displayed ramp from the seed:
   const wantRamp = [5,6,6,5,4,3,2,1,0,1,2,3,4,5,6,6,5];
   powerFadeBright=4; powerFadeDelta=1; powerSwitchOn=true;
-  const gotRamp=[];
-  for (let i=0;i<wantRamp.length;i++){ tickCounter=0; powerSwitchTick(); gotRamp.push(powerFadeBright); }
+  const gotRamp=[]; powerSwitchAnim=0;
+  for (let i=0;i<wantRamp.length;i++){ for (let k=0;k<4;k++) { tickCounter=0; powerSwitchTick(); } gotRamp.push(powerFadeBright); }
   __check('#112 the BRIGHT ramp matches PowerSwitchLogic/ChkRevertFade exactly',
     gotRamp.join(',')===wantRamp.join(','), 'got='+gotRamp.join(','));
   __check('#112 the peak is 6, not a pure-white 7', Math.max(...gotRamp)===6);
   __check('#112 the trough reaches 0 (full black)', Math.min(...gotRamp)===0);
   // The fade only runs while the switch is on (PowerSwitchLogic is the ACTOR's logic).
-  powerSwitchOn=false; const frozen=powerFadeBright; tickCounter=0; powerSwitchTick();
+  powerSwitchOn=false; const frozen=powerFadeBright; tickCounter=0; for (let k=0;k<4;k++) powerSwitchTick();
   __check('#112 a dead switch freezes the fade', powerFadeBright===frozen);
   powerSwitchOn=true;
   // shooting the switch kills the floor — but ONLY the remote missile damages it (weapondamage.asm

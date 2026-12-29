@@ -1246,3 +1246,15 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Fire Trooper:** 3 frames per iteration from the end of his speech until his defeat. Fix: `lagTicks` in `update`.
 - **Boomerangs:** separate actors. Fix: `drawBoomerangs`.
 - **Countdown:** `DrawDestrucTimer`, DE = 70C1h -> (112,193), also in the ending. Fix: `drawDestructTimer`.
+
+---
+
+# Batch 10 (2026-12-29): the roof with the flying guards (0.13.4)
+
+- **Freeze on death:** `updateBullets` stops as soon as `enterDead` has emptied the list.
+- **Facing:** `JetpackLogic` -> `GetDirToPlayer` every iteration; `InitJetpack` starts left, `InitJetpackSwitch` up.
+- **Limit:** `DecRespawnGuards` for ids 14h, 15h, 16h. Fix: `jetpackTick`, `countRespawnType` (only 16h counts as live).
+- **Room 160:** `InitJetpackSwitch` dismisses the guard when PreviousRoom = 160.
+- **Electric floor:** `InitPowerSwitch` BRIGHT 4, delta 1, own ANIM_CNT. Fix: `startPowerSwitch`; doors: `electricDoor`.
+- **Shadow:** `ActorSprColors8` colour 9 = RoomPalette8 (0,1,1) = RGB (0,36,36).
+- **Reinforcements:** `InitJetpack`: Wait 2Dh, `JetPackMove` once, `SetRespawnTime`. Take-off: 1Fh pixels.

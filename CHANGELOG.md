@@ -19,6 +19,25 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.4 — 2026-12-29
+
+The roof with the flying guards, compared with the video of the original.
+
+### Fixed
+- **The game could freeze when a bullet killed Snake** while other bullets were in the air. This has been in the game since the
+  first version.
+- **Flying guards look at Snake.** They always faced down.
+- **Every flying guard you shoot down counts** towards the end of the alarm. They did not count, so on the roof the
+  reinforcements never stopped. The alarm now also waits for the last one still flying.
+- **The roof switch**: coming back from the room behind the door, the guard who turns on the floor is no longer there and
+  the floor is safe.
+- **The electric floor** starts its flashing at the right brightness, and the door flashes along with it.
+- **Shadows of flying guards** are dark green instead of black.
+- **Flying guards, details**: reinforcements have their own hit boxes and wait a little longer before the first shot; take-off
+  and landing take the right number of steps.
+
+---
+
 ## 0.13.3 — 2026-12-29
 
 Differences found while watching the comparison video.

@@ -97,6 +97,10 @@ const test = `;(function () {
     buildJetpacks(44); __draws.length = 0; const y0 = jetpacks[0].y; jetpacks[0].y -= 10; drawJetpacks(); const s1 = pos(shadowSheet);
     jetpacks[0].mode = 'fly'; jetpacks[0].y = 100; __draws.length = 0; drawJetpacks();
     C('jetpack: the shadow waits on the ground at takeoff, then follows at Y+30', s1 === (jetpacks[0].x - 8) + ',' + y0 && pos(shadowSheet) === (jetpacks[0].x - 8) + ',130', s1 + ' | ' + pos(shadowSheet));
+    const cells = () => __draws.filter((q) => q[0] === 'drawImage' && q[1] === jetguardSheet).map((q) => q[2] / 16 + '@' + q[7]).join(' '), seen = {};
+    __draws.length = 0; drawJetpacks(); C('jetpack: on his feet he stands 1px lower (SprOffsets11)', /@69 .@84/.test(cells()), cells()); jetpacks[0].floor = false;
+    for (const d of ['down', 'left', 'up', 'right']) { jetpacks[0].dir = d; __draws.length = 0; drawJetpacks(); seen[d] = cells(); }
+    C('jetpack: each direction has its own picture at (-32,-16)', JSON.stringify(seen) === JSON.stringify({ down: '0@68 4@84', left: '1@68 5@84', up: '2@68 6@84', right: '3@68 7@84' }), JSON.stringify(seen));
     jetpacks[0].dying = 0; __draws.length = 0; drawJetpacks();
     C('jetpack: he explodes at Y-24', pos(explosionSSheet) === (jetpacks[0].x - 8) + ',76', pos(explosionSSheet)); jetpacks = [];
     enter(4); { const g = guards[0]; alertIcon = { tag: '!' }; g.x = 101; g.y = 102; raiseAlarm(4, false, null, g); enterAlert(g); g.x = 120; __draws.length = 0; drawAlertSign();

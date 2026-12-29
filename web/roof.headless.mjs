@@ -132,6 +132,27 @@ const test = `
     jetpacks.filter((j)=>j.dying==null).length===0);
   iter2(jetpackTick, 16); jetpacks.length = 0;
 
+  // ---- 0.13.4: compared with the video of the original (roof, 37:41-39:07) ----
+  { snake.life=40; gameState='play'; guards.length=0; alertMode=false; alertRespawnTimer=0; numRespawnGuards=0; bullets.length=0; previousRoom=44; currentRoom=40;
+    buildPowerSwitch(40); buildJetpacks(40); snake.x=228; snake.y=136; const j=jetpacks[0], y0=j.y; let n=0;
+    while (!powerSwitchOn && n<100) { iter2(jetpackTick,1); n++; }
+    __check('the switch guard comes down facing up, 2px per step, and flips the switch in the step AFTER he reaches Y 86h', y0===0x60 && j.y===0x86 && n===20 && j.dir==='right', 'n='+n+' y='+j.y+' '+j.dir);
+    __check('InitPowerSwitch: the fade starts at BRIGHT 4 going up, and the floor changes colour from the 4th step on', powerFadeBright===4 && powerFadeDelta===1 && !electricLive());
+    iter2(powerSwitchTick,3); const early=electricLive(); iter2(powerSwitchTick,1); __check('...the first colour shown is 5', !early && electricLive() && powerFadeBright===5, 'bright='+powerFadeBright);
+    let gaps=0; for (let i=0;i<600;i++) { iter2(powerSwitchTick,1); if (!electricLive()) gaps++; } __check('...and the floor keeps pulsing for as long as the switch lives', gaps===0, 'gaps='+gaps);
+    iter2(jetpackTick,0x20); __check('takeoff: 1Fh pixels in 20h steps', j.y===0x86-0x1F && j.mode==='fly' && j.wait===0x2D, 'y='+j.y+' '+j.mode);
+    for (const [x,y,d] of [[j.x,200,'down'],[j.x,2,'up'],[2,j.y,'left'],[250,j.y,'right']]) { snake.x=x; snake.y=y; iter2(jetpackTick,1); __check('a flying guard turns to Snake: '+d, j.dir===d, j.dir); }
+    // Every flying guard shot down counts for the limit (KillActor: ids 14h, 15h, 16h), and the alarm waits for those still flying.
+    numRespawnGuards=3; j.life=0; iter2(jetpackTick,1); __check('a flying guard shot down spends one from the limit', numRespawnGuards===2, 'left='+numRespawnGuards);
+    jetpacks.length=0; buildJetpacks(44); jetpacks[0].life=0; iter2(jetpackTick,1); __check('...also when he is still taking off', numRespawnGuards===1);
+    jetpacks.length=0; const F=makeJetpack(100,100,'fly',ID_JETPACK,{dir:'left'}); jetpacks.push(F); respawnData={40:{id:22,locs:[[240,80],[16,160]]}}; alertMode=true; roomAlert=40; alertRespawnTimer=0; numRespawnGuards=0;
+    chkAlarmEnd(); const held=alertMode; jetpacks.length=0; chkAlarmEnd(); __check('the alarm on the roof ends when the last flying guard is gone, not before', held && !alertMode, held+' '+alertMode);
+    alertMode=true; roomAlert=40; alertRespawnTimer=1; numRespawnGuards=5; snake.x=100; iter2(respawnTick,1); const r=jetpacks[0], b=shotBoxes(ID_JETPACK);
+    __check('a reinforcement: InitJetpack (left, 2Dh, already accelerating) with his own hit boxes', r && r.dir==='left' && r.wait===0x2D && Math.abs(r.vx)===0x30/256 && JSON.stringify(r.explShape)===JSON.stringify(b.explShape) && JSON.stringify(r.shotShape)===JSON.stringify(b.shotShape), JSON.stringify(r));
+    stopAlarm(); jetpacks.length=0; previousRoom=160; buildPowerSwitch(40); buildJetpacks(40); __check('back from room 160 the switch guard is not there', jetpacks.length===0 && !powerSwitchOn); previousRoom=-1;
+    const px=[36,72,72,255, 109,109,109,255, 36,72,72,0]; recolourPixels(px,[36,72,72],[255,255,255]);
+    __check('the door pulses with the floor: only its slot-5 pixels change', px.join()==='255,255,255,255,109,109,109,255,36,72,72,0', px.join()); }
+
   // ==== Sentinels (room 39) + HideGuards ====
   // Room 39 has 4 sentinels in two pairs (Y 72 north, Y 176 south); HideGuardRoom39 culls the
   // pair on the side Snake enters from — from the roof elevator (242) the NORTH pair, else SOUTH.

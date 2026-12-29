@@ -186,12 +186,13 @@ const test = `
   guards=[farG, nearG]; guard=guards[0];
   tickCounter=0; updateGuard();
   __check('#110 the guard that SEES Snake is the one that alerts + flashes "!" (not guards[0])',
-    nearG.state==='alert' && nearG.alertIconTimer>0 && farG.state!=='alert',
+    nearG.state==='alert' && alertSign && alertSign.x===128 && alertSign.y===72 && farG.state!=='alert',
     'near='+nearG.state+' far='+farG.state);
   __check('#110 the seer does not keep patrolling (it faces Snake and reacts)',
     nearG.dir==='left' && nearG.state==='alert');
   tickCounter=0; updateGuard();                            // the other guard joins via the alertMode branch
   __check('#110 the second guard joins the alert the next iteration', farG.state==='alert');
+  __check('...without a second "!": GuardSetAlarm returns when the alarm is on', alertSign && alertSign.x===128 && alertSign.y===72);
 
   // ==== #110 (regression): a normal sighting in a room that merely HAS a RespawnInfo entry must NOT
   //      end the alarm the instant it is raised. ChkAlarmEnd2 counts CountEnemyType(RespawnInfo.id) —

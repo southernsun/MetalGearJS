@@ -127,7 +127,7 @@ const test = `
   // --- the return trip: room 31's door enters the elevator at the TOP floor ---
   held.clear();
   const d31 = activeDoors.find((d) => d.id === 34);
-  enterDoor(d31);
+  enterDoor(d31); roomLoadTicks = 0;                 // skip the loading pause (tested in regressions)
   __check('room 31 enters elevator 240 at the top floor (player 0x34, cabin 0x38)',
     currentRoom === 240 && snake.y === 0x34 && elevatorY === 0x38, 'y='+snake.y+' elevY='+elevatorY);
   held.add('dir:down'); pushRecency('down');
@@ -138,6 +138,7 @@ const test = `
   __check('riding down skips nothing in room 240: stop at 0x78', elevatorY === 0x78, 'elevY='+elevatorY);
   held.clear();
 
+  roomLoadTicks = 0;
   // --- express shafts (unit-level): held direction skips the floor stops ---
   gameState = 'elevator'; currentRoom = 248; elevatorDir = 1; elevatorStatus = 0;
   elevatorY = 0x80; snake.y = 0x7C;
@@ -172,7 +173,7 @@ const test = `
 
   // --- an unexported shaft neighbour stops in place instead of cutting to nothing ---
   delete connections['240'];
-  gameState = 'elevator'; currentRoom = 240; elevatorDir = 1; elevatorStatus = 2;
+  gameState = 'elevator'; currentRoom = 240; elevatorDir = 1; elevatorStatus = 2; roomLoadTicks = 0;
   tick(4);                                           // the exit attempt, then the stop
   __check('missing shaft neighbour: the ride stops in place', currentRoom === 240 && gameState !== 'elevator');
   gameState = 'play';

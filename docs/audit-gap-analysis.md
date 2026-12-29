@@ -271,6 +271,18 @@ timer was the wrong one. **Rule:** a ratio between two values proves nothing abo
   demanded a sound from a door that `AddDoorsData` loads open. The routine that uses the value was read, not the
   one that sets it up. The tests now derive from the offset tables and drive every lift exit. **Rule:** before
   asserting a position or a door event, read the data loader too.
+- **Sprite line, walk start, "!" and room loading (0.13.0).** Found with a video of the original. The sprite line and
+  the loading time are not in the `.asm` at all (VDP and Z80 behaviour), so reading code could not reveal them; the
+  27-frame room freeze had been noted in `differential-trace.md` but had no row in the divergence index. The walk
+  start and the single sign are in the `.asm`, but the tests asserted the port: a sign per guard (#57, #110), and
+  a red alert on touching a camera. **Rule:** `render.headless` now records where a blit really lands, and a
+  "known divergence" in any doc needs a row in the index.
+- **Door speed (0.13.0).** #105 took the number of lines from `EraseDoorDat` and used it as ticks: failure mode 5
+  again, and `doors.headless` asserted that same number. The sweep for this mode covered actor timers, not doors.
+  Guards turned on arrival instead of one pixel past the point (`ChkReachPoint`): #39 read what happens at a path
+  point, not the test that decides when it is reached.
+  The tank's tracks and the Arnolds' legs were drawn from the animation counter alone; the tests checked their
+  movement and never their frames.
 - **Sprite anchors (0.12.2).** The exporter wrote a hand-typed `"anchorY": 30` for five actors, while the ROM
   positions each through `idxSprOffsets` (27 or 32). The #149 test had even used that anchor as its reference.
   Nothing compared an anchor with the ROM table; Snake's was right because it is computed. The tests now assert

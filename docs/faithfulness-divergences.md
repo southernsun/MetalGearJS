@@ -57,6 +57,16 @@ issues instead — e.g. the poison `0x80` justification → #29, `ALERT_ICON` �
 
 ---
 
+### Video hardware and CPU timing
+
+Effects of the Z80 and VDP at work, not of a rule in the code. Measured or confirmed in a 50 Hz video of the original.
+
+| Area | ROM behaviour | Port | `web/game.js` |
+| --- | --- | --- | --- |
+| Snake's pose vs position | his patterns go straight to VRAM, his attributes through a double buffer (`SwapSprBuffer`), so a turn shows one iteration (2 frames) before the first step, and the standing pose lands with the last step | the walk cycle has this lead (`WALK_LEAD`); turning and stopping happen together with the step, to avoid extra input delay | `stopWalkAnim` |
+| Path points of cameras, dogs and lorry guards | `ChkReachPoint` turns right/down movers one pixel past the point | patrolling guards do this; cameras, dogs and lorry guards still turn on the point (1 iteration) | `camPatrol` |
+| Room loading time | the Z80 loads tiles and sprites with the screen off (`InitRoom3`-`InitRoom5`); no wait in the code | fixed spans measured from a 50 Hz video, x 60/50 (`ROOM_LOAD_SAME`, `ROOM_LOAD_TILESET`). Not applied when starting, continuing or loading a game, or in the attract demo | `changeRoom` |
+
 ### Sound-driver timing we cannot observe
 
 Two waits in the ROM are keyed on the PSG driver reporting a track FINISHED (`SoundWorkArea+2`).

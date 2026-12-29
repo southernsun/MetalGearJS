@@ -131,8 +131,8 @@ export async function portTraceRooms(rom, { inputLag = 0, onSegment } = {}) {
   const trace = [], segments = [];
   for (let k = 0; k < entries.length; k++) {
     const e = entries[k], next = k + 1 < entries.length ? entries[k + 1] : rom.length;
-    // KNOWN divergence (docs/tools/differential-trace.md): after a room change the ROM freezes Snake
-    // for ~27 frames that the port does not have. Sync on the last frame of that freeze (the frame
+    // After a room change the ROM freezes Snake while the room loads (~27 frames or more). The port has this too
+    // (changeRoom), but this replay enters each room with setRoom, which does not. Sync on the last frame of that freeze (the frame
     // before Snake first moves) so it does not mask what comes after it. The freeze itself is
     // reported per room as `freeze` in the segment list.
     let s = e;

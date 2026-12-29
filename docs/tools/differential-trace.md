@@ -97,8 +97,8 @@ node Tools/trace/trace-diff.mjs Tools/trace/out/rom-trace.jsonl Tools/trace/out/
 
 `--sync rooms` restarts the port at every room entry, so one bad room does not hide the rest; the
 diff then prints one line per room. Each room is synced on the last frame of the ROM's room-entry
-freeze (a known divergence, shown in the `entry-freeze` column) so the freeze does not mask what
-follows it.
+freeze (the loading time, shown in the `entry-freeze` column) so the freeze does not mask what
+follows it. Since 0.13.0 the port has this pause too (`changeRoom`, `ROOM_LOAD_TILESET`).
 
 The published TAS of MSX Metal Gear (TASVideos publication 2974M, by dunnius, 26:28) needs the
 **Japanese** ROM ("Metal Gear 1 (1987) (Konami) (J)"), the **Panasonic FS-A1WSX** machine, and was

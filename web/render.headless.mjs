@@ -29,6 +29,11 @@ function makeCtx() {
                    'restore', 'clip', 'rect', 'transform', 'translate', 'setTransform'])
     rec[m] = (...a) => draws.push({ op: m, args: a.map((v) => (typeof v === 'number' ? Math.round(v) : v)),
                                     fill: rec.fillStyle });
+  // Sprites are drawn through a 1px translate (asSprites): record where things really land.
+  let ty = 0; const stack = [];
+  rec.save = () => { stack.push(ty); }; rec.restore = () => { if (stack.length) ty = stack.pop(); };
+  rec.translate = (x, y) => { ty += y; };
+  { const di = rec.drawImage; rec.drawImage = (...a) => { const i = a.length === 9 ? 6 : 2; a[i] += ty; di(...a); }; }
   rec.measureText = (t) => ({ width: String(t).length * 8 });
   rec.fillStyle = '#000'; rec.strokeStyle = '#000'; rec.font = ''; rec.lineWidth = 1;
   rec.textAlign = 'left'; rec.textBaseline = 'top'; rec.imageSmoothingEnabled = false;
@@ -177,19 +182,45 @@ d = scene(59, () => {
   const b = G('bullets'); b.length = 0;
   b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 30, srcId: 0x2B });
 });
+{ // The MSX2 VDP shows sprites one line below their attribute Y; background tiles are not shifted.
+  const wasG = G('guardSheet'), wasA = G('guardAtlas');
+  S('guardSheet', img('gsheet')); S('guardAtlas', A('guard.json')); S('alertIcon', img('sign')); S('redAlertFlag', false);
+  const q = scene(4, () => { const g = G('makeGuard')({ x: 120, y: 100, dir: 'left', path: [] }); G('guards').push(g); G('setAlertSign')(g, false); });
+  check('sprite line: a guard at Y 100 is drawn at 100 - 27 + 1', blitAt(q, 'gsheet', 112, 74), JSON.stringify(blits(q, 'gsheet').map((c) => c.args.slice(5, 7))));
+  check('sprite line: the "!" is a tile, not shifted', blitAt(q, 'sign', 128, 72));
+  check('sprite line: ...and drawn under the sprites', q.findIndex((c) => c.args[0] && c.args[0].__tag === 'sign') < q.findIndex((c) => c.args[0] && c.args[0].__tag === 'gsheet'));
+  G('guards').length = 0; S('alertSign', null); S('guardSheet', wasG); S('guardAtlas', wasA);
+  S('cameraImg', img('cam')); const cam = (st, al) => scene(14, () => { S('alertMode', al); S('cameras', [{ x: 100, y: 100, dir: 1, status: st, flashCnt: 0 }]); });
+  { // Seen in a video of the original: the Tank's tracks and the Arnolds' legs do not move while they stand still
+    const was = ['tankSheet', 'arnoldSheet', 'arnoldLegsSheet'].map((k) => [k, G(k)]);
+    S('tankSheet', img('tank')); S('arnoldSheet', img('arn')); S('arnoldLegsSheet', img('legs'));
+    const tiles = (o, tag) => { S('midBosses', [{ x: 100, y: 100, dir: 'left', ...o }]); draws.length = 0; G('drawMidBosses')();
+      return draws.filter((c) => c.op === 'drawImage' && c.args[0].__tag === tag).map((c) => c.args[1] / 16).join(); };
+    check('tank: the tracks turn while it drives', tiles({ kind: 'tank', tankStatus: 0, anim: 4 }, 'tank') === '0,1,2,3,4,5,9,7,10');
+    check('tank: ...and stop while it stands (TankIdle)', tiles({ kind: 'tank', tankStatus: 2, anim: 4 }, 'tank') === '0,1,2,3,4,5,6,7,8');
+    check('Arnold: stands still while he watches', tiles({ kind: 'arnold', status: 0, anim: 4 }, 'legs') === '10,11');
+    check('Arnold: legs on ANIM_CNT bit 2 in a chase', tiles({ kind: 'arnold', status: 1, anim: 4 }, 'legs') === '12,13');
+    check('Arnold: ...and on bit 3 on the way back', tiles({ kind: 'arnold', status: 2, anim: 4 }, 'legs') === '10,11' && tiles({ kind: 'arnold', status: 2, anim: 8 }, 'legs') === '12,13');
+    S('midBosses', []); for (const [k, v] of was) S(k, v); }
+  { const b = scene(4, () => S('roomLoadTicks', 5)); S('roomLoadTicks', 0);
+    check('room load: the whole screen is black, HUD included, and nothing else is drawn',
+      b.filter((c) => c.op === 'fillRect' && c.args.join() === '0,0,256,212').length === 1 && !b.some((c) => c.op === 'drawImage'), JSON.stringify(b).slice(0, 160)); }
+  check('sprite line: a patrolling camera is a sprite', blitAt(cam(0, false), 'cam', 92, 93));
+  check('sprite line: RenderCamera makes it a tile in alert mode', blitAt(cam(2, true), 'cam', 92, 92));
+  S('cameras', []); S('alertMode', false); }
 check('#142 a shotgun blast is blitted once (the 4 sprites stack via SprOffsets5)',
   blits(d, 'sgunner').length === 1, 'blits=' + blits(d, 'sgunner').length);
-check('#142 ...at (X-8, Y-8) = (92,72), even late in its flight', blitAt(d, 'sgunner', 92, 72));
+check('#142 ...at (X-8, Y-8) + the sprite line = (92,73), even late in its flight', blitAt(d, 'sgunner', 92, 73));
 G('bullets').length = 0;
 
 // ---- #142 frame 4: once the sheet carries a 32x32 pellet4 cell it is blitted at (X-16, Y-16) ----
 d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
-check('#142 frame 4 (sgAge >= 42) uses pellet4 at (X-16, Y-16) = (84,64)', blitAt(d, 'sgunner', 84, 64));
+check('#142 frame 4 (sgAge >= 42) uses pellet4 at (X-16, Y-16) + the sprite line = (84,65)', blitAt(d, 'sgunner', 84, 65));
 check('#142 ...from the exported cell (112,0) 32x32',
   blits(d, 'sgunner').some((c) => c.args.slice(1, 5).join() === '112,0,32,32'));
 { const f = Object.assign({}, A('sgunner.json').frames); delete f.pellet4; S('sgMeta', { frames: f }); }
 d = scene(59, () => { const b = G('bullets'); b.length = 0; b.push({ x: 100, y: 80, vx: 0, vy: 0, sgAge: 42, srcId: 0x2B }); });
-check('#142 without pellet4 frame 4 falls back to frame 3 at (X-8, Y-8)', blitAt(d, 'sgunner', 92, 72));
+check('#142 without pellet4 frame 4 falls back to frame 3 at (X-8, Y-8) + the sprite line', blitAt(d, 'sgunner', 92, 73));
 G('bullets').length = 0;
 
 // ---- #141 goggles: a door with a RoomPalette10 variant draws THAT image, with no CSS filter ----

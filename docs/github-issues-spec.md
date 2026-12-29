@@ -1188,3 +1188,17 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
   to `ChkEnterDoor` and no SFX plays. `EraseDoorDummy` is a bare `ret`: opening one would hang the game.
 - **Port:** loaded the exit closed and opened it with SFX 1Bh. #17 moved that sound instead of removing it.
 - **Fix:** type 6 loads open; `chkExitDoors` is removed. The type-5 door on the floors keeps SFX 1Bh.
+
+---
+
+# Batch 6 (2026-12-29): video comparison (0.13.0)
+
+- **Sprite line:** `UpdateActorSprDat`, `SetSnakeSprAtt` and `SetShotSpr2` write plain Y + offset; the VDP displays it one
+  line lower. Fix: draw every sprite pass through `asSprites`; tiles (and `RenderCamera` cameras) stay.
+- **Walk start:** `SetSprIdle` resets `PlayerFrameNum` to 0; `SetSprWalk2` advances on the 6th iteration. Fix: `WALK_STANDING`.
+- **"!" sign:** one `XY_AlertIcon` + `AlertIconTimer`, set by `GuardSetAlarm` / `DrawAlertSign` only. Fix: a room-wide `alertSign`.
+- **Room loading:** `InitRoom3`-`InitRoom5` with the screen off. `LoadRoomTiles` skips a loaded tileset. Fix: `changeRoom`.
+- **Camera touch:** `ChkSeePlayer2` jumps to `GuardSetAlarm`. Fix: sign, room alert level, no flashing.
+- **Doors:** `EraseDoor*` erases one line per iteration. Fix: twice the ticks, plus one iteration of `InitOpenDoor`.
+- **Tank / Arnolds:** `AnimateTank` skips the sprite when idle; `SetArnoldSprStill` has one frame. Fix: in `drawMidBosses`.
+- **Path points:** `ChkReachPoint` uses `ret nc` for right/down (past the point), `ret c` for left/up. Fix: `updateGuardOne`.

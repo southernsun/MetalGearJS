@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.12.2';
+const APP_VERSION = '0.13.0';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -35,12 +35,30 @@ const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 const VIEW_W = 256, VIEW_H = 192;   // native SCREEN 5 page (a room is 256x192)
 const HUD_H  = 20;                  // bottom HUD strip (the ROM HUD sits at screen Y 192-211)
 const SCALE  = 2;                   // integer upscale (2x native 256x212 -> 512x424 display)
+// The MSX2 VDP shows a sprite one line BELOW the Y in its attribute table, and the ROM writes plain Y + offset
+// (UpdateActorSprDat Banks0123.asm:5858, SetSnakeSprAtt :5406, SetShotSpr2 :5608, SetElevatorSpr). So every
+// real sprite is drawn 1px lower; background tiles (room, doors, items, pits, the "!") are not.
+const SPRITE_LINE = 1;
 const TICK_HZ = 60;                 // logical update rate (the game ran at 60Hz)
 const TICK_MS = 1000 / TICK_HZ;
 
 // ---- Tunables (movement feel — see tasks 8.3) ------------------------------
 const SPEED        = 1.0;  // pixels per tick
 const WALK_TICKS   = 12;   // SetSprWalk2 / SetSprLadder2: `cp 6` ROM iterations per walk frame = 12 ticks
+// SetSprIdle (Banks0123.asm:9713) resets PlayerFrameNum to 0, the STANDING frame. SetSprWalk2 only moves on
+// every 6th iteration, then every 6: frames 0, 1, 2, 1, 2... walkPhase: 2 = standing (frame 0), 0 = frame 1,
+// 1 = frame 2.
+// On screen the pose runs ONE ITERATION ahead of the position: LoadSnakeSprs writes the patterns straight to
+// VRAM (SetSnakeSprPatt), but the attributes go through the double buffer that SwapSprBuffer shows an iteration
+// later. So he glides 4 iterations = 8 ticks in the standing pose, as in a video of the original. The timer
+// starts 1 iteration (2 ticks) + 1 ahead (the change is on the first tick of an iteration); the scripted
+// scenes step once per iteration, and start 1 ahead.
+const WALK_STANDING = 2;
+const WALK_LEAD = 3;
+function stopWalkAnim(lead = WALK_LEAD) { snake.animTimer = lead; snake.walkPhase = WALK_STANDING; }
+function stepWalkAnim(ticks = WALK_TICKS) {
+  if (++snake.animTimer >= ticks) { snake.animTimer = 0; snake.walkPhase = snake.walkPhase === 0 ? 1 : 0; }
+}
 const PUNCH_TICKS  = 16;   // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
                            // it once per ROM ITERATION (2 frames), so control stays in PUNCH for 8
                            // iterations = 16 ticks here (punchControl runs every tick). Measured in an
@@ -66,10 +84,12 @@ const EXIT_LEFT_X = 12, EXIT_RIGHT_X = 244, EXIT_UP_Y = 16, EXIT_DOWN_Y = 186;
 const crossesEdge = (dir, x, y) =>
   dir === 'left' ? x < EXIT_LEFT_X : dir === 'right' ? x >= EXIT_RIGHT_X :
   dir === 'up'   ? y < EXIT_UP_Y   : dir === 'down'  ? y >= EXIT_DOWN_Y : false;
-// Per-type door-open animation length = the EraseDoor{dir} erase-line count to SetDoorOpen
-// (logic/doors/erasedoor.asm): north 25, south 33, west 36, east 36, elevator 13. (#105)
-const DOOR_OPEN_TICKS_BY_TYPE = { 1: 25, 2: 33, 3: 36, 4: 36, 5: 13 };
-const DOOR_OPEN_TICKS = 25;   // fallback / drawDoors progress denominator
+// Per-type door-open animation length: EraseDoorDat's counters (logic/doors/erasedoor.asm:550) give 25 lines
+// north, 33 south, 36 west, 36 east and 13 for the elevator, up to SetDoorOpen. (#105) One line per ITERATION =
+// 2 ticks (a video of the original: 28px of a south door in 54 frames), after one iteration of InitOpenDoor.
+const DOOR_OPEN_TICKS_BY_TYPE = { 1: 50, 2: 66, 3: 72, 4: 72, 5: 26 };
+const DOOR_INIT_TICKS = 2;    // InitOpenDoor: sets the counter and plays the SFX, erases nothing yet
+const DOOR_OPEN_TICKS = 50;   // fallback / drawDoors progress denominator
 
 // ---- Per-actor attribute tables (issue #48) --------------------------------
 // The ROM keys an actor's HP and contact damage off its actor ID (constants/Enums.asm), via
@@ -530,6 +550,7 @@ let previousRoom = -1;        // PreviousRoom (some init logic keys on where Sna
 let enterDir = 0;             // NextRoomDirect (1=Up/from-south 2=Down 3=Left 4=Right) on edge crossings
 let roomEntryInitPending = false;   // see flushRoomEntryInit (LocatePlayerEntry -> SetupEnemyRoom order)
 function setRoom(n) {
+  alertSign = null; roomLoadTicks = 0;               // SetupEnemyRoom: AlertIconTimer = 0
   const r = rooms.get(n);
   if (!r) { console.warn('Room not loaded:', n); return; }
   previousRoom = currentRoom;
@@ -1406,7 +1427,10 @@ function elevTransform(g) {                                 // TransformAlertGua
 // second flees. Done in one beat (the 0xF-iteration look-at-player delay is collapsed — cosmetic),
 // so the alarm always has a live guard (chkAlarmEnd's empty-room check can't cancel it).
 function elevDetect() {
-  if (!alertMode) raiseAlarm(currentRoom, false, 0x3C);    // GuardElevSetAlert: `ld a,3Ch` (elevatorguardspawner.asm:205)
+  if (!alertMode) {
+    raiseAlarm(currentRoom, false, 0x3C);    // GuardElevSetAlert: `ld a,3Ch` (elevatorguardspawner.asm:205)
+    if (elevGuards[0]) setAlertSign(elevGuards[0], true);   // `ld h,10h`: the red sign, at guard 1
+  }
   let chaser = false;
   for (const g of elevGuards) {
     if (g.status === ELEV_FLEE || g.remove) continue;
@@ -1766,14 +1790,14 @@ function startFall(jumpId) {
   if (selectedItem === SELECTED_PARACHUTE) {
     parachuteCnt = 2;                              // HeightParachuteCnt
     stopAlarm();                                   // StopAlert on the jump
-    setRoom(204);
+    changeRoom(204);
     snake.x = 0x80; snake.y = 0x30;                // SetParachuteMode: centered, top
     snake.controlMod = CONTROL_PARACHUTE;
     snake.anim = ANIM_PARACHUTE;
     snake.state = 'idle';
   } else {                                         // FreeFall: lands dead in the yard
     const room = PARACHUTE_LANDING[jumpId] || 10;
-    setRoom(room);
+    changeRoom(room);
     [snake.x, snake.y] = LANDING_XY[room];         // SetLandingPos2
     snake.invulnTimer = 0;
     damage(0xFF);
@@ -1786,9 +1810,9 @@ function parachuteControl() {
   snake.x += (tickCounter & 16) ? -0.5 : 0.5;
   snake.state = 'idle';
   if (snake.y >= 0xB8) {                           // NextParachuteRoom
-    if (--parachuteCnt > 0) { setRoom(204); snake.y = 0x30; return; }  // SetParachuteStartY (X keeps the drift)
+    if (--parachuteCnt > 0) { changeRoom(204); snake.y = 0x30; return; }  // SetParachuteStartY (X keeps the drift)
     const room = PARACHUTE_LANDING[parachuteJumpId] || 10;
-    setRoom(room);
+    changeRoom(room);
     [snake.x, snake.y] = LANDING_XY[room];         // SetLandingXY -> SetLandingPos2
     snake.dir = 'up';                              // PlayerDirection = up on touchdown
     snake.controlMod = CONTROL_NORMAL;
@@ -2346,6 +2370,7 @@ function midBossTick() {
         b.tankStatusCopy = b.tankStatus;
         b.tankStatus = 2; b.stopTime = 0x28;
       }
+      b.stood = b.tankStatus === 2;                          // TankIdle leaves the sprite alone, also as it ends
       if (b.tankStatus === 2) {                              // TankIdle: frozen
         if (--b.stopTime <= 0) b.tankStatus = b.tankStatusCopy;
       } else if (b.tankStatus === 1) {                       // TankMoveLong: hold, then go down
@@ -2382,7 +2407,7 @@ function midBossTick() {
       }
     } else if (b.kind === 'arnold') {
       // ArnoldLogic (arnold.asm): watch -> chase (3px, re-aiming each random wait) ->
-      // when Snake leaves the row, WALK BACK to x 0x80 (2px) and REST (watch) -> and
+      // when Snake leaves the row, WALK BACK to x 0x80 (1px) and REST (watch) -> and
       // ANY weapon hit (even 0 damage — TOUCH_INFO is set before the damage lookup)
       // bounces him +-2 AWAY from the player for weaponId+3 iterations, shots disabled.
       const inRow = Math.abs(snake.y - b.y + 0x10) < 0x21;
@@ -2568,7 +2593,13 @@ function drawMidBosses() {
       }
       continue;
     }
-    const blink = (b.anim & 4) ? 1 : 0;
+    let blink = (b.anim & 4) ? 1 : 0;
+    // AnimateTank jumps to TankIdle before it sets the sprite, and stops on ANIM_CNT & 7Fh = 0: tracks at frame 1.
+    if (b.kind === 'tank' && (b.tankStatus === 2 || b.stood)) blink = 0;
+    // Arnold: SetArnoldWalkSpr alternates on ANIM_CNT bit 2 while chasing and bit 3 while walking back; he watches
+    // in SetArnoldSprStill's pose, and ArnoldBounceBack leaves the sprite alone.
+    if (b.kind === 'arnold') blink = b.status === 0 ? 0 : b.status === 3 ? (b.step || 0) : (b.anim & (b.status === 2 ? 8 : 4)) ? 1 : 0;
+    b.step = blink;
     if (b.kind === 'tank' && tankSheet) {
       // Tank1/Tank2 (actorspriteattr.asm:325-328) on SprOffsets6: a 3x3 pair block at
       // offY -48/-32/-16, offX -24/-8/+8; the bottom (tread) row animates 6,7,8 <-> 9,7,10.
@@ -2670,11 +2701,13 @@ const HINDD_PROPS = [
   [[-48, -48, 4], [-48, -32, 5], [-32, -48, 6], [-32, -32, 7]],
   [[-48, 16, 8], [-48, 32, 9], [-32, 16, 10], [-32, 32, 11]],
 ];
-function drawHindD() {
+function drawHindDBody() {                         // ChkDrawHindD: background tiles
   if (currentRoom !== 50) return;
   const img = hindDKO ? hindDWreckImg : hindDImg;
   if (img) ctx.drawImage(img, 0x40, 0);
-  if (!hindD) return;
+}
+function drawHindD() {
+  if (currentRoom !== 50 || !hindD) return;
   if (hindD.dying != null) { drawBossExplosion(hindD.x, hindD.y, hindD.dying); return; }
   if (airscrewSheet)
     for (const [dy, dx, s] of HINDD_PROPS[hindD.anim % 3])
@@ -3903,7 +3936,7 @@ let tickCounter = 0;   // free-running frame counter (TickCounter) — drives th
 
 // ---- Game state ------------------------------------------------------------
 const snake = {
-  x: SPAWN_X, y: SPAWN_Y, dir: 'down', state: 'idle', animTimer: 0, walkPhase: 0, punchTimer: 0,
+  x: SPAWN_X, y: SPAWN_Y, dir: 'down', state: 'idle', animTimer: WALK_LEAD, walkPhase: WALK_STANDING, punchTimer: 0,
   life: SNAKE_MAX_LIFE, maxLife: SNAKE_MAX_LIFE, invulnTimer: 0,
   class: 0,                                        // Class (rank): 0..3 -> 1..4 stars; sets maxLife
   controlMod: CONTROL_NORMAL, anim: ANIM_NORMAL,   // PlayerControlMod / PlayerAnimation
@@ -4133,6 +4166,18 @@ function isDeepWater(tx, ty) {
 // GetNibbleRoom: even room = high nibble (byte>>4), odd room = low nibble (byte&0xF). Tileset 0 =
 // Building — the only tileset whose tiles include the see-through handrails (ChkViewObstacles). (#101)
 const ROOM_TILESET_IDS = [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x22,0x22,0x20,0x02,0x22,0x52,0x22,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x22,0x22,0x21,0x11,0x11,0x11,0x11,0x11,0x10,0x00,0x00,0x01,0x11,0x11,0x12,0x60,0x10,0x41,0x11,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x44,0x34,0x44,0x11,0x10,0x04,0x44,0x44,0x44,0x11,0x10,0x33,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x33,0x33,0x33,0x33,0x33,0x37];
+// InitRoom3-5 (Banks0123.asm:11900): a room change switches the screen off, loads tiles and sprites, draws the
+// room and switches it on again. The game stands still meanwhile (InterruptTick skips the iteration, only
+// UpdateSound runs). The code has no wait: the time is the Z80 at work, so it is MEASURED from a 50 Hz video of
+// the original (548 room changes): 22 frames when LoadRoomTiles finds the tileset already loaded, else a fixed
+// time per tileset (70/50/47/29/53/51/66 frames for 0-6). Times 60/50, rounded to whole iterations.
+const ROOM_LOAD_SAME = 26, ROOM_LOAD_TILESET = [84, 60, 56, 34, 64, 62, 80];
+let roomLoadTicks = 0;
+function changeRoom(n) {
+  const from = roomTileset(currentRoom);
+  setRoom(n);
+  roomLoadTicks = roomTileset(n) === from ? ROOM_LOAD_SAME : (ROOM_LOAD_TILESET[roomTileset(n)] || ROOM_LOAD_SAME);
+}
 const roomTileset = (n) => { const b = ROOM_TILESET_IDS[n >> 1] || 0; return (n & 1) ? (b & 0x0f) : (b >> 4); };
 
 // Hard cut to the neighbor room and place Snake at the matching (mirrored) entry edge.
@@ -4142,7 +4187,7 @@ function transition(dir, neighborRoom) {
   // (Room 103's left/right already self-loop to 103; this gates the up→208 exit to building 2.) (#32)
   if (currentRoom === 103 && selectedItem !== SELECTED_COMPASS && dir !== 'down') neighborRoom = 103;
   enterDir = DIR_TO_PD[dir] || 0;     // NextRoomDirect — for HideGuards (which guard to remove)
-  setRoom(neighborRoom);              // (buildGuard reads enterDir during setRoom)
+  changeRoom(neighborRoom);              // (buildGuard reads enterDir during setRoom)
   enterDir = 0;
   let x = snake.x, y = snake.y;
   if (dir === 'right') x = ENTRY_RIGHT_X;
@@ -4309,7 +4354,7 @@ function openDoor(d) {
   if (d.type === 6 || d.type >= 7) { d.open = true; rebuildCollision(); return; }
   d.opening = true;
   d.openTotal = DOOR_OPEN_TICKS_BY_TYPE[d.type] || DOOR_OPEN_TICKS;
-  d.openTimer = d.openTotal;
+  d.openTimer = d.openTotal + DOOR_INIT_TICKS;
 }
 // Advance door animations and refresh the "was Snake inside last tick" latch.
 function updateDoors() {
@@ -4373,7 +4418,7 @@ function enterDoor(d) {
   if (d.dest >= 240) { enterElevator(d.dest); return; }   // dest >= 0xF0 -> SetElevatorPosY path
   const enteredId = d.id;
   const fromElevator = currentRoom >= 240;
-  setRoom(d.dest);                         // rebuilds activeDoors for the destination
+  changeRoom(d.dest);                         // rebuilds activeDoors for the destination
   if (fromElevator) snake.controlMod = CONTROL_NORMAL;    // SetPlayerInDoor: mode 0 on leaving an elevator
   // LocatePlayerEntry (nextroom.asm:307): IdDoorEnter 0x6B (door 107, the Big Boss room <-> escape
   // ladders) routes to SetLadderRoomEntry. Entering the ladder rooms (224-226) drops Snake into
@@ -4615,7 +4660,7 @@ const INTRO_BOUNCE = [2, 1, 0, -2, -2, -2, -3, -5, -7, -5, -3, -2];
 function startIntro() {
   setRoom(121);
   snake.x = 0xC0; snake.y = 0xB8;               // PlayerXdec/Ydec init (:8430-8433)
-  snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle';
+  snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle'; stopWalkAnim(1);
   snake.controlMod = CONTROL_NORMAL;
   // GS_StartGame: ClearScreen + InitGame — the music starts ("set Theme of Tara music",
   // Banks0123.asm:10305) while the screen is still BLACK; the shore appears only after
@@ -4639,7 +4684,7 @@ function introMove(dir, px) {
   snake.state = 'walk';
   // Called per ROM iteration (30Hz), not per tick — half WALK_TICKS keeps the stroke rate
   // matching the normal 60Hz walk animation.
-  if (++snake.animTimer >= WALK_TICKS / 2) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+  stepWalkAnim(WALK_TICKS / 2);
 }
 
 function introTick() {
@@ -4730,7 +4775,7 @@ function introTick() {
       // 0x0100 = 1.0 px per iteration. The old 1.5 cited an 0x0188 that does not exist. (#83)
       snake.y -= 1;
       snake.state = 'walk';
-      if (++snake.animTimer >= WALK_TICKS / 2) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+      stepWalkAnim(WALK_TICKS / 2);
       return;
     case 11:                                    // IntroScene12: the landing hop
       if (--introCnt <= 0) { introStatus = 12; return; }
@@ -4912,8 +4957,12 @@ function cameraTick() {
     // "blind spot" of the lens never applies to contact (user-reported).
     if (Math.abs(snake.y - c.y) < 8 && Math.abs(snake.x - c.x) < 12) {
       if (snake.invulnTimer === 0) damage(0x10);
-      c.status = 1; c.flashCnt = 0x20; c.moving = false;
-      raiseAlarm(currentRoom, true, 0x28);                 // camera: 0x28 — the surveillance centre calls guards
+      if (!swBoxOk()) continue;                            // ChkSeePlayer returns first for a still cardboard box
+      // Touch goes straight to GuardSetAlarm (chkdiscover.asm:50): the "!" beside the camera, the ROOM's alert
+      // level and respawn timer. Only the lens path below forces red + 28h. The music is red either way.
+      // SEE_PLAYER_F stays clear, so no red flashing: the alarm freezes it (RenderCamera, status 2).
+      c.status = 2; c.moving = false;
+      raiseAlarm(currentRoom, false, null, c);
       continue;
     }
     const eye = CAMERA_EYE[c.dir];
@@ -5034,8 +5083,11 @@ function drawCameras() {
     }
     // CamAlertAnim alternates the normal colour and red on bit 2 of the countdown.
     const red = c.status === 1 && (c.flashCnt & 4) !== 0;
+    // RenderCamera (camera.asm:148/203): in alert mode a camera that is not flashing is redrawn as a
+    // BACKGROUND tile at Y-8 and its sprites are hidden, so it does not get the sprite line.
+    const tile = !c.laser && c.status !== 1 && (alertMode || c.status === 2);
     ctx.drawImage(cameraImg, c.dir * 16, red ? 16 : 0, 16, 16,
-                  Math.round(c.x - 8), Math.round(c.y - 8), 16, 16);
+                  Math.round(c.x - 8), Math.round(c.y - 8) - (tile ? SPRITE_LINE : 0), 16, 16);
   }
   ctx.fillStyle = '#ff0000';
   // SprLaser decodes to a 2px column through the sprite centre (rows of 0x01|0x80 — pixels
@@ -5153,7 +5205,7 @@ function putInPrison() {
   stopAlert();
   captureGuards = [];
   captureFade = 0;
-  setRoom(165);
+  changeRoom(165);
   snake.x = 0x80; snake.y = 0x50;
   snake.dir = 'down'; snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL;
   gameState = 'play';
@@ -5199,7 +5251,7 @@ function drawCaptureFade() {
 // (GetElevatorRoomDat); then SetElevatorCtrl (:374): control mode 2, facing left.
 function enterElevator(room) {
   const prev = currentRoom;
-  setRoom(room);
+  changeRoom(room);
   const ed = elevatorsData ? elevatorsData[room] : null;
   const fl = ed ? ed.floors.find((f) => f.room === prev) : null;
   elevatorLimitUp = ed ? ed.up : 0x38;
@@ -5223,7 +5275,7 @@ function elevatorControl() {
   chkCtrlElevator();
   if (gameState === 'elevator') { snake.state = 'idle'; return; }   // riding: stand still
   const dir = currentDir();
-  if (dir !== 'left' && dir !== 'right') { snake.state = 'idle'; return; }
+  if (dir !== 'left' && dir !== 'right') { snake.state = 'idle'; stopWalkAnim(); return; }
   snake.dir = dir;
   const nx = snake.x + (dir === 'right' ? SPEED : -SPEED);
   if (!blocked(nx, snake.y, dir)) {            // ChkPlayerColl: walls stop him between floors (#150)
@@ -5232,7 +5284,7 @@ function elevatorControl() {
     if (snake.controlMod !== CONTROL_ELEVATOR) return;
   }
   snake.state = 'walk';
-  if (++snake.animTimer >= WALK_TICKS) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+  stepWalkAnim();
 }
 
 // ChkCtrlElevator (Banks0123.asm:9082): standing inside the cabin (X < 0x78) and holding an
@@ -5300,7 +5352,7 @@ function elevatorShaftExit() {
   const c = connections[String(currentRoom)];
   const next = c ? c[elevatorDir === 1 ? 'up' : 'down'] : null;
   if (next == null || !rooms.has(next)) { elevatorStatus = 1; return; }
-  setRoom(next);
+  changeRoom(next);
   const ed = elevatorsData ? elevatorsData[next] : null;
   elevatorLimitUp = ed ? ed.up : 0x38;
   elevatorLimitDown = ed ? ed.down : 0xB8;
@@ -5578,14 +5630,15 @@ let roomAlert = -1;           // RoomAlert — the room where the alarm was trig
 // current room's guard into the chase. Reinforcements (NumRespawnGuards, the RespawnInfo type and
 // its two spawn points) are live in respawnTick() — this comment claimed they were "deferred" long
 // after #128 implemented them.
-function raiseAlarm(room, forceRed, respawnSeed) {
+function raiseAlarm(room, forceRed, respawnSeed, seer) {
   if (alertMode) return;
   alertMode = true;
   // RedAlertFlag (red SIGN + reinforcements) is set by a RedAlertRooms bit OR a camera/laser. The
   // distinct Red Alert MUSIC (SetAlertMode5, setalert.asm:52-64), though, plays ONLY for a camera/
   // laser trigger — a plain guard sighting in a red-alert room still plays the normal Alert track. (#59)
   redAlertFlag = !!forceRed || devForceRed || redAlertBit(room);
-  redAlertMusic = !!forceRed || devForceRed;
+  redAlertMusic = !!forceRed || devForceRed || cameras.includes(seer);   // SetAlertMode: ID_CAMERA -> red alert music
+  if (seer) setAlertSign(seer, redAlertFlag);        // GuardSetAlarm: the guard that saw or heard Snake
   roomAlert = room;
   numRespawnGuards = (room === 216) ? 0 : highestCardOwned() + 3;   // SetAlertMode2/3/4 (card-based)
   // AlertRespawnTimer seed (SetAlertModeRespawn). Each trigger SOURCE supplies its own ROM seed:
@@ -5661,7 +5714,7 @@ function stopAlarm() {
   // the alarm cleared (and the global alias is whichever guard happens to be first, not the seer).
   for (const g of guards) {
     if (g.state !== 'alert') continue;
-    g.state = 'patrol'; g.waitTimer = 0; g.lookPhase = 0; g.animTimer = 0; g.walkPhase = 0;
+    g.state = 'patrol'; g.legTo = null; g.waitTimer = 0; g.lookPhase = 0; g.animTimer = 0; g.walkPhase = 0;
     // Re-home onto the patrol path so it doesn't try to walk back from an off-path chase position
     // (and can't cut through walls getting there).
     if (g.path && g.path.length) {
@@ -5697,7 +5750,7 @@ function makeGuard(g) {
     life: actorLife(g.id || ID_GUARD_SLOW),
     touchDmg: actorTouchDmg(g.id || ID_GUARD_SLOW),
     touched: false,                            // TOUCH_INFO bit 7 (set by chkTouchGuard each frame)
-    stunnedCnt: 0, punchesCnt: 0, alertIconTimer: 0,
+    stunnedCnt: 0, punchesCnt: 0,
     status: 'walk', counter: 0, moving: false, walkAwayDir: 'left',   // alert AI (guardalert.asm)
     // Sleepy guard (ChkSleepyGuard): cycles awake<->asleep on timers. Rooms 26/85/138 (InitGuard
     // sleepy-by-room) start AWAKE then doze (sleepAwake); room 140's ID_SLEEPING_SIGN guard starts asleep.
@@ -6001,11 +6054,16 @@ function lorryGuardExitDismiss() {
 // GuardSetAlarm4-7 (chkdiscover.asm:360-420): the "!" is a 16x16 BACKGROUND tile drawn once, beside the
 // guard's head: X+8 (the ROM's own "(!?)": always to the right) and Y-24, both rounded down to 8, with
 // Y >= BFh (wrapped) forced to 0. It stays there while he moves.
-function setAlertSign(g) {
-  g.alertIconTimer = ALERT_ICON_TICKS;
-  g.alertIconX = (Math.floor(g.x) + 8) & 0xF8;
+// There is only ONE sign (XY_AlertIcon / AlertIconTimer), drawn by the guard that RAISES the alarm:
+// GuardSetAlarm returns at once if AlertMode is already set. Being a tile on a room-wide timer, it stays
+// even if that guard is killed. Alarms from cameras, lasers and gunfire draw none.
+let alertSign = null;         // { x, y, red, timer }
+function setAlertSign(g, red) {
   const y = (Math.floor(g.y) - 24) & 0xF8;
-  g.alertIconY = y >= 0xBF ? 0 : y;
+  alertSign = { x: (Math.floor(g.x) + 8) & 0xF8, y: y >= 0xBF ? 0 : y, red, timer: ALERT_ICON_TICKS };
+}
+function chkEraseAlertSign() {                       // ChkEraseAlertSign (:12749), once per iteration
+  if (alertSign && (tickCounter & 1) === 0 && --alertSign.timer <= 0) alertSign = null;
 }
 function enterAlert(g) {
   if (lorryGuardExitDismiss()) {                 // ChkDismissGuard: this lorry soldier already left
@@ -6015,7 +6073,6 @@ function enterAlert(g) {
     return;
   }
   g.state = 'alert';
-  setAlertSign(g);
   // InitGuardAlert: face the player (GetDirToPlayer), commit Counter=0x14, then start in the
   // status-4 wait-check-alert beat (GuardWaitChkAlert) before the full chase.
   g.dir = dirToPlayer(g).far;
@@ -6079,7 +6136,7 @@ function updateGuardOne(guard) {
         // GuardSleeping -> ListenShotsChkTouch: a touch OR the noise of an exploding (unsuppressed)
         // shot wakes the guard and raises the alarm. Plain gun-fire noise still comes via
         // chkAlertTrigger (which sets the alarm, waking him through the AlertMode branch above).
-        guardWake(guard); raiseAlarm(currentRoom);
+        guardWake(guard); raiseAlarm(currentRoom, false, null, guard);
       } else if (guard.sentinel) {
         // Room 140's sleepers are SENTINELS: SentinelLogic (sentinel.asm) has no sleep timer, it only
         // runs ListenShotsChkTouch, so they never wake by themselves (snoringsymbol.asm says the same).
@@ -6113,10 +6170,9 @@ function updateGuardOne(guard) {
   // An alarm raised anywhere pulls this guard into the chase; LOS discovery raises the global alarm AND
   // alerts THIS guard (the seer), so the guard that actually spotted Snake is the one that reacts. (#110)
   if (alertMode && guard.state !== 'alert') enterAlert(guard);
-  else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom); enterAlert(guard); }
+  else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom, false, null, guard); enterAlert(guard); }
 
   if (guard.state === 'alert') {
-    if (guard.alertIconTimer > 0 && (tickCounter & 1) === 0) guard.alertIconTimer--;   // ChkEraseAlertSign, per iteration (#57)
     guardAlertLogic(guard);                 // GuardAlertLogic state machine (chase / shoot / avoid)
     return;
   }
@@ -6130,7 +6186,7 @@ function updateGuardOne(guard) {
   // the facing rotates. The alarm path transforms it into a normal chaser (handled above).
   if (guard.sentinel) {
     guard.stepping = false;
-    if (listenShotsChkTouch(guard)) { raiseAlarm(currentRoom); return; }   // SentinelLogic: noise/touch
+    if (listenShotsChkTouch(guard)) { raiseAlarm(currentRoom, false, null, guard); return; }   // SentinelLogic: noise/touch
     if ((tickCounter & 1) === 0 && --guard.sentinelWait <= 0) {
       guard.sentinelWait = sentinelRndWait();
       const dirs = guard.sentinelDirs && guard.sentinelDirs.length ? guard.sentinelDirs : [0, 3, 1, 2];
@@ -6154,22 +6210,35 @@ function updateGuardOne(guard) {
       guard.lookSaved = guard.dir;                           // PreviousDirection
       guard.dir = PATROL_TURN[guard.dir] || guard.dir;
       guard.waitTimer = GUARD_LOOK_TICKS; guard.lookPhase = 2;
-    } else {                                                 // GuardPatrolWait: restore facing + resume
-      guard.dir = guard.lookSaved || guard.dir; guard.lookPhase = 0;
+      return;
     }
-    return;
+    // GuardPatrolWait: restore facing + resume. It sets Moving, so MoveActor steps in this same iteration.
+    guard.dir = guard.lookSaved || guard.dir; guard.lookPhase = 0;
   }
-  const t = guard.path[guard.target];
-  const dx = t[0] - guard.x, dy = t[1] - guard.y;
-  if (Math.abs(dx) + Math.abs(dy) <= guard.speed) {
+  let t = guard.path[guard.target];
+  let dx = t[0] - guard.x, dy = t[1] - guard.y;
+  // On a ROM leg (one axis) the guard keeps its direction until ChkReachPoint (guard.asm:75) says so, once per
+  // iteration: left/up when the integer position reaches the point, but right/down only when it is PAST it
+  // (`sub / ret nc`). UpdateActorPath then puts him back on the point and MoveActor takes the first step of the
+  // next leg in the same iteration.
+  if (guard.legTo !== guard.target) {
+    if ((tickCounter & 1) !== 0) { guard.stepping = true; return; }   // set off on an iteration, not halfway one
+    guard.legTo = guard.target;
+    guard.straight = dx === 0 || dy === 0;
+    if (guard.straight) guard.dir = setDirToPoint(guard.x, guard.y, t[0], t[1]);
+  }
+  const reached = !guard.straight ? Math.abs(dx) + Math.abs(dy) <= guard.speed
+    : (tickCounter & 1) === 0 && (guard.dir === 'right' ? Math.floor(guard.x) > t[0] : guard.dir === 'down' ? Math.floor(guard.y) > t[1]
+                                : guard.dir === 'left' ? Math.floor(guard.x) <= t[0] : Math.floor(guard.y) <= t[1]);
+  if (reached) {
     guard.x = t[0]; guard.y = t[1];
     guard.target = (guard.target + 1) % guard.path.length;
     // SetDirToPoint: face the NEW destination, so the look (if any) holds that facing first.
-    const nt = guard.path[guard.target];
-    if (nt[0] !== guard.x || nt[1] !== guard.y) guard.dir = setDirToPoint(guard.x, guard.y, nt[0], nt[1]);
+    t = guard.path[guard.target]; dx = t[0] - guard.x; dy = t[1] - guard.y;
+    guard.legTo = guard.target; guard.straight = dx === 0 || dy === 0;
+    guard.dir = setDirToPoint(guard.x, guard.y, t[0], t[1]);
     // ChkWaitPathPoint (`ld a,r; rra; ret nc`): ~50% chance to NOT stop and keep walking; else stop+look.
-    if (Math.random() < 0.5) { guard.lookPhase = 1; guard.waitTimer = GUARD_LOOK_TICKS; }
-    return;
+    if (Math.random() < 0.5) { guard.lookPhase = 1; guard.waitTimer = GUARD_LOOK_TICKS; return; }
   }
   // ROM guards NEVER move diagonally — GuardsInfo scripts walk one axis at a time. The
   // waypoint homing must do the same: COMMIT to the current axis until it's exhausted,
@@ -6177,16 +6246,19 @@ function updateGuardOne(guard) {
   // staircasing into a visual diagonal.)
   const ax = Math.abs(dx), ay = Math.abs(dy);
   const horiz = guard.dir === 'left' || guard.dir === 'right';
-  const stepDir = (horiz && ax > 0) || ay === 0 ? (dx < 0 ? 'left' : 'right')
+  const stepDir = guard.straight ? guard.dir
+                : (horiz && ax > 0) || ay === 0 ? (dx < 0 ? 'left' : 'right')
                                                 : (dy < 0 ? 'up' : 'down');
   guard.dir = stepDir;
   // never overshoot the axis (a fractional-speed remainder would re-trigger the flip)
-  const step = Math.min(guard.speed, (stepDir === 'left' || stepDir === 'right') ? ax : ay);
+  const step = guard.straight ? guard.speed : Math.min(guard.speed, (stepDir === 'left' || stepDir === 'right') ? ax : ay);
   const nx = guard.x + DELTA[stepDir].dx * step, ny = guard.y + DELTA[stepDir].dy * step;
   // Patrol is collision-checked too (same probes as Snake), so a guard can never cross a solid the
   // player can't — even if it ended up off its path (e.g. after the alarm calmed down). If the step is
   // blocked, aim at the next waypoint instead of beelining through the wall.
-  if (guardBlocked(nx, ny, stepDir)) { guard.target = (guard.target + 1) % guard.path.length; return; }
+  // (The last pixel past the point is exempt: the ROM's patrol has no collision test.)
+  const toGo = DELTA[stepDir].dx * dx + DELTA[stepDir].dy * dy;
+  if (toGo > guard.speed && guardBlocked(nx, ny, stepDir)) { guard.target = (guard.target + 1) % guard.path.length; return; }
   guard.x = nx; guard.y = ny;
   guard.stepping = true;
   if (++guard.animTimer >= GUARD_WALK_TICKS) { guard.animTimer = 0; guard.walkPhase ^= 1; }
@@ -6660,7 +6732,7 @@ function drawBoss() {
 function swGoToSwitch(g) { g.swStatus = 2; g.dir = 'left'; g.moving = true; }
 function swAlarm(g) {
   raiseAlarm(currentRoom);
-  setAlertSign(g);                                      // DrawAlertSign flash
+  setAlertSign(g, false);                               // GuardSwAlarm: `ld h,0` = always the normal sign
   g.swStatus = 6; g.swWait = 0x0F; g.dir = snake.x < g.x ? 'left' : 'right';
 }
 // GuardSwChkBox: the cardboard box hides Snake from the switch guard only while STILL — a MOVING box
@@ -7158,7 +7230,7 @@ function restart() {
     // checkpoint-time Life — and only zeroes DamageDelayTimer. NO refill: Snake resumes at the
     // (possibly damaged) life he had when he crossed into the checkpoint room. (#36)
     snake.invulnTimer = 0;                   // zero DamageDelayTimer (restoreProgress kept snake.life)
-    snake.animTimer = 0; snake.walkPhase = 0; snake.punchTimer = 0;
+    stopWalkAnim(); snake.punchTimer = 0;
     poisoned = false; escaped = false;       // the continue clears Poisoned (DamageDelayTimer=0)
     stopAlarm();
     startAreaMusic();
@@ -7170,7 +7242,7 @@ function restart() {
   if (introCheckpoint) { snake.x = introCheckpoint.x; snake.y = introCheckpoint.y; snake.dir = 'up'; }
   else { snake.x = SPAWN_X; snake.y = SPAWN_Y; snake.dir = 'down'; }
   snake.state = 'idle';
-  snake.animTimer = 0; snake.walkPhase = 0; snake.punchTimer = 0;
+  stopWalkAnim(); snake.punchTimer = 0;
   snake.maxLife = RANK_MAX_LIFE[snake.class];
   snake.life = snake.maxLife; snake.invulnTimer = 0;
   snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL;   // back to walk (mode 0)
@@ -7264,8 +7336,6 @@ function playDead() {
 // drawn upright in his frozen pose (the bounce comes from his shifted Y); a dead guard is
 // already gone (guard === null). The "!" alert icon sits above an alerted guard.
 function drawGuard() {
-  for (const g of guards)                  // background tile in the ROM: under every sprite
-    if (g.state === 'alert' && g.alertIconTimer > 0 && gameState !== 'dead') drawAlertIcon(g);
   for (const g of guards) drawGuardOne(g);
 }
 // Recolour guard.png for a room's sprite palette (ROM SetSprPal): the sheet is baked with ONE
@@ -7339,11 +7409,12 @@ function drawCollisionOverlay() {
       if (c.solid[ty * c.width + tx]) ctx.fillRect(tx * 8, ty * 8, 8, 8);
 }
 
-function drawAlertIcon(g) {
-  const x = g.alertIconX, y = g.alertIconY;
-  const icon = redAlertFlag ? (alertIconRed || alertIcon) : alertIcon;   // red sign for a red alert
+function drawAlertSign() {
+  if (!alertSign) return;
+  const { x, y, red } = alertSign;
+  const icon = red ? (alertIconRed || alertIcon) : alertIcon;   // red sign for a red alert
   if (icon) { ctx.drawImage(icon, x, y); return; }                       // decoded "!", see setAlertSign
-  ctx.fillStyle = redAlertFlag ? '#ff0000' : '#ff3030';
+  ctx.fillStyle = red ? '#ff0000' : '#ff3030';
   ctx.fillRect(x + 7, y + 2, 3, 7);
   ctx.fillRect(x + 7, y + 11, 3, 3);
 }
@@ -7792,6 +7863,7 @@ function drawBullets() {
 }
 
 function update() {
+  if (roomLoadTicks > 0) { roomLoadTicks--; return; }   // loading: not even TickCounter runs
   tickCounter = (tickCounter + 1) & 0xff;   // TickCounter — bit 0 drives the red damage flash
   if (gameState === 'title') { titleTick(); return; }      // the boot sequence (GameStatus 0/1)
   if (gameState === 'menu') { menuTick(); return; }   // equipment menu open (GameMode 2/3): play paused
@@ -7802,6 +7874,9 @@ function update() {
   // GAME_MODE_OPEN_DOOR (enterdoor.asm:53): while a door the player walked/punched into erases, the
   // whole game is paused (it is not GS_Playing) — only the door animates — until SetDoorOpen. (#105)
   if (gameState === 'opendoor') {
+    // GS_DemoPlay (Banks0123.asm:10212) runs DemoControler every iteration, whatever the GameMode: the recorded
+    // controls go on while the door opens.
+    if (demoActive && (tickCounter & 1) === 0) { demoControlTick(); if (!demoActive) return; }
     updateDoors();
     if (!activeDoors.some((d) => d.opening && d.playerOpening)) gameState = 'play';   // SetDoorOpen -> resume
     return;
@@ -7832,6 +7907,7 @@ function update() {
     return;
   }
 
+  chkEraseAlertSign();    // EnemiesLogic (:12613) runs it before the actors
   flushRoomEntryInit();   // SetupEnemyRoom, now that Snake sits at the room's entry point (#113)
   updateDoors();   // advance door open animations + refresh the enter latch
   // DamageDelayTimer: PlayModeLogic decrements it once per ROM ITERATION (Banks0123.asm:12154), not per
@@ -8049,10 +8125,10 @@ function normalControl() {
     }
     // Walk animation advances whether or not a wall blocks the step.
     snake.state = 'walk';
-    if (++snake.animTimer >= WALK_TICKS) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+    stepWalkAnim();
   } else {
     snake.state = 'idle';
-    snake.animTimer = 0;
+    stopWalkAnim();
   }
 }
 
@@ -8062,7 +8138,7 @@ function enterLadderRoom() {
   snake.controlMod = CONTROL_LADDER_WALK;
   snake.anim = ANIM_NORMAL;
   snake.x = LADDER_ENTRY_X; snake.y = LADDER_WALK_FLOOR_Y; snake.dir = 'left';
-  snake.state = 'idle'; snake.animTimer = 0; snake.walkPhase = 0;
+  snake.state = 'idle'; stopWalkAnim();
 }
 
 // LaddersWalk (mode 6): move left/right on the floor; Up on a ladder tile starts a climb.
@@ -8073,9 +8149,9 @@ function laddersWalk() {
     const nx = snake.x + DELTA[dir].dx * SPEED;
     if (!blocked(nx, snake.y, dir)) snake.x = Math.max(0, Math.min(VIEW_W - 1, nx));
     snake.state = 'walk';
-    if (++snake.animTimer >= WALK_TICKS) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+    stepWalkAnim();
   } else {
-    snake.state = 'idle'; snake.animTimer = 0;
+    snake.state = 'idle'; stopWalkAnim();
   }
   chkStartClimb();
   if (snake.controlMod !== CONTROL_LADDER_CLIMB) snake.anim = ANIM_NORMAL;
@@ -8104,9 +8180,10 @@ function laddersClimb() {
     snake.dir = dir;
     snake.y += DELTA[dir].dy * LADDER_CLIMB_SPEED;
     snake.state = 'walk';
-    if (++snake.animTimer >= WALK_TICKS) { snake.animTimer = 0; snake.walkPhase ^= 1; }
+    stepWalkAnim();
   } else {
     snake.state = 'idle';
+    snake.animTimer = WALK_LEAD;     // SetSprLadder: only the counter resets, the climbing frame stays
   }
   chkExitLadders();
   if (snake.controlMod !== CONTROL_LADDER_CLIMB) return;   // stepped off onto the floor
@@ -8145,7 +8222,7 @@ function chkLadderLimits() {
 function ladderToRoom(dir) {
   const next = neighbor(dir);
   if (next == null) { snake.y = dir === 'up' ? LADDER_TOP_Y : LADDER_BOTTOM_Y - 1; return; }
-  setRoom(next);
+  changeRoom(next);
   snake.y = dir === 'up' ? LADDER_BOTTOM_Y - 2 : LADDER_TOP_Y + 2;   // enter at the opposite edge
   snake.controlMod = CONTROL_LADDER_CLIMB;
   snake.anim = ANIM_LADDER;
@@ -8278,7 +8355,8 @@ function endingExplosionTick() {
 // which set `snake.anim` and add the corresponding atlas frames.
 function playerSpriteKey() {
   switch (snake.anim) {
-    case ANIM_LADDER:     return snake.walkPhase ? 'ladder-2' : 'ladder-1';   // climb frames
+    case ANIM_LADDER:     return snake.walkPhase === 0 ? 'ladder-2' : 'ladder-1';   // SetSprLadder3: PlayerFrameNum & 1 (phase 0 = frame 1)
+        // climb frames
     case ANIM_PARACHUTE:  return 'parachute-fall';   // SetSprParachute: player sprite 36 (no gun)
     case ANIM_WATER:      return 'water-' + snake.dir;                        // shallow wading (per direction)
     case ANIM_DEEP_WATER: return (tickCounter & 8) ? 'deepwater-2' : 'deepwater-1';  // SetSprDeepWater: every 4 iterations, moving or not
@@ -8288,7 +8366,7 @@ function playerSpriteKey() {
       // SetSprWalk4: armed frames whenever a weapon is held (SelectedWeapon != 0), except the plastic
       // bomb (5) / land mine (6). The armed pose is the same for every gun.
       const pre = (selectedWeapon !== 0 && selectedWeapon !== 5 && selectedWeapon !== 6) ? 'armed-' : '';
-      if (snake.state === 'walk')  return pre + snake.dir + (snake.walkPhase ? '-walk2' : '-walk1');
+      if (snake.state === 'walk')  return pre + snake.dir + ['-walk1', '-walk2', '-idle'][snake.walkPhase];
       return pre + snake.dir + '-idle';
     }
   }
@@ -8609,12 +8687,12 @@ function drawBinoculars() {
   // items and doors are NOT wiped (RenderRoom/AddRoomItems/DrawDoors run before the erase), so
   // only the actor passes are gated here. (Was: home-room guards visible in the idle view — issue #87.)
   if (show) {
-    drawCameras(); drawPowerSwitchFloor(); drawBridges(); drawBoss(); drawScorpions(); drawMines();
-    drawElevRelief(); drawBarrels(); drawJetpacks(); drawDogs(); drawDuck(); drawMidBosses(); drawHindD();
-    drawBigBoss(); drawFakeMadnar(); drawGuard(); drawPrisoner();
+    drawPowerSwitchFloor(); drawMines(); drawHindDBody();
+    asSprites(drawCameras, drawBridges, drawBoss, drawScorpions, drawElevRelief, drawBarrels, drawJetpacks,
+              drawDogs, drawDuck, drawMidBosses, drawHindD, drawBigBoss, drawFakeMadnar, drawGuard, drawPrisoner);
   }
   activeDoors = sd; roomItems = si; setRoomActors(sa); currentRoom = sr;
-  drawBinocReticle();
+  asSprites(drawBinocReticle);                     // BinocularSprAtt: 4 sprites
   // txtTelescope 0C420h -> X=0x20 (32), Y=0xC4 (196): the banner sits in the bottom strip, not the
   // room view (PrintTextXY; word is 0xYYXX, calibrated against txtLife 0xC110 -> (16,193)).
   drawText('TELESCOPE MODE', 32, 196);
@@ -8756,7 +8834,38 @@ function drawRadioScreen() {
   drawTextWindow();
 }
 
+function drawSnake() {
+  // Snake's frame. While the post-hit i-frame timer is non-zero, the sprite flashes red on alternate
+  // ITERATIONS (2 ticks each) — SetSnakeSprCol (Banks0123.asm:5489): TickCounter bit 0 == 0 -> SnakeAttrDamage
+  // (the red "damage-" frame), else normal colours. Gated only on the timer, so it covers every damage
+  // source (guard contact, bullets, deep-water drain). The ROM never hides the sprite — no blink.
+  const a = assets.atlas;
+  const dead = gameState === 'dead';
+  const key = dead ? deadFrameKey() : playerSpriteKey();
+  const flash = !dead && snake.invulnTimer > 0 && (tickCounter & 2) === 0;   // red on even iterations
+  const drawKey = flash ? ('damage-' + key) : key;
+  const f = a.frames[drawKey] || a.frames[key] || a.frames[snake.dir + '-idle'];
+  if (f) {
+    const fw = a.frameWidth, fh = a.frameHeight;
+    const dx = Math.round(snake.x - a.anchorX);
+    const dy = Math.round(snake.y - a.anchorY);
+    ctx.drawImage(assets.sheet, f.x, f.y, fw, fh, dx, dy, fw, fh);
+  }
+}
+
+// Runs draw passes whose graphics are VDP sprites in the ROM, on the display line the VDP gives them.
+function asSprites(...passes) {
+  ctx.save();
+  ctx.translate(0, SPRITE_LINE);
+  for (const p of passes) p();
+  ctx.restore();
+}
+
 function draw() {
+  if (roomLoadTicks > 0) {                        // DisableScreen (InitRoom3): the whole screen is off, HUD too
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
+    return;
+  }
   if (gameState === 'title') { drawTitle(); return; }
   if (gameState === 'gameover') { drawGameOver(); return; }
   if (gameState === 'menu') { drawMenu(); return; }
@@ -8795,48 +8904,35 @@ function draw() {
   drawPitfalls();                                 // the holes sit under everything
   drawDoors();
   drawLasers();                                   // beams under the sprites, goggles only
-  drawElevator();                                 // the cabin, in elevator rooms
-  drawCameras();                                  // wall cameras + live laser shots
   drawPowerSwitchFloor();                         // the live electric tiles' pulse
   drawDestroyedPowerSwitch();                     // ChkDrawDestroyPS: the wrecked switch
-  drawBridges();                                  // the roof walkways (under the actors)
-  drawBoss();                                     // Machine Gun Kid (room 20)
-  drawScorpions();                                // the desert wildlife
   drawMines();                                    // buried mines (revealed by the detector)
-  drawElevRelief();                               // room 3's relief guard walking in
-  drawBarrels();                                  // the rolling barrels
-  drawJetpacks();                                 // the jetpack guards
-  drawDogs();                                     // the dogs wing
-  drawDuck();                                     // Coward Duck + boomerangs
-  drawMidBosses();                                // Tank / Bulldozer / Arnolds / Fire Trooper
-  drawHindD();                                    // Hind D (room 50)
-  drawBigBoss();                                  // Big Boss (room 119)
-  drawFakeMadnar();                               // the room-189 trap
-  drawGuard();
-  drawPrisoner();
-  drawBullets();
-  drawPlayerShots();
-  drawGasClouds();                                // the gas-room ambience drifts over actors
-  drawGrenadeTarget();                            // the grenade-launcher aim crosshair
+  drawHindDBody();                                // Hind D (room 50): the helicopter itself is tiles
+  drawAlertSign();                                // GuardSetAlarm's "!" tile
+  asSprites(
+    drawElevator,                                 // the cabin, in elevator rooms
+    drawCameras,                                  // wall cameras + live laser shots
+    drawBridges,                                  // the roof walkways (under the actors)
+    drawBoss,                                     // Machine Gun Kid (room 20)
+    drawScorpions,                                // the desert wildlife
+    drawElevRelief,                               // room 3's relief guard walking in
+    drawBarrels,                                  // the rolling barrels
+    drawJetpacks,                                 // the jetpack guards
+    drawDogs,                                     // the dogs wing
+    drawDuck,                                     // Coward Duck + boomerangs
+    drawMidBosses,                                // Tank / Bulldozer / Arnolds / Fire Trooper
+    drawHindD,                                    // Hind D's rotors / explosion
+    drawBigBoss,                                  // Big Boss (room 119)
+    drawFakeMadnar,                               // the room-189 trap
+    drawGuard,
+    drawPrisoner,
+    drawBullets,
+    drawPlayerShots,
+    drawGasClouds,                                // the gas-room ambience drifts over actors
+    drawGrenadeTarget,                            // the grenade-launcher aim crosshair
+    drawSnake,
+    drawCaptureGuards);                           // the scripted capture-scene guards (over the play actors)
 
-  // Snake's frame. While the post-hit i-frame timer is non-zero, the sprite flashes red on alternate
-  // ITERATIONS (2 ticks each) — SetSnakeSprCol (Banks0123.asm:5489): TickCounter bit 0 == 0 -> SnakeAttrDamage
-  // (the red "damage-" frame), else normal colours. Gated only on the timer, so it covers every damage
-  // source (guard contact, bullets, deep-water drain). The ROM never hides the sprite — no blink.
-  const a = assets.atlas;
-  const dead = gameState === 'dead';
-  const key = dead ? deadFrameKey() : playerSpriteKey();
-  const flash = !dead && snake.invulnTimer > 0 && (tickCounter & 2) === 0;   // red on even iterations
-  const drawKey = flash ? ('damage-' + key) : key;
-  const f = a.frames[drawKey] || a.frames[key] || a.frames[snake.dir + '-idle'];
-  if (f) {
-    const fw = a.frameWidth, fh = a.frameHeight;
-    const dx = Math.round(snake.x - a.anchorX);
-    const dy = Math.round(snake.y - a.anchorY);
-    ctx.drawImage(assets.sheet, f.x, f.y, fw, fh, dx, dy, fw, fh);
-  }
-
-  drawCaptureGuards();  // the scripted capture-scene guards (over the play actors)
   ctx.restore();        // end the lorry shake translate
   renderHud();
   drawTextWindow();   // text window over the scene (GAME_MODE_TEXT_BOX)
@@ -8855,8 +8951,8 @@ function drawEnding() {
     const a = assets.atlas;
     const key = endingStatus <= 1 ? ((tickCounter & 8) ? 'down-walk2' : 'down-walk1') : 'up-idle';
     const f = a.frames[key];
-    if (f) ctx.drawImage(assets.sheet, f.x, f.y, a.frameWidth, a.frameHeight,
-      Math.round(snake.x - a.anchorX), Math.round(snake.y - a.anchorY), a.frameWidth, a.frameHeight);
+    if (f) asSprites(() => ctx.drawImage(assets.sheet, f.x, f.y, a.frameWidth, a.frameHeight,
+      Math.round(snake.x - a.anchorX), Math.round(snake.y - a.anchorY), a.frameWidth, a.frameHeight));
   }
   if (endingStatus === 0) {                                    // DrawDestrucTimer (the final count)
     const s = String(Math.max(0, endingTimer)).padStart(4, '0');
@@ -9014,7 +9110,7 @@ function drawDoors() {
     const unlit = DARK_ROOMS.has(d.room) && selectedItem !== SELECTED_FLASHLIGHT;
     const dImg = (unlit && d.darkImg) || (infrared && d.gogglesImg) || d.img;
     const s = d.srect, shear = d.shear;
-    const prog = d.opening ? 1 - d.openTimer / (d.openTotal || DOOR_OPEN_TICKS) : 0;  // 0 closed .. 1 open
+    const prog = d.opening ? Math.max(0, 1 - d.openTimer / (d.openTotal || DOOR_OPEN_TICKS)) : 0;  // 0 closed .. 1 open
 
     // Visual bounding box (sheared doors are taller than their footprint).
     const vb = { x: s.x, y: s.y, w: s.w, h: s.h + Math.abs(shear) * s.w };

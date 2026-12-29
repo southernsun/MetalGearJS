@@ -19,6 +19,28 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.0 — 2026-12-29
+
+Found by comparing the game frame by frame with a video of the original, then checked against the disassembly.
+
+### Added
+- **Room changes go black while the room loads**, as on the MSX: about 0.4 seconds, or 0.6 to 1.4 seconds when the
+  new room uses different tiles. The game stands still meanwhile and the sound continues.
+
+### Fixed
+- **Sprites are 1 pixel lower.** The MSX2 shows sprites one line below their stored position. Applies to all
+  characters, shots and explosions, not to the background.
+- **Snake's walk starts like the original:** he keeps his standing pose for the first 8 frames.
+- **One "!" sign.** Only the guard who raises the alarm shows it, and it stays even if he is killed. Gunfire,
+  lasers and a camera seeing you show none.
+- **Doors open at the original speed**, which is half as fast as before. The demo's recorded controls now keep
+  running while a door opens.
+- **Guards turn like the original** at the points of their route: walking right or down they go one step past it,
+  and they no longer flash a standing pose there.
+- **Tank and Arnolds:** the tank's tracks and the Arnolds' legs no longer move while they stand still.
+- **Touching a camera** shows the "!", uses the room's own alarm level and freezes the camera without flashing. A
+  still cardboard box prevents the alarm.
+
 ## 0.12.2 — 2026-12-29
 
 ### Fixed

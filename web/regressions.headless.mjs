@@ -99,10 +99,36 @@ const test = `;(function () {
     C('jetpack: the shadow waits on the ground at takeoff, then follows at Y+30', s1 === (jetpacks[0].x - 8) + ',' + y0 && pos(shadowSheet) === (jetpacks[0].x - 8) + ',130', s1 + ' | ' + pos(shadowSheet));
     jetpacks[0].dying = 0; __draws.length = 0; drawJetpacks();
     C('jetpack: he explodes at Y-24', pos(explosionSSheet) === (jetpacks[0].x - 8) + ',76', pos(explosionSSheet)); jetpacks = [];
-    enter(4); { const g = guards[0]; alertIcon = { tag: '!' }; g.x = 101; g.y = 102; alertMode = true; roomAlert = 4; enterAlert(g); g.x = 120; __draws.length = 0; drawGuard();
-      const i = __draws.findIndex((q) => q[1] === alertIcon), k = __draws.findIndex((q) => q[1] === guardSheet);
-      C('the ! is a fixed tile at (X+8, Y-24) rounded to 8, under the sprites', pos(alertIcon) === '104,72' && i >= 0 && i < k, pos(alertIcon));
-      g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', g.alertIconY === 0); } }
+    enter(4); { const g = guards[0]; alertIcon = { tag: '!' }; g.x = 101; g.y = 102; raiseAlarm(4, false, null, g); enterAlert(g); g.x = 120; __draws.length = 0; drawAlertSign();
+      C('the ! is a fixed tile at (X+8, Y-24) rounded to 8', pos(alertIcon) === '104,72', pos(alertIcon));
+      guards.length = 0; __draws.length = 0; drawAlertSign();
+      C('the ! stays when its guard is killed', pos(alertIcon) === '104,72');
+      g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', alertSign.y === 0);
+      enter(4); alertSign = null; raiseAlarm(4, false, 0x5A); C('gunfire raises the alarm without a !', alertMode && !alertSign); } }
+  // Touching a camera: GuardSetAlarm draws the ! and takes the room's alert level, with the red alert music
+  { enter(14); alertSign = null; const c = { x: 100, y: 100, dir: 1, life: 1, status: 0, wait: 99, moving: false }; cameras = [c];
+    snake.x = 100; snake.y = 100; snake.invulnTimer = 9; tickCounter = 0; cameraTick();
+    C('touching a camera: ! beside it, red music, the room decides red or not', alertSign && alertSign.x === 104 && alertSign.y === 72 && c.status === 2 && redAlertMusic && redAlertFlag === redAlertBit(14), JSON.stringify(alertSign)); cameras = []; alertSign = null; }
+  // Walk start, measured frame by frame in a video of the original and in SetSprIdle/SetSprWalk2
+  { enter(1); guards.length = 0; selectedWeapon = 0; snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL; snake.x = 56; snake.y = 176; snake.dir = 'up'; normalControl();
+    held.add('dir:up'); dirRecency.push('up'); const keys = []; for (let i = 0; i < 46; i++) { normalControl(); keys.push(playerSpriteKey()); }
+    const run = (k, a, b) => keys.slice(a, b).every((q) => q === 'up-' + k);
+    C('Snake keeps the standing frame for 8 ticks, then 12 per walk frame', run('idle', 0, 8) && run('walk1', 8, 20) && run('walk2', 20, 32) && run('walk1', 32, 44), keys.join());
+    { const a = snake.anim, p = snake.walkPhase; snake.anim = ANIM_LADDER; const k = [2, 0, 1].map((v) => { snake.walkPhase = v; return playerSpriteKey(); }); snake.anim = a; snake.walkPhase = p;
+      C('ladder: the first step already changes the climbing frame', k.join() === 'ladder-1,ladder-2,ladder-1', k.join()); }
+    held.clear(); dirRecency.length = 0; normalControl(); C('...and stops on the standing frame', playerSpriteKey() === 'up-idle'); }
+  // Path points (ChkReachPoint): in a video of the original, room 2's guard shows X 71 72 73 73 74 at the point X = 72
+  { enter(4); guards.length = 0; const walk = (path, x, y, dir, n) => { const g = makeGuard({ x, y, dir, speed: 0.5, path }); g.target = 1; guards.push(g); guard = g;
+      snake.x = 20; snake.y = 180; const r = Math.random; Math.random = () => 0.9; const out = [];
+      for (let i = 0; i < n * 2; i++) { tickCounter = i; updateGuardOne(g); if (i & 1) out.push(g.x + ',' + g.y); if (!g.stepping) out.push('stood'); } Math.random = r; guards.length = 0; return out.join(' '); };
+    const a = walk([[69, 48], [72, 48], [80, 48]], 69, 48, 'right', 6), b = walk([[75, 48], [72, 48], [72, 40]], 75, 48, 'left', 5);
+    C('a guard walking right turns one pixel past the point, back on it, without standing', a === '70,48 71,48 72,48 73,48 73,48 74,48', a);
+    C('a guard walking left turns on the point itself', b === '74,48 73,48 72,48 72,47 72,46', b); }
+  // Room change: the screen is off and the game stands still while the room loads
+  { enter(4); rooms.set(1, { image: null }); rooms.set(8, { image: null }); rooms.set(138, { image: null }); let t = 0; const load = (a, b) => { currentRoom = a; changeRoom(b); return roomLoadTicks; };
+    C('room load: 26 ticks with the same tileset', load(4, 8) === 26, roomLoadTicks); C('room load: 64 ticks into tileset 4', roomTileset(138) !== roomTileset(8) ? load(8, 138) === ROOM_LOAD_TILESET[roomTileset(138)] : false, roomLoadTicks);
+    C('room load times are whole iterations', [ROOM_LOAD_SAME, ...ROOM_LOAD_TILESET].every((v) => v % 2 === 0));
+    const t0 = tickCounter, n = roomLoadTicks; for (let i = 0; i < n; i++) update(); C('no game logic runs while loading', tickCounter === t0 && roomLoadTicks === 0); }
 
   // #16 looping tracks skip their intro
   { musicLoops = __A('music-loops.json'); assets.taraBuf = { id: 'tara' }; MUSIC_LOOP_KEYS.clear();
@@ -167,7 +193,7 @@ const test = `;(function () {
     C('#21 the 14h wait before the chase lasts 40 ticks', n >= 39 && n <= 40, 'n=' + n); }
 
   // #57 / #58 / stun
-  enter(4); { const g = guards[0]; alertMode = true; roomAlert = 4; enterAlert(g); const n = ticksWhile(() => g.alertIconTimer > 0, () => updateGuardOne(g));
+  enter(4); { const g = guards[0]; tickCounter = 1; raiseAlarm(4, false, null, g); enterAlert(g); const n = ticksWhile(() => alertSign, () => chkEraseAlertSign());
     C('#57 the ! sign lasts 10h iterations = 32 ticks', n >= 31 && n <= 32, 'n=' + n); }
   enter(4); { const g = guards[0]; let last = g.walkPhase, at = []; for (let i = 1; i <= 70; i++) { step(); updateGuardOne(g); if (g.walkPhase !== last) { at.push(i); last = g.walkPhase; } }
     C('#58 a patrol guard swaps walk frames every 8 iterations = 16 ticks', at.length >= 3 && at[1] - at[0] === 16 && at[2] - at[1] === 16, at.join()); }

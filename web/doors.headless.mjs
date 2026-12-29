@@ -60,7 +60,7 @@ const test = `
     snake.x = 208; snake.y = 176; snake.dir = 'down'; snake.anim = ANIM_NORMAL;
     held.clear(); held.add('dir:down'); pushRecency('down');
     const d = activeDoors.find(x => x.id === 4);
-    for (let i = 0; i < 50 && !d.open; i++) { normalControl(); updateDoors(); }   // per-type open up to 36 ticks (#105)
+    for (let i = 0; i < 90 && !d.open; i++) { normalControl(); updateDoors(); }   // per-type open up to 74 ticks (#105)
     held.clear();
     return d;
   }
@@ -287,10 +287,10 @@ const test = `
 
   // --- #105: door-open animation length is PER-TYPE (EraseDoor counts), not a flat 18 ---
   openDoor(nd);                                          // the type-1 north door
-  __check('#105 north (type 1) opens over 25 ticks', nd.opening && nd.openTotal === 25 && nd.openTimer === 25);
+  __check('#105 north (type 1) opens over 25 iterations = 50 ticks, after one of InitOpenDoor', nd.opening && nd.openTotal === 50 && nd.openTimer === 52);
   doorsData['998'] = [{ id: 0xAB, type: 3, lock: 0, dest: 0, x: 50, y: 50 }];
   buildDoors(998); const wd = activeDoors.find(x => x.id === 0xAB); openDoor(wd);
-  __check('#105 west (type 3) opens over 36 ticks', wd.openTotal === 36);
+  __check('#105 west (type 3) opens over 36 iterations = 72 ticks', wd.openTotal === 72);
 
   // --- #105: a card door opened by the player pauses the world (GAME_MODE_OPEN_DOOR) until it erases ---
   assets.collision = __coll7; currentRoom = 7; gameState = 'play'; demoActive = false;
@@ -300,15 +300,15 @@ const test = `
   items.set(SELECTED_CARD4, 0x34); selectedItem = SELECTED_CARD4;
   snake.x = 208; snake.y = 176; snake.dir = 'down'; snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL;
   held.clear(); held.add('dir:down'); pushRecency('down');
-  const sd = activeDoors.find(x => x.id === 4);          // the lock-5 SOUTH door (type 2 -> 33 ticks)
+  const sd = activeDoors.find(x => x.id === 4);          // the lock-5 SOUTH door (type 2 -> 33 iterations)
   let froze = false, frozenX = null, frozenFrames = 0;
-  for (let i = 0; i < 120 && !(froze && gameState === 'play'); i++) {
+  for (let i = 0; i < 200 && !(froze && gameState === 'play'); i++) {
     update();
     if (gameState === 'opendoor') { if (!froze) { froze = true; frozenX = snake.x; } frozenFrames++; }
   }
   __check('#105 a card-door open enters GAME_MODE_OPEN_DOOR (the world freezes)', froze);
-  __check('#105 the freeze lasts the type-2 erase count (~33 ticks)',
-    frozenFrames >= 30 && frozenFrames <= 36, 'frames=' + frozenFrames);
+  __check('#105 the freeze lasts the type-2 erase count (33 + 1 iterations = 68 ticks)',
+    frozenFrames >= 65 && frozenFrames <= 69, 'frames=' + frozenFrames);
   __check('#105 Snake does not move during the freeze, and the door ends OPEN, back in play',
     snake.x === frozenX && sd.open === true && gameState === 'play');
   held.clear();

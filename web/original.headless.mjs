@@ -1,0 +1,30 @@
+// Plays every room for up to 300 steps with random keys, weapons and items, and checks each step against a recording of the
+// ORIGINAL game (Tools/z80/golden.gz: checksums only). It needs no game file. When a step differs, `node Tools/z80/run.mjs
+// --rooms N --seeds S` shows what: it plays the original beside our game. See docs/tools/z80-compare.md.
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { readGolden } from '../Tools/z80/golden.mjs';
+
+const PARTS = 6;
+if (process.argv[2]) {
+  const { replay, randomKeys, checksum } = await import('../Tools/z80/compare.mjs'), part = +process.argv[2] - 1, out = [];
+  for (const [i, s] of readGolden().entries()) if (i % PARTS === part) {
+    let at = -1, note = '';
+    s.keys = randomKeys(s.keySeed, s.n, { fire: 7, punch: s.odd ? 7 : 2 });
+    try { at = await replay(s, s.tick, s.rec); } catch (e) { note = e.stack.split('\n').slice(0, 2).join(' '); }
+    out.push([s.room, (s.room % 4) + 1, s.steps, at, note]);
+  }
+  process.send(out);
+} else {
+  const parts = await Promise.all(Array.from({ length: PARTS }, (_, i) => new Promise((done) => {
+    const p = fork(fileURLToPath(import.meta.url), [String(i + 1)], { silent: true }); let got = null, err = '';
+    p.stderr.on('data', (d) => { err += d; }); p.on('message', (m) => { got = m; });
+    p.on('exit', () => { if (!got) console.log('HARNESS ERROR: part ' + (i + 1) + ' ' + err.slice(0, 400)); done(got); });
+  })));
+  const all = parts.flatMap((p) => p || []).sort((a, b) => a[0] - b[0]);
+  for (const [room, seed, steps, at, note] of all)
+    console.log((at === 0 ? 'PASS' : 'FAIL') + ` room ${room} plays like the original for ${steps} steps` + (at === 0 ? '' : `  [${note || 'differs at step ' + at + ': node Tools/z80/run.mjs --rooms ' + room + ' --seeds ' + seed}]`));
+  const good = all.filter((r) => r[3] === 0).length;
+  console.log(`original.headless: ${good}/${all.length} rooms the same`);
+  process.exit(good === 220 && parts.every(Boolean) ? 0 : 1);
+}

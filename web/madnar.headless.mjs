@@ -34,7 +34,7 @@ const test = `
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
   actorsData = JSON.parse(__actors); textsData = JSON.parse(__texts);
   gameState='play'; assets.collision=C(); guardsData={};
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Dr. Madnar (182): the Ellen gate ====
   currentRoom=182; buildPrisoner(182);
@@ -48,14 +48,15 @@ const test = `
   fakeMadnarDone=false; currentRoom=189; buildFakeMadnar(189); buildPitfalls(189);
   __check('the fake doctor waits in room 189', fakeMadnar!==null);
   snake.x=fakeMadnar.x+4; snake.y=fakeMadnar.y;
-  iter2(fakeMadnarTick, 2);
+  iter2(fakeMadnarTick, 3);                          // touched, freed, speaks
   __check('the touch springs the TRAP speech (text 109) — NO pitfall during the text',
     gameState==='text' && textBox && textBox.id===109 && pitfalls.length===0,
     'pitfalls='+pitfalls.length);
   textBox=null; gameState='play';
   iter2(fakeMadnarTick, 1);
   __check('the pitfall opens AFTER the text closes (FakeMadnarTrap)',
-    pitfalls.length===1 && pitfalls[0].x===0x80 && pitfalls[0].state==='opening');
+    pitfalls.length===1 && pitfalls[0].x===0x80 && pitfalls[0].state==='closed');
+  chkTouchEnemies(); pitfallTick(); __check('...and opens because Snake stands within 40 pixels (ChkTriggerPitfall)', pitfalls[0].state==='opening');
   iter2(fakeMadnarTick, 0x12);
   __check('he sinks into it (1px/iteration) and vanishes', fakeMadnar===null);
   buildFakeMadnar(189);
@@ -66,7 +67,7 @@ const test = `
   snake.x=fakeMadnar.x; snake.y=fakeMadnar.y+24; textBox=null; gameState='play';
   iter2(fakeMadnarTick, 1);
   __check('24px BELOW his feet does not spring the trap (|Y-8-PlayerY| < 32)', fakeMadnar.status===0);
-  snake.y=fakeMadnar.y-39; snake.x=fakeMadnar.x+31; iter2(fakeMadnarTick, 1);
+  snake.y=fakeMadnar.y-39; snake.x=fakeMadnar.x+31; iter2(fakeMadnarTick, 2);
   __check('39px ABOVE and 31px beside his feet springs it', fakeMadnar.status!==0);
   textBox=null; gameState='play'; fakeMadnar=null;
 })();

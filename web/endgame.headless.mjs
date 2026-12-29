@@ -33,7 +33,7 @@ const test = `
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
   textsData = JSON.parse(__texts);
   gameState='play'; assets.collision=C(); actorsData=null; guardsData={};
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Metal Gear's death arms the countdown ====
   currentRoom=118; mgDestroyed=false; buildMetalGear(118); cameras=[];
@@ -57,13 +57,14 @@ const test = `
   __check('zero takes Snake with the base', (snake.life===0 || gameState==='dead') && destructionOn===false);
 
   // ==== Radio-text event flags (TextBoxExit) ====
+  const skipPage=()=>{ textBox.grow=99; textBox.hold=0; if (!textBox.closing) advanceTextPage(textBox); else updateTextBox(); };
   gameState='play'; jeniOpenDoor=false; jeniRocket=false; schneiderCaptured=false;
-  setText(118, 0); advanceTextPage(textBox);
-  let g=0; while (textBox && g++<10) advanceTextPage(textBox);
+  setText(118, 0); skipPage();
+  let g=0; while (textBox && g++<20) skipPage();
   __check('reading text 118 opens Jennifer\\'s compass-door flag', jeniOpenDoor===true);
-  setText(117, 0); g=0; while (textBox && g++<10) advanceTextPage(textBox);
+  setText(117, 0); g=0; while (textBox && g++<20) skipPage();
   __check('reading text 117 sets the rocket promise', jeniRocket===true);
-  setText(138, 0); g=0; while (textBox && g++<10) advanceTextPage(textBox);
+  setText(138, 0); g=0; while (textBox && g++<20) skipPage();
   __check('reading text 138 marks Schneider captured', schneiderCaptured===true);
 })();
 `;

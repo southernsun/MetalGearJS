@@ -57,7 +57,7 @@ const test = `
   setRoom(24);
   __check('room 24 spawns its 6 beams', lasers.length === 6 && lasers.every((b) => b.on === 1));
   alertMode = true;
-  setRoom(24);
+  buildLasers(24);
   __check('an alerted entry spawns NO beams (Banks0123.asm:5654)', lasers.length === 0);
   alertMode = false; roomAlert = -1;
   setRoom(24);
@@ -93,8 +93,9 @@ const test = `
   for (let i = 0; i < 0x200; i++) movingLasersTick();
   __check('without the goggles the cycle never advances', laserRoomCnt === 0);
   selectedItem = SELECTED_GOGGLES;
-  for (let i = 0; i < 0xC0; i++) movingLasersTick();
-  __check('0xC0 watched iterations advance to pattern 1 and apply it',
+  for (let i = 0; i < 19; i++) movingLasersTick();
+  __check('19 iterations are not enough', laserRoomCnt === 0 && laserRoomTimer === 190); movingLasersTick();
+  __check('each of the ten beams counts: C0h is reached in the 20th iteration, and advance to pattern 1 and apply it',
     laserRoomCnt === 1 && lasers.map((x) => x.on).join('') === lasersData.seq[1].join(''),
     'cnt='+laserRoomCnt);
 
@@ -104,7 +105,7 @@ const test = `
   __check('room 31 spawns its 2 cameras', cameras.length === 2
     && cameras[0].dir === 3 && cameras[1].dir === 0 && !cameras[0].laser);
   const cam = cameras[0];
-  cam.x = 64; cam.y = 96; cam.moving = true; cam.pt = 1;     // mid-patrol on the X 0x40 column
+  cam.x = 64; cam.y = 96; cam.moving = true; Object.assign(cam.walk, { x: 64, y: 96, dir: 'down', vx: 0, vy: 1, target: cam.walk.path.findIndex((p) => p[1] > 97) });     // mid-patrol on the X 0x40 column
   snake.x = 200; snake.y = 200;                               // far away, off the lens row
   cameraTick();
   __check('unseen: the camera keeps patrolling (1px steps)', cam.status === 0 && cam.y === 97);
@@ -149,7 +150,7 @@ const test = `
   for (let i = 0; i < 0x10; i++) cameraTick();
   __check('#135 DismissActor at 0x10: the camera is REMOVED', !cameras.includes(dc));
   // #160: touching costs no life; frozen cameras are a picture
-  { setRoom(31); stopAlarm(); const c = cameras[0]; gameState = 'play'; snake.life = 30; snake.invulnTimer = 0; selectedItem = 0; snake.x = c.x; snake.y = c.y; cameraTick();
+  { setRoom(31); stopAlarm(); const c = cameras[0]; gameState = 'play'; snake.life = 30; snake.invulnTimer = 0; selectedItem = 0; snake.x = c.x; snake.y = c.y; chkTouchEnemies(); cameraTick();
     __check('#160 touching a camera: alarm and damage delay, no life lost', alertMode && snake.life === 30 && snake.invulnTimer === INVULN_TICKS && actorTouchDmg(ID_CAMERA) === 0, 'life=' + snake.life);
     setRoom(31); stopAlarm(); const d = cameras[0]; snake.x = 250; snake.y = 180; alertMode = true; cameraTick(); alertMode = false; const x = d.x, y = d.y; for (let i = 0; i < 300; i++) cameraTick();
     __check('#160 a camera frozen by the alarm stays still afterwards and lets shots through', d.status === 2 && d.x === x && d.y === y && !shotTargetsAll({ x, y, type: HAND_GUN }, false).includes(d));
@@ -182,9 +183,9 @@ const test = `
     lc.status === 1 && laserShots.length === 1 && lc.laserWait === 0x20);
   const shot = laserShots[0];
   snake.x = lc.x; snake.y = lc.y + 24; snake.invulnTimer = 0; const life0 = snake.life;
-  for (let i = 0; i < 4; i++) laserShotsTick();               // the beam grows 1 seg/iteration
+  for (let i = 0; i < 4; i++) { laserShotsTick(); chkTouchEnemies(); }          // the beam grows 1 seg/iteration
   __check('the laser shot grows and DAMAGES Snake under it (0x10, ActorTouchDamage)',
-    shot.segs > 0 && snake.life === life0 - 0x10, 'life '+life0+'->'+snake.life);
+    shot.anim === 4 && snake.life === life0 - 0x10, 'life '+life0+'->'+snake.life);
   // near (within 0x60) but not underneath: the camera keeps to ITS PATH (CameraChkContinue
   // moves toward DestinationX, NOT the player) — here the path point is to its LEFT while
   // Snake stands to its RIGHT.
@@ -206,7 +207,7 @@ const test = `
 
   // --- the shot lifecycle: grows to max then shrinks away ---
   laserShots.length = 0; snake.x = 0; snake.y = 0;
-  laserShots.push({ x: 10, y: 10, segs: 0, max: 11, phase: 0 });
+  laserShots.push({ x: 10, y: 10, anim: 0, max: 10 });
   let g = 0;
   while (laserShots.length && g++ < 100) laserShotsTick();
   __check('a shot grows to 11 segments and shrinks away (~22 iterations)', g >= 20 && g <= 26, 'g='+g);
@@ -221,10 +222,10 @@ const test = `
     let hit = -1;
     for (let dy = 0; dy < 260; dy++) {
       laserShots.length = 0;
-      laserShots.push({ x: 100, y: 0, segs: grown - 1, max: 99, phase: 0, dead: false });
+      laserShots.push({ x: 100, y: 0, anim: grown, max: 10 });
       currentRoom = 115;   // NOT room 111 (its NumSprites=3 lasers cap the grown count at 7)
       snake.x = 100; snake.y = dy; snake.life = 24; snake.invulnTimer = 0; gameState = 'play';
-      laserShotsTick();
+      chkTouchEnemies();
       if (snake.life < 24) hit = dy;
     }
     return hit;

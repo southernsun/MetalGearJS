@@ -5,6 +5,9 @@ behaviour nobody thought to assert. The differential trace does: it records the 
 RAM state once per frame in the openMSX emulator, replays the same inputs into the real
 `web/game.js`, and reports the **first frame** where the two disagree.
 
+For room after room without playing yourself, use the [side-by-side comparison](z80-compare.md); this trace is for longer
+scenes with real timing.
+
 ## What is recorded
 
 `Tools/trace/vars.mjs` resolves each traced variable's RAM address from

@@ -104,8 +104,8 @@ const test = `
 
   dismissText(); tick();
   __check('dismiss advances to page 1', textBox.page === 1 && textBox.shown === 0 && !textBox.wait);
-  dismissText();
-  __check('skip mid-print jumps past the LAST page -> closes (SkipText)', textBox === null && gameState === 'play');
+  tick(); tick(); dismissText(); tick(); tick(); tick();        // wiped, then TextBox_End
+  __check('skip mid-print jumps past the LAST page -> closes (SkipText)', textBox === null && gameState === 'play', JSON.stringify(textBox && [textBox.closing, textBox.page, textBox.shown]));
 
   // --- text 10 auto-advances after 0x60 iterations (TW_Wait, Banks0123.asm:8175) ---
   setText(10); opened();
@@ -113,7 +113,8 @@ const test = `
   tickCounter = 0;
   while (textBox && textBox.shown < len10) tick();
   let guard_ = 0;
-  while (textBox && guard_++ < 0x70 * 2 + 8) tick();
+  while (textBox && !textBox.closing && guard_++ < 0x70 * 2 + 8) tick();
+  tick(); tick();                                      // wiped; TW_GetTextPage and TextBox_End take a tick each
   __check('text 10 dismisses itself 4 + 96 TICKS after its last character (100 frames in a recording of the original)',
     textBox === null && gameState === 'play' && guard_ === 100, 'ticks='+guard_);
 
@@ -175,11 +176,11 @@ const test = `
   jeniRocket = false;
   setText(117); opened(); textBox.shown = 0; textBox.wait = false;   // mid-print
   dismissText();                                           // SkipText -> sets SkipTextF
-  while (textBox) dismissText();
+  while (textBox) { dismissText(); updateTextBox(); }
   __check('#80 mashing through text 117 does NOT set JeniRocketF', jeniRocket === false);
   jeniRocket = false;
   setText(117); opened(); textBox.wait = true; textBox.shown = pageChars(textBox);
-  while (textBox) { textBox.wait = true; dismissText(); }
+  while (textBox) { textBox.wait = true; dismissText(); updateTextBox(); }
   __check('#80 reading text 117 through DOES set JeniRocketF', jeniRocket === true);
   jeniRocket = false; textBox = null; gameState = 'play';
 

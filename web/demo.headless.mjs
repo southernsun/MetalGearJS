@@ -55,8 +55,8 @@ globalThis.__run = async () => {
   // Determinism: the demo replays scripted player input, but the patrol guards use Math.random for
   // ChkWaitPathPoint (50% stop-and-look). Stub it so the run is reproducible (otherwise a guard can
   // randomly turn to face Snake down an open corridor and raise a spurious alarm — flaky, unrelated
-  // to the recorded demo). 0.9 keeps guards walking their path (no random look-around).
-  const _rnd = Math.random; Math.random = () => 0.9;
+  // to the recorded demo). 0.1 (R = 0Ch, bit 0 clear) keeps guards walking their path (no random look-around).
+  const _rnd = Math.random; Math.random = () => 0.1;
   demoSceneIdx = 0;
   startDemo();
   __check('gameplay demo 1 starts in the lorry yard (room 5) at (0x10,0x70)',

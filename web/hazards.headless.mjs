@@ -39,7 +39,7 @@ const test = `
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
   actorsData = JSON.parse(__actors); respawnData = JSON.parse(__respawn);
   gameState='play'; assets.collision=C();
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Gas clouds (GasLogic) ====
   currentRoom=112; buildGasClouds(112);
@@ -251,14 +251,14 @@ const test = `
 
   // ==== Camera touch (the near-wall detection) ====
   currentRoom=31; alertMode=false; redAlertFlag=false; alertRespawnTimer=0;
-  cameras=[{x:100,y:50,dir:1,laser:false,path:[{x:100,y:50}],idx:0,pt:0,moving:false,wait:99,status:0,flashCnt:0,laserWait:0,koLatch:false}];
+  camerasData={31:[{x:100,y:50,dir:1,laser:false,path:[[100,50],[100,50]]}]}; buildCameras(31); Object.assign(cameras[0],{moving:false,wait:99});
   snake.x=104; snake.y=54; snake.life=24; snake.invulnTimer=0;
   guardsData={}; buildGuardRaw(31); actorsData=null; buildGuardRaw(31); actorsData=JSON.parse(__actors);
-  cameraTick();
+  chkTouchEnemies(); cameraTick(); cameraTick();        // touched, "!" and alarm, a picture
   // Touch = GuardSetAlarm (chkdiscover.asm:50): the room's own alert level, here room 31 = not red, no timer.
   __check('touching the camera body costs no life and raises the alarm at the room alert level',
     snake.life===24 && snake.invulnTimer>0 && alertMode===true && redAlertFlag===redAlertBit(31) && alertRespawnTimer===(redAlertBit(31)?0x1E:0) && cameras[0].status===2);
-  alertMode=false; redAlertFlag=false; alertRespawnTimer=0; cameras[0].status=0; cameras[0].wait=99; alertSign=null;
+  alertMode=false; redAlertFlag=false; alertRespawnTimer=0; cameras[0].status=0; cameras[0].wait=99; alertSign=null; cameras[0].touched=false;
   { const cs=camSees; camSees=()=>true; snake.x=20; snake.y=150; cameraTick(); camSees=cs; }
   __check('the camera sighting forces RED, flashes, arms the reinforcements (0x28) and shows no "!"',
     alertRespawnTimer===0x28 && redAlertFlag===true && cameras[0].status===1 && !alertSign);
@@ -292,8 +292,8 @@ const test = `
   alertMode=false; redAlertFlag=false; currentRoom=150; guardsData={}; buildGuard(150);
   const up = guards.find(g=>(g.y&0x80)===0);            // an upper guard: slides L/R, fires VERTICAL
   snake.x=8; snake.y=8;                                 // far away (not in his lane)
-  up.silState=1; up.silWait=1; up.dir='left'; bullets.length=0;
-  const ux=up.x; iter2(()=>silencerLogic(up), 1);
+  up.silState=1; up.silWait=2; setDirFast(up,'left'); bullets.length=0;
+  const ux=up.x; iter2(()=>silencerLogic(up), 2);
   // InitBulletVert: vy is the full ±2.5 axis speed (down, since the guard is in the upper half);
   // vx is the small random drift (-0x40..+0x3F in 8.8, /2 => |vx| <= 0.125).
   __check('an upper suppressor guard slides 2px (SetWalkSpeedFast, #96) and fires a VERTICAL bullet (down) with drift',
@@ -326,16 +326,16 @@ const test = `
   __check('#94 switch guard ignores Snake in the upper half', sw2.swStatus===0 && alertMode===false);
   snake.y=0xA0; tickCounter=0; updateGuardOne(sw2);     // lower half, out of the facing line: alarm
   __check('#94 switch guard alarms on Snake in the LOWER half (tripwire, any facing)',
-    alertMode===true && sw2.swStatus===6);
+    alertMode===true && sw2.swStatus===0);
 
   // #95: look-north resumes the SAME travel direction — a left-moving guard does not flip to right at
   // 0x98 (which would oscillate 0x98<->0xD0 and never reach the 0x50 limit).
   alertMode=false; redAlertFlag=false;
-  buildGuard(16); const sw3=guards[0]; sw3.swStatus=0; sw3.x=0x99; sw3.dir='left';
+  buildGuard(16); const sw3=guards[0]; sw3.swStatus=0; sw3.x=0x99; setDirSlow(sw3,'left');
   snake.anim=ANIM_NORMAL; snake.state='idle'; snake.x=0x10; snake.y=0x10;   // far upper: no alarm
-  tickCounter=0; updateGuardOne(sw3);                   // steps left to 0x98 -> look north, saves 'left'
+  tickCounter=0; updateGuardOne(sw3); updateGuardOne(sw3);    // steps left to 0x98 -> look north, saves 'left'
   __check('#95 a left-moving guard stops to look at 0x98 (travel dir saved)',
-    sw3.swStatus===1 && sw3.swTravelDir==='left' && sw3.x===0x98);
+    sw3.swStatus===1 && sw3.dir==='left' && sw3.x===0x98);
   sw3.swWait=1; tickCounter=0; updateGuardOne(sw3);     // the wait expires -> resume LEFT, not right
   __check('#95 it resumes moving LEFT after the look (full patrol, no oscillation)',
     sw3.swStatus===0 && sw3.dir==='left');
@@ -345,7 +345,7 @@ const test = `
   __check('room 9 places its 12 buried mines', mines.length===12);
   const m0=mines[0]; snake.x=m0.x; snake.y=m0.y; snake.life=24; snake.invulnTimer=0;
   selectedItem=0;
-  iter2(mineTick, 1);
+  iter2(mineTick, 2);
   __check('stepping on a mine explodes it (0x10 damage, mine consumed after the blast)',
     snake.life===24-0x10 && m0.exploding>0, 'life='+snake.life);
   iter2(mineTick, 0x10);
@@ -357,7 +357,7 @@ const test = `
   // #65: the trigger box is ±0x0C in X (ImpactAreasInfo row 8), not ±8 — a mine 10px away DOES catch
   buildMines(9); const mb=mines[0]; snake.life=24; snake.invulnTimer=0;
   snake.x=mb.x+10; snake.y=mb.y;                 // |dx|=10: inside ±0x0C (the old ±8 would miss)
-  iter2(mineTick, 1);
+  iter2(mineTick, 2);
   __check('#65 a mine 10px away in X still triggers (box ±0x0C)', mb.exploding>0);
 
   setText = () => {};   // the harness doesn't load texts; the door/spawn logic is what we test

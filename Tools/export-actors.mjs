@@ -94,6 +94,7 @@ function actorBlock(label) {
 }
 
 const out = {};
+const enums = Object.fromEntries([...readRom('constants/Enums.asm').matchAll(/^(ID_\w+):?\s+equ\s+([0-9A-Fa-f]+h?)/gm)].map((m) => [m[1], num(m[2])]));
 // InitGuard sleepy-by-ROOM (Banks0123.asm:6816-6826): the single regular guard in rooms 26/85/138
 // is SLEEPY (cycles awake<->asleep) — set by room number, NOT an actor id, so no ID_SLEEPING_SIGN
 // exists in their data. (Room 140's sentinels are flagged separately by their ID_SLEEPING_SIGN
@@ -245,9 +246,10 @@ for (let room = 0; room < roomActorLabels.length; room++) {
   if (SLEEPY_ROOMS.has(room)) for (const g of guards) { g.sleeping = true; g.sleepAwake = true; }
   if (guards.length || prisoners.length || pitfalls.length || helpme || scorpions.length ||
       gas.length || barrels.length || powerswitch || jetpacks.length || bridges.length ||
-      dogs.length || duck || fakemadnar || mines.length || dogSpawner)
+      dogs.length || duck || fakemadnar || mines.length || dogSpawner || actors.length)
     out[room] = { guards, prisoners, pitfalls, helpme, scorpions, gas, barrels, powerswitch,
-                  jetpacks, bridges, dogs, duck, fakemadnar, mines, dogSpawner };
+                  jetpacks, bridges, dogs, duck, fakemadnar, mines, dogSpawner,
+                  list: actors.map((a) => [enums[a.id], a.x, a.y]) };      // in ROM order: which place in EnemyList each one takes
 }
 // --- Invariants (issue #122). These caught real bugs; keep them loud. ---
 for (const [room, r] of Object.entries(out)) {

@@ -78,7 +78,7 @@ const test = `
   textBox=null; gameState='play';
   // #42: Big Boss body contact = ActorTouchDamage[ID_BIG_BOSS] = 8 (InitBigBoss keeps COLLISION_CFG=3)
   snake.life=24; snake.invulnTimer=0; snake.x=bigBoss.x; snake.y=bigBoss.y;   // stand on Big Boss
-  iter2(bigBossTick, 2);
+  iter2(bigBossTick, 2); chkTouchEnemies();
   __check('Big Boss body contact damages Snake (8, #42)', snake.life===16, 'life='+snake.life);
   snake.invulnTimer=0;
   snake.x=bigBoss.x-0x10; snake.y=bigBoss.y;       // close (within 0x48 both axes): he must flee
@@ -129,7 +129,7 @@ const test = `
   // 1. ChkDoors self-destruct lockout (enterdoor.asm:31-39): the CARD1 door 0x62 before
   //    Metal Gear can't be reopened once self-destruct (MetalGear_KO) is running.
   snake.anim = ANIM_NORMAL; snake.dir = 'down'; selectedItem = cardItemForLock(2);
-  const card1Door = { id: 0x62, lock: 2, type: 2 };
+  const card1Door = { id: 0x62, lock: 2, type: 2, x: 0, y: 0, rect: { x: 0, y: 0, w: 255, h: 255 } };
   destructionOn = false;
   __check('door 0x62 opens normally with CARD1 + correct facing', canOpenDoor(card1Door)===true);
   destructionOn = true;
@@ -137,8 +137,8 @@ const test = `
   destructionOn = false;
 
   // 2. InitCameraLaser (camera.asm:7-14): destroyed Metal Gear dismisses room 118's laser cameras.
-  camerasData = { 118: [ {x:0x40,y:0x20,dir:0,laser:true,path:[]},
-                         {x:0x80,y:0x20,dir:0,laser:false,path:[]} ] };
+  camerasData = { 118: [ {x:0x40,y:0x20,dir:0,laser:true,path:[{x:0x40,y:0x20}]},
+                         {x:0x80,y:0x20,dir:0,laser:false,path:[{x:0x40,y:0x20}]} ] };
   mgDestroyed = false; buildCameras(118);
   __check('before destruction both room-118 cameras spawn', cameras.length===2);
   mgDestroyed = true; buildCameras(118);
@@ -152,10 +152,10 @@ const test = `
   let entered = false; setRoom = (n) => { entered = true; currentRoom = n; };
   const enterAll = { x: 0, y: 0, w: 0xFF, h: 0xFF };
   activeDoors = [ { id: 0x40, type: 2, open: true, dest: 204, x: 0, y: 0, enterRect: enterAll, wasInside: false } ];
-  maybeEnterDoor();
+  chkDoors();
   __check('hidden door 0x40 (room 6 -> 204) is NOT enterable', entered===false && currentRoom===6);
   activeDoors = [ { id: 50, type: 2, open: true, dest: 99, x: 0, y: 0, enterRect: enterAll, wasInside: false } ];
-  entered = false; maybeEnterDoor();
+  entered = false; chkDoors();
   __check('a normal open door at the same spot DOES teleport', entered===true);
 })();
 `;

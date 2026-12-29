@@ -59,11 +59,12 @@ const test = `
     rescuedCnt=0; rescuedRooms.clear(); prisoners.length=0; textBox=null; textReturnState='play';
     roomItems=[null,null,null]; itemsData={}; spawnedItemLatch=false; }
   const placePrisoner = (x,y) => { prisoners.length=0; prisoners.push({x,y,status:'idle',phase:0,animTimer:0,waitTimer:0,life:PRISONER_LIFE,idxSameId:1}); };
-  // Rescue completes after the 2-tick wait (PrisonerIdle -> PrisonerWait -> RescuedLogic3).
-  const tick = (n) => { for (let i=0;i<(n||1);i++) updatePrisoner(); };
+  // Rescue completes three iterations after the touch (PrisonerIdle -> PrisonerWait -> RescuedLogic3).
+  const tick = (n) => { for (let i=0;i<(n||1);i++) { chkTouchEnemies(); updatePrisoner(); } };
 
   // --- touch box (ActorsShapeTouch 0x17: |y-8-sy|<16, |x-sx|<16, strict) ---
   reset(); placePrisoner(100,100); snake.x=116; snake.y=92; tick();
+  const skipText = () => { const t = tickCounter; for (let i = 0; i < 3000 && textBox; i++) { tickCounter = 0; textBox.grow = 99; textBox.hold = 0; dismissText(); updateTextBox(); } tickCounter = t; };   // keep pressing until it has closed
   __check('touch X edge 16 is a miss (strict <)', prisoners[0].status==='idle');
   snake.x=115; tick();
   __check('touch X 15 frees him', prisoners[0].status==='wait');
@@ -74,7 +75,7 @@ const test = `
 
   // --- rescue: flag + counter, no damage, no alarm; gone on re-entry ---
   reset(); currentRoom=3; placePrisoner(100,100); snake.x=100; snake.y=100;
-  tick(3);
+  tick(4);
   __check('rescue: flag set + counter 1', rescuedRooms.has(3) && rescuedCnt===1);
   __check('rescue: prisoner stays visible (freed pose)', prisoners.length>0 && prisoners[0].status==='rescued');
   __check('rescue: no damage, no alarm', snake.life===24 && alertMode===false);
@@ -83,7 +84,7 @@ const test = `
 
   // --- 5th rescue ranks up: class 1, FULL heal to 32, counter reset, ammo ceiling 100 ---
   reset(); snake.life=10; weapons.set(HAND_GUN, 50);
-  for (let r=0; r<5; r++) { currentRoom=10+r; placePrisoner(100,100); snake.x=100; snake.y=100; tick(3); }
+  for (let r=0; r<5; r++) { currentRoom=10+r; placePrisoner(100,100); snake.x=100; snake.y=100; tick(4); }
   __check('5th rescue: class 1, counter reset', snake.class===1 && rescuedCnt===0);
   __check('rank up: full heal to the new MaxLife (32)', snake.life===32 && snake.maxLife===32);
   weapons.set(HAND_GUN, 90); pickAmmoCrate();
@@ -91,7 +92,7 @@ const test = `
 
   // --- class caps at 3 ---
   reset(); snake.class=3; snake.maxLife=48; snake.life=48;
-  for (let r=0; r<5; r++) { currentRoom=20+r; placePrisoner(100,100); snake.x=100; snake.y=100; tick(3); }
+  for (let r=0; r<5; r++) { currentRoom=20+r; placePrisoner(100,100); snake.x=100; snake.y=100; tick(4); }
   __check('class caps at 3', snake.class===3);
 
   // --- shooting a prisoner: dies on his logic tick -> downgrade with clamps + flag reset ---
@@ -126,7 +127,7 @@ const test = `
           snake.class===2 && rescuedRooms.has(3) && rescuedCnt===4 && snake.life===40);
 
   // --- rescue shows the text window (SetText 131 -> GAME_MODE_TEXT_BOX) ---
-  reset(); currentRoom=30; placePrisoner(100,100); snake.x=100; snake.y=100; tick(3);
+  reset(); currentRoom=30; placePrisoner(100,100); snake.x=100; snake.y=100; tick(4);
   __check('rescue opens text 131 "RESCUED" from the table',
           gameState==='text' && textBox && textBox.id===131 && textBox.pages[0][0]==='RESCUED');
   // ROM cadence: one char per TickCounter & 3 == 0 at the FULL tick rate (text mode runs
@@ -138,20 +139,20 @@ const test = `
   __check('prints at most 1 char in 3 frames (mask 3, full tick rate)', textBox.shown<=1, 'shown='+textBox.shown);
   for (let i=0;i<7*4+8;i++) txtTick();
   __check('text prints to completion then waits', textBox.shown===7 && textBox.wait, 'shown='+textBox.shown);
-  dismissText();
+  dismissText(); for (let i=0;i<3;i++) txtTick();
   __check('dismiss returns to play', gameState==='play' && textBox===null);
-  reset(); setText(131); textBox.grow = 99; txtTick(); dismissText();   // press mid-print = SkipText
+  reset(); setText(131); textBox.grow = 99; textBox.hold = 0; txtTick(); dismissText(); for (let i=0;i<3;i++) txtTick();   // press mid-print = SkipText
   __check('mid-print press skips the page (single page -> closes)', gameState==='play' && textBox===null);
 
   // --- per-room rescue dialogue (PrisonerRescued, logic/actors/prisoner.asm:216-260) ---
   const rescueIn = (room, y) => { reset(); currentRoom = room;
     if (room === 193) items.set(SELECTED_CARD1 + 7, 1);   // #98: CARD8 is required to rescue in the Coward Duck room
-    placePrisoner(100, y || 100); snake.x = 100; snake.y = y || 100; tick(3); };
+    placePrisoner(100, y || 100); snake.x = 100; snake.y = y || 100; tick(4); };
   // #98: the room-193 prisoner (Jennifer's brother) can't be rescued until CARD8 is taken (PrisonerIdle gate)
   reset(); currentRoom = 193; items.delete(SELECTED_CARD1 + 7);
-  placePrisoner(100, 100); snake.x = 100; snake.y = 100; tick(3);
+  placePrisoner(100, 100); snake.x = 100; snake.y = 100; tick(4);
   __check('#98 room 193: no rescue without CARD8', prisoners[0] && prisoners[0].status === 'idle' && rescuedCnt === 0);
-  items.set(SELECTED_CARD1 + 7, 1); tick(3);
+  items.set(SELECTED_CARD1 + 7, 1); tick(4);
   __check('#98 room 193: CARD8 taken -> the prisoner frees', rescuedRooms.has(193));
 
   // ==== #134: room 193 carries THREE prisoners, and the third is Jennifer's brother ==========

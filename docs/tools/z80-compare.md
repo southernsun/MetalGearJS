@@ -1,0 +1,51 @@
+# Side-by-side comparison with the original (`Tools/z80`)
+
+Plays the original game and `web/game.js` next to each other: same room, same place, same keys, same random numbers. After
+every step it compares their state and reports the first step that differs. Nobody has to think of what to check, and nobody
+has to play.
+
+```
+node Tools/z80/run.mjs                     every room, seeds 0-2 (about 25 seconds)
+node Tools/z80/run.mjs --seeds 1-8         other random runs
+node Tools/z80/run.mjs --rooms 60-63       a few rooms
+node Tools/z80/run.mjs --deep              1200 steps instead of 300, Snake cannot die, any side, any rank
+node Tools/z80/golden.mjs                  write the recording for the automatic test again
+```
+
+Output: `room 7 seed 1 step 406  (original | ours)  budget: 2 | 3; guard: 112,120 | 112,120 80,160`.
+
+## What it needs
+
+`../MetalGear/MetalGear.lst`, the listing the assembler makes of the disassembly (not in git). Without it `run.mjs` says
+SKIPPED. No game data is stored in this repo.
+
+`web/original.headless.mjs` needs nothing: it replays our game against `golden.gz`, a recording of the original for 220 rooms
+and 64,379 steps. That file holds two flags, the frame counter and a 16-bit checksum of the state per step, no game data. It is
+part of `node Tools/test.mjs` and of the tests on GitHub. When it fails it names the `run.mjs` command that shows the difference.
+
+## How it works
+
+| File | Does |
+| --- | --- |
+| `build-rom.mjs` | rebuilds the game from the listing, with the address of every label; the checksum proves it is the real cartridge |
+| `z80.mjs` | the processor |
+| `msx.mjs` | memory banks, keyboard, the interrupt, and as much of the video chip as the game reads back; `Msx.seen` marks every routine that ran |
+| `compare.mjs` | puts both games in a room, presses the same keys, reads the state of both, compares |
+| `run.mjs` | all rooms, over several processes |
+| `golden.mjs` | records the original for the automatic test |
+
+**Random numbers.** The original reads the processor's R register, which only counts to 127. The emulator returns a number we
+choose, the same one for a whole step, and our `rndByte()` gets the same.
+
+**Time.** One step is one iteration of the original's main loop (two frames while playing, one in menus and texts). How long an
+iteration takes on the real machine is not simulated; see "Slowdown in busy rooms" in
+[faithfulness-divergences](../faithfulness-divergences.md).
+
+**What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
+weapon, item, rank, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared: pictures, sound,
+texts, menus, the radio, the title and the ending.
+
+## Results
+
+First run (v0.13.13): almost no room lasted 300 steps. Since v0.14.0: seeds 0-10 are the same in all 220 rooms, and so are two
+`--deep` runs (440 scenes, 493,487 steps). Rooms without a free spot are skipped (2 of 222).

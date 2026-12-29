@@ -54,7 +54,7 @@ const test = `
 
   // #42: MGK body contact = ActorTouchDamage[ID_MACH_GUN_KID] = 4 (InitMachGunKid keeps COLLISION_CFG=3)
   snake.life = 24; snake.invulnTimer = 0; snake.x = boss.x; snake.y = boss.y;   // stand on the Kid
-  bossTick();
+  bossTick(); chkTouchEnemies();
   __check('MGK body contact damages Snake (4, #42)', snake.life === 20, 'life=' + snake.life);
   setRoom(20); snake.invulnTimer = 0;             // fresh MGK + clear i-frames for the intro test below
 
@@ -79,7 +79,7 @@ const test = `
   for (let i = 0; i < 16; i++) bossTick();
   __check('he WAITS while Snake hides in his column', boss.status === 1);
   snake.x = boss.x - 0x30;                             // ...but moves at once when Snake shows
-  bossTick();
+  bossTick(); chkTouchEnemies();
   __check('Snake breaks cover: he walks immediately (status 2)', boss.status === 2 && boss.vx === -4);
   for (let i = 0; i < 8; i++) bossTick();
   __check('then stops to shoot (status 3, 0x28 iterations)', boss.status === 3 && boss.wait === 0x28);
@@ -94,7 +94,7 @@ const test = `
   __check('the burst fans across X', new Set(bullets.map((b) => b.vx)).size > 1,
     JSON.stringify(bullets.map((b)=>b.vx)));
   snake.x = boss.x + 0x40;                             // out of his arc
-  bossTick();
+  bossTick(); chkTouchEnemies();
   __check('player out of the +-0x30 arc: he repositions', boss.status === 4);
 
   // --- the X limits (MG_ChoseDir) ---
@@ -118,7 +118,7 @@ const test = `
 
   // --- death is permanent (MachGunStatus bit 0) ---
   boss.life = 0;
-  bossTick();
+  bossTick(); chkTouchEnemies();
   __check('at 0 life he dies and the flag latches', boss === null && mgkDead === true);
   setRoom(20);
   __check('re-entering room 20 spawns NO boss ever again', boss === null);

@@ -410,6 +410,13 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   step, so it could not see the speed. `RenderScreen` was read as drawing only; it also empties `PlayerShotsList`.
   Check: `title` and `radio` count real ticks, `render` closes a menu with bombs planted.
   The weapon menu's icon offset and dash were found by putting its picture next to the video: `menu` tested slots, not icons.
+- **Order of play, and some 60 rules, found by playing the original (#166).** Every routine had been read and most were ported
+  right, yet nearly every room differed within 300 steps. Mechanism: reading compares one routine at a time. It does not show the
+  ORDER of routines in an iteration, what a register still holds from the caller (`ld b,1` overwritten by `DecrementLife_4`,
+  register A in `ListenShotsChkTouch`), return addresses thrown away (`DrawAlertSign`), 8-bit wrap-around, or places and sprites
+  that are not given back. Our suites could not show it either: 26 of 32 asserted our own reading and had to be corrected.
+  Check: `Tools/z80` runs the real code; `web/original.headless.mjs` replays 220 rooms against a recording of it on every push.
+- **Not covered by that:** pictures, sound, texts, menus, radio, title, ending, and the real length of an iteration.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

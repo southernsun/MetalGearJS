@@ -38,13 +38,14 @@ const test = `
   { const seq=[]; for (let i=0;i<300;i++) { iter2(hindDTick); seq.push(hindD.prop); }
     __check('the rotor cycles 1-2-0 every iteration, also past ANIM_CNT 256', seq.every((p,i)=>p===(i+1)%3)); }
   buildHindD(50); tickCounter=0;
-  // Measured in the video of the original: Snake at (62,74), the dots of one bullet, 2 frames each.
+  // Snake at (62,74), the dots of one bullet, 2 frames each: read off a video of the original, and one dot (55,81) corrected
+  // with the original code itself (Tools/z80: Y = 81.0 exactly in the 16th step).
   { snake.x=62; snake.y=74; bullets.length=0; const spots=[]; const real=ctx.drawImage; guardBulletImg={width:2,height:2};
     fireGuardBullet({x:hindD.x,y:hindD.y+16}, false);
     for (let i=0;i<60;i++) { tickCounter=(tickCounter+1)&0xff; updateBullets(); let at='-'; ctx.drawImage=(im,x,y)=>{ at=x+','+(y+SPRITE_LINE); }; drawBullets(); spots.push(at); }
     ctx.drawImage=real; guardBulletImg=null;
     const runs=[]; for (const p of spots.slice(1)) { const l=runs[runs.length-1]; if (l&&l[0]===p) l[1]++; else runs.push([p,1]); }
-    const video='122,87 118,87 113,86 109,86 104,85 100,85 95,84 91,84 86,84 82,83 77,83 73,82 68,82 64,81 60,81 55,80 51,80 46,80 42,79 37,79 33,78 28,78 24,77 19,77 15,77 10,76 -';
+    const video='122,87 118,87 113,86 109,86 104,85 100,85 95,84 91,84 86,84 82,83 77,83 73,82 68,82 64,81 60,81 55,81 51,80 46,80 42,79 37,79 33,78 28,78 24,77 19,77 15,77 10,76 -';
     __check('bullet dots as in the original: whole pixels, one step per iteration, gone at the left edge',
       runs.map((r)=>r[0]).join(' ')===video && runs.slice(0,-1).every((r)=>r[1]===2), runs.map((r)=>r.join('x')).join(' ')); }
   { bullets.length=0; const at=(x,y)=>{ bullets.length=0; bullets.push({x,y,vx:0,vy:0,tiles:false,srcId:ID_BULLET}); tickCounter=0; updateBullets(); return bullets.length; };

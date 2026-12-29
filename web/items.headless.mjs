@@ -47,6 +47,8 @@ sandbox.__reachable = (room, px, py) =>
 const test = `
 ;(function(){
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
+  const punchHit = () => { snake.controlMod = CONTROL_PUNCH; punchNow = true; chkTouchEnemies(); punchNow = false;
+    for (const g of [...guards, ...elevGuards, fakeMadnar]) if (g && g.punched && chkKillPunching(g)) { if (guards.includes(g)) killGuard(g); else g.life = 0; } };
   function reset(){ alertMode=false; redAlertFlag=false; roomAlert=-1; gameState='play';
     currentRoom=0; assets.collision=C(); bullets.length=0; playerShots.length=0;
     snake.x=200; snake.y=150; snake.dir='down'; snake.state='idle'; snake.anim=ANIM_NORMAL;
@@ -142,7 +144,7 @@ const test = `
   let drops=0, badDrop=false, sawCrate=false, sawRation=false;
   for (let t=0; t<200 && !(sawCrate && sawRation); t++) {
     reset(); guardsData={'0':{x:120,y:100,dir:'left'}}; buildGuardRaw(0);
-    snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; tryPunchGuard();
+    snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; punchHit();
     const it=roomItems[0];
     if (it) {
       drops++;
@@ -155,17 +157,17 @@ const test = `
           'drops='+drops+' crate='+sawCrate+' ration='+sawRation);
   // #156 ChkDropItem lets ID_GUARD_SLOW through and nobody else
   { const dropsOf=(id,alarm)=>{ let n=0; for (let t=0;t<60;t++) { reset(); guards=[makeGuard({x:120,y:100,dir:'left',id})]; guard=guards[0]; if (alarm) transformAlertGuard(guard,ID_GUARD_ALERT);
-      snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; tryPunchGuard(); n+=live().length; } return n; };
+      snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; punchHit(); n+=live().length; } return n; };
     const r=[dropsOf(ID_GUARD_SLOW),dropsOf(ID_GUARD_MEDIUM),dropsOf(ID_GUARD_FAST),dropsOf(ID_SENTINEL),dropsOf(ID_GUARD_SLOW,true)];
     __check('#156 only a slow guard on patrol drops items', r[0]>0 && r.slice(1).every((n)=>n===0), r.join()); }
   // #155 PunchEnemies and "all 16 actors"
-  { const hit=(o,alarm)=>{ reset(); const g=makeGuard({x:120,y:100,dir:'left',...o}); guards=[g]; guard=g; if (alarm) transformAlertGuard(g,g.id); snake.x=132; snake.y=100; snake.dir='left'; tryPunchGuard(); return g.punchesCnt; };
+  { const hit=(o,alarm)=>{ reset(); const g=makeGuard({x:120,y:100,dir:'left',...o}); guards=[g]; guard=g; if (alarm) transformAlertGuard(g,g.id); snake.x=132; snake.y=100; snake.dir='left'; punchHit(); return g.punchesCnt; };
     __check('#155 a silencer guard cannot be punched, also not when he chases; a hidden lorry guard neither', hit({id:ID_GUARD_SILENCER})===0 && hit({id:ID_GUARD_SILENCER},true)===0 && hit({id:ID_LORRY_SHOOTER,lorryShooter:true})===0 && hit({id:ID_SHOOTER})===1);
-    reset(); guards=[makeGuard({x:120,y:100}),makeGuard({x:122,y:104}),makeGuard({x:60,y:100})]; snake.x=132; snake.y=100; snake.dir='left'; tryPunchGuard();
+    reset(); guards=[makeGuard({x:120,y:100}),makeGuard({x:122,y:104}),makeGuard({x:60,y:100})]; snake.x=132; snake.y=100; snake.dir='left'; punchHit();
     __check('#155 one punch hits everybody within reach', guards.map((g)=>g.punchesCnt).join()==='1,1,0', guards.map((g)=>g.punchesCnt).join());
-    reset(); guards=[]; currentRoom=3; elevGuards=[makeElevGuard(120,100,true)]; const e=elevGuards[0]; snake.x=132; snake.y=100; snake.dir='left'; for (let i=0;i<3;i++) { e.stunnedCnt=0; tryPunchGuard(); } e.stunnedCnt=0; tickCounter=0; snake.y=150; elevReliefTick();
+    reset(); guards=[]; currentRoom=3; elevGuards=[makeElevGuard(120,100,true)]; const e=elevGuards[0]; snake.x=132; snake.y=100; snake.dir='left'; for (let i=0;i<3;i++) { e.stunnedCnt=0; punchHit(); } e.stunnedCnt=0; tickCounter=0; snake.y=150; elevReliefTick();
     __check('#155 an elevator guard goes down after three punches', elevGuards.length===0); currentRoom=0;
-    fakeMadnar={x:120,y:100,status:2,timer:16,anim:0,id:ID_FAKE_MADNAR,life:2,stunnedCnt:0,punchesCnt:0}; snake.y=100; tryPunchGuard();
+    fakeMadnar={x:120,y:100,status:2,timer:16,anim:0,id:ID_FAKE_MADNAR,life:2,stunnedCnt:0,punchesCnt:0}; snake.y=100; punchHit();
     __check('#155 the fake Madnar can be punched and is stunned', fakeMadnar.punchesCnt===1 && fakeMadnar.stunnedCnt===GUARD_STUN_TICKS); fakeMadnar=null; }
   let shotDrops=0;
   for (let t=0; t<20; t++) {
@@ -193,7 +195,7 @@ const test = `
   let drop2=null;
   for (let t=0; t<60 && !drop2; t++) {
     guardsData={'5':{x:60,y:60,dir:'left'}}; buildGuardRaw(5);
-    snake.x=72; snake.y=60; snake.dir='left'; guard.punchesCnt=2; tryPunchGuard();
+    snake.x=72; snake.y=60; snake.dir='left'; guard.punchesCnt=2; punchHit();
     drop2 = roomItems[0];
   }
   __check('drop lands in slot 0 while slots 1/2 hold items',
@@ -207,7 +209,7 @@ const test = `
   for (let t=0; t<60 && !drop3; t++) {
     buildRoomItems(0);                                   // fresh room entry (resets the latch)
     guardsData={'0':{x:120,y:100,dir:'left'}}; buildGuardRaw(0);
-    snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; tryPunchGuard();
+    snake.x=132; snake.y=100; snake.dir='left'; guard.punchesCnt=2; punchHit();
     drop3 = roomItems[0];
   }
   __check('kills in room 0 can drop (nothing collected first)', !!drop3);

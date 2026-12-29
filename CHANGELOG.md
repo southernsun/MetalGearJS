@@ -19,6 +19,32 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.14.0 — 2026-12-29
+
+The original now runs next to our game with the same keys and random numbers, and every room is compared step by step
+(`Tools/z80`). Everything that differed is fixed: 220 rooms, over 900,000 steps, no difference left. (#166)
+
+### Added
+- **Comparison with the original:** `node Tools/z80/run.mjs`, and a recording that the automatic tests replay on every push.
+
+### Changed
+- **Order of play:** Snake, his shots, the enemies one by one, hits, touches, doors and items follow each other as in the original.
+
+### Fixed
+- **Doors and walls** that you opened or broke stay open for the rest of the game; lifts, cells and a few others close again.
+- **Snake** can fire while he punches; punching or touching an enemy works on its next move. Water hides him a moment later.
+- **Shots:** at most six sprites at once, so three grenades or mines, or one rocket. Railings stop Snake's shots. The missile can
+  be steered from the start. The last bomb, mine or missile still hits, and then no weapon is selected.
+- **Enemies** move, turn, wait, look and shoot with the original's numbers: guards, sleepers, lift guards, lorry guards, dogs,
+  scorpions, jetpacks, cameras, lasers and all bosses. Metal Gear and the Hind D stop Snake.
+- **Alarm:** it ends, returns and calls reinforcements by the original's rules, also in rooms without reinforcements.
+- **Poison** costs 4 life at a time, not 1. A dog bite does not raise the alarm. Room 9 has its twelfth mine.
+- **Lasers of room 72** change ten times as fast. Every touch of a laser sounds the alarm again.
+- **After being captured** Snake looks the way he did before. The pit of the fake Dr. Madnar only opens when Snake is near.
+- **Text windows** take two moments to close.
+
+---
+
 ## 0.13.13 — 2026-12-29
 
 ### Fixed

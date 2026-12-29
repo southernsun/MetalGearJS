@@ -35,7 +35,7 @@ const test = `
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
   actorsData = JSON.parse(__actors); textsData = JSON.parse(__texts);
   gameState='play'; assets.collision=C();
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Dogs (room 207) ====
   currentRoom=207; buildDogs(207);
@@ -51,7 +51,7 @@ const test = `
   snake.x=Math.round(d0.x); snake.y=Math.round(d0.y); snake.life=24; snake.invulnTimer=0;
   alertMode=false; guardsData={}; guards.length=0; guard=null;
   iter2(dogTick, 1);
-  __check('the bite: 2 damage + the alarm', snake.life===22 && alertMode===true);
+  __check('the bite: 2 damage and NO alarm (DogLogic never calls SetAlarm)', snake.life===22 && alertMode===false);
   d0.life=0; iter2(dogTick, 1);
   __check('a shot dog leaves on its tick', dogs.length===1);
 
@@ -122,11 +122,13 @@ const test = `
   // SpawnDogLogic: one dog per 30h iterations while NumBasementDogs lasts, then DismissActor0.
   numBasementDogs = 3;
   const before = dogs.length, dogSpawnerX0 = dogSpawner.x;
-  let spawned = 0, firstAt = -1;
+  let spawned = 0, firstAt = -1; const older = new Set();   // InitDogBasement lets no third dog in: put the others out of its count
   for (let i=1; i<=0x30*2*6 && dogSpawner; i++) {      // 4 timer expiries: 3 spawns + the dismiss
+    for (const d of dogs) if (d.basement) { older.add(d); d.basement = false; }
     tickCounter=(tickCounter+1)&0xff; dogSpawnerTick();
     if (dogs.length > before + spawned) { spawned++; if (firstAt<0) firstAt=i; }
   }
+  for (const d of older) d.basement = true;
   __check('SpawnDogLogic releases exactly NumBasementDogs dogs', spawned===3, 'spawned='+spawned);
   __check('the first arrives after 30h ROM iterations', firstAt===0x30*2, 'tick='+firstAt);
   __check('a SPAWNED dog enters already running (status 1) at the spawn point',
@@ -135,8 +137,8 @@ const test = `
   __check('NumBasementDogs is drained to 0', numBasementDogs===0);
   sleeper.wait=1; basementDogMove(sleeper);
   __check('the sleeper wakes and runs toward the player in Y (status 1)', sleeper.status===1 && (sleeper.dir===1||sleeper.dir===2));
-  const rx=sleeper.x, ry=sleeper.y; basementDogMove(sleeper);
-  __check('a running basement dog roams (moves)', sleeper.x!==rx || sleeper.y!==ry);
+  basementDogMove(sleeper);
+  __check('a running basement dog roams (moves)', sleeper.vx!==0 || sleeper.vy!==0);
   sleeper.x=snake.x; sleeper.y=snake.y-0x10; sleeper.dir=1; basementDogMove(sleeper);
   __check('a basement dog near the player starts chasing (status 2)', sleeper.status===2);
   sleeper.wait=1; sleeper.dir=1; basementDogMove(sleeper);
@@ -153,11 +155,11 @@ const test = `
   __check('rooms 88/90/91: the shooters force the alarm (timer 0x80, budget 0x0A)',
     alertMode===true && alertRespawnTimer===0x80 && numRespawnGuards===0x0A && guards.every(g=>g.shooter));
   // the FSM: wait -> strafe -> stop and fire a VERTICAL bullet -> return to start
-  const shg=guards[0]; shg.shStat=0; shg.shWait=1; shg.shTransform=3; snake.x=shg.x; snake.y=shg.y+0x40; tickCounter=0;
+  const shg=guards[0]; shg.shStat=0; shg.shWait=1; shg.shTransform=3; snake.x=shg.x; snake.y=shg.y+0x40; tickCounter=0; const sx0=shg.x;
   iter2(()=>shooterLogic(shg),1);
-  __check('ShooterWait -> Walk (picks a strafe direction)', shg.shStat===1 && (shg.shWalkDir==='left'||shg.shWalkDir==='right'));
-  const sx0=shg.x; shg.shWait=1; iter2(()=>shooterLogic(shg),1);
-  __check('ShooterWalk strafes, then stops facing up/down', shg.x!==sx0 && shg.shStat===2 && (shg.dir==='up'||shg.dir==='down'));
+  __check('ShooterWait -> Walk (picks a strafe direction)', shg.shStat===1 && (shg.dir==='left'||shg.dir==='right'));
+  shg.shWait=1; iter2(()=>shooterLogic(shg),1);
+  __check('ShooterWalk strafes, then stops facing up/down', shg.x!==sx0 && shg.shStat===2 && (shg.face==='up'||shg.face==='down'));
   shg.shWait=4; shg.shShotCnt=0; bullets.length=0; iter2(()=>shooterLogic(shg),1);
   __check('ShooterShot fires a VERTICAL bullet', bullets.length>0 && Math.abs(bullets[0].vy)===2.5 && Math.abs(bullets[0].vx)<=0.125);
   // the player closing in vertically transforms the shooter into a chaser

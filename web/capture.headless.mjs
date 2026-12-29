@@ -69,7 +69,7 @@ const test = `
   tick(2);
   __check('the zone is inert after the bag was recovered (EquipBagTaken)', gameState === 'play');
   equipBagTaken = false;
-  tick(1);
+  tick(2);
   __check('standing in the zone starts the capture scene', gameState === 'capture');
 
   // --- the scene (CaptureSceneLogic + CaptureGuardsLogic) ---
@@ -127,18 +127,18 @@ const test = `
   // column 0x35 walkable — Snake steps 8px into the drawn wall (stopping at X 56, where the
   // ChkTouchDoor open area passes) but no further.
   __check('Snake can step INTO the wall to X 56 (the 0x35 column is walkable)',
-    closedDoorBlocking(56, 70, 'left') === null);
+    !blocked(56, 70, 'left'));
   __check('but the solid 0x14/0x33 columns stop him there',
-    closedDoorBlocking(55, 70, 'left') !== null);
+    blocked(55, 70, 'left'));
   snake.x = 56; snake.y = 70;                  // flush against the solid columns, punchable
   snake.dir = 'left'; snake.controlMod = CONTROL_PUNCH;
-  for (let i = 0; i < 39; i++) chkPunchOpenDoors();
+  for (let i = 0; i < 39; i++) chkDoors();
   __check('39 punches: the wall still stands (life 1 left)', !wall.open && prisonWall1Life === 1);
   snake.dir = 'right';
-  chkPunchOpenDoors();
+  chkDoors();
   __check('punching the WRONG direction does nothing (PunchWallDirs: LEFT)', !wall.open && prisonWall1Life === 1);
   snake.dir = 'left';
-  chkPunchOpenDoors();
+  chkDoors();
   __check('the 40th punch breaks the wall open', wall.open === true);
   snake.controlMod = CONTROL_NORMAL;
 
@@ -156,7 +156,7 @@ const test = `
     !equipRemoved && equipBagTaken);
   __check('text 62 (the one Western take-description) shows',
     gameState === 'text' && textBox && textBox.id === 62);
-  while (gameState === 'text') { textBox.grow = 99; dismissText(); }
+  while (gameState === 'text') { textBox.grow = 99; textBox.hold = 0; dismissText(); updateTextBox(); }
   __check('the TRANSMITTER is planted in the inventory (AddTransmitter)',
     items.get(SELECTED_TRANSMITTER) === 1 && transmiTaken);
 
@@ -169,7 +169,7 @@ const test = `
   chkUseItem();
   __check('using the transmitter consumes it and clears TransmiTaken',
     !transmiTaken && !items.has(SELECTED_TRANSMITTER));
-  tick(2);
+  guards.length = 0; respawnData = {}; tick(4);
   __check('with the bug dropped the alarm can end again', alertMode === false);
 
   // ==== Ellen's trap room (166) + her cell (167) ============================================
@@ -177,20 +177,20 @@ const test = `
   setRoom(166); snake.x = 0x40; snake.y = 0x40;
   __check('room 166 arms its pitfall (closed) + the HELP-ME voice',
     pitfalls.length === 1 && pitfalls[0].state === 'closed' && helpmeActive === true);
-  pitfallTick(); pitfallTick();                  // the ROM's first-cry timer is 2 iterations
-  __check('the HELP-ME cry (text 128, unskippable) comes at once',
+  for (let i = 0; i < 0x1F; i++) pitfallTick();
+  __check('the HELP-ME cry (text 128, unskippable) comes after 20h iterations', gameState === 'play' && (pitfallTick(), true) &&
     gameState === 'text' && textBox.id === 128 && textBox.mode === 2);
   let pg = 0;
   while (gameState === 'text' && pg++ < 2000) updateTextBox();
   // approach the pitfall (centre 160, 96): within ±40 triggers it
   snake.x = 130; snake.y = 96;
-  pitfallTick();
+  chkTouchEnemies(); pitfallTick();                // the touch is noted, the pit opens in its own logic
   __check('stepping near the pit triggers it (ChkTriggerPitfall ±40)', pitfalls[0].state === 'opening');
   for (let i = 0; i < 40; i++) pitfallTick();
   __check('the hole grows 2px/iteration to 64', pitfalls[0].state === 'open' && pitfalls[0].size === 0x40);
   const lifeBefore = snake.life;
   snake.x = 160; snake.y = 96;                   // inside the hole
-  pitfallTick();
+  chkTouchEnemies();
   __check('standing in the pit is LETHAL (ChkPitfall: all life)',
     snake.life === 0 && gameState === 'dead', 'life='+snake.life);
   gameState = 'play'; snake.life = lifeBefore; snake.invulnTimer = 0;  // restore for the next checks
@@ -199,7 +199,7 @@ const test = `
   __check('the wall to Ellen is the lock-16 BOMB wall (ChkBasementWall)',
     bw && bw.lock === 16 && bw.dest === 167);
   snake.x = bw.x + 24; snake.y = bw.y + 40; snake.dir = 'left'; snake.controlMod = CONTROL_PUNCH;
-  for (let i = 0; i < 60; i++) chkPunchOpenDoors();
+  for (let i = 0; i < 60; i++) chkDoors();
   __check('60 punches achieve nothing', !bw.open);
   snake.controlMod = CONTROL_NORMAL;
   weapons.set(PLASTIC_BOMB, 1); selectedWeapon = PLASTIC_BOMB;
@@ -207,7 +207,7 @@ const test = `
   playerShots.push({ type: PLASTIC_BOMB, status: 0, timer: 2,
                      x: bw.x + (doorTypes['14'].openOffX|0) + 4, y: bw.y + doorTypes['14'].openOffY + 4,
                      vx: 0, vy: 0 });
-  updatePlayerShots(); updatePlayerShots();
+  updatePlayerShots(); updatePlayerShots(); updatePlayerShots();   // fuse out, PBombExplode
   __check('a plastic bomb EXPLODING in its zone opens it (ChkBasementWall)', bw.open === true);
   // Ellen
   setRoom(167);
@@ -234,7 +234,7 @@ const test = `
     punchDoor && punchDoor.lock === 10 && punchDoor.type === 1 && punchDoor.dest === 57);
   snake.x = punchDoor.x + 12; snake.y = punchDoor.y + 36;   // in the type-1 open area
   snake.dir = 'up'; snake.controlMod = CONTROL_PUNCH;
-  chkPunchOpenDoors();
+  chkDoors();
   __check('one punch facing it opens the punch door', punchDoor.opening || punchDoor.open);
 })();
 `;

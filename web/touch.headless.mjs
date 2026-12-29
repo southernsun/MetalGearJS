@@ -45,18 +45,18 @@ const test = `
     snake.anim=ANIM_NORMAL; snake.life=snake.maxLife=24; snake.invulnTimer=0;
     guardsData = { '0': Object.assign({x:120,y:100,dir:'left'}, opts||{}) }; buildGuardRaw(0); }
   // One game-ordered tick of the touch + guard phases (update() without the player/shot parts).
-  const tick = () => { chkTouchGuard(); chkAlarmEnd(); updateGuard(); };
+  const tick = () => { chkTouchEnemies(); chkAlarmEnd(); updateGuard(); };
 
   // --- ROM touch box (ActorsShapeTouch 8 -> ImpactAreasInfo row 8: 0,8,0,12; strict <) ---
   __check('touch shape = (0,8,0,12)', GUARD_TOUCH_SHAPE.offY===0 && GUARD_TOUCH_SHAPE.distY===8
                                       && GUARD_TOUCH_SHAPE.offX===0 && GUARD_TOUCH_SHAPE.distX===12);
-  reset(); snake.x=132; snake.y=100; chkTouchGuard();   // |dx| = 12 -> not < 12
+  reset(); snake.x=132; snake.y=100; chkTouchEnemies();   // |dx| = 12 -> not < 12
   __check('X edge 12px is no touch (strict <)', guard.touched===false && snake.life===24);
-  reset(); snake.x=131; snake.y=100; chkTouchGuard();   // 11 < 12
+  reset(); snake.x=131; snake.y=100; chkTouchEnemies();   // 11 < 12
   __check('X 11px touches', guard.touched===true);
-  reset(); snake.x=120; snake.y=108; chkTouchGuard();   // |dy| = 8 -> not < 8
+  reset(); snake.x=120; snake.y=108; chkTouchEnemies();   // |dy| = 8 -> not < 8
   __check('Y edge 8px is no touch (strict <)', guard.touched===false && snake.life===24);
-  reset(); snake.x=120; snake.y=107; chkTouchGuard();   // 7 < 8
+  reset(); snake.x=120; snake.y=107; chkTouchEnemies();   // 7 < 8
   __check('Y 7px touches', guard.touched===true);
 
   // --- DamageDelayTimer runs per ROM iteration: 20h after a hit = 64 ticks through the real update() ---
@@ -91,8 +91,10 @@ const test = `
   // --- ChkSeePlayer gates: deep water hides Snake from a clear LOS ---
   reset(); snake.x=80; snake.y=100; guard.dir='left';   // in front, in band, clear path
   __check('baseline: clear LOS sees Snake', guardSeesSnake()===true);
-  snake.anim=ANIM_DEEP_WATER;
-  __check('deep water: unseen in the same LOS', guardSeesSnake()===false);
+  snake.anim=ANIM_DEEP_WATER; snake.underWater=false;
+  __check('deep water: the first iterations his old sprite still shows, so he is seen', guardSeesSnake()===true);
+  snake.underWater=true;
+  __check('deep water: unseen in the same LOS', guardSeesSnake()===false); snake.underWater=false;
 
   // --- box: stationary hides, moving is spotted ---
   reset(); snake.x=80; snake.y=100; guard.dir='left'; snake.anim=ANIM_BOX; snake.state='idle';
@@ -106,6 +108,7 @@ const test = `
 
   // --- #106: chkPunch is suppressed inside the cardboard box (also in water/deep water) ---
   reset(); currentRoom=0; selectedItem=SELECTED_BOX; snake.x=200; snake.y=150; snake.state='idle';
+  normalControl();                                            // the box is on at the end of an iteration
   punchQueued=true; normalControl();
   __check('#106 cannot punch while wearing the box',
           snake.state!=='punch' && snake.controlMod===CONTROL_NORMAL && punchQueued===false);
@@ -123,14 +126,14 @@ const test = `
   __check('#107 H brick + L deep -> DEEP (brick checked last)', snake.anim===ANIM_DEEP_WATER);
 
   // ===== #51 punch duration =====
-  // chkPunch (Banks0123.asm:8949): PunchCnt = 8 ROM iterations = 16 ticks (openMSX trace: 16 frames).
-  __check('#51 PUNCH_TICKS is the ROM PunchCnt of 8 iterations (16 ticks)', PUNCH_TICKS === 16);
+  // chkPunch (Banks0123.asm:8949): PunchCnt = 8 iterations; play runs once per iteration.
+  __check('#51 PUNCH_TICKS is the ROM PunchCnt of 8 iterations', PUNCH_TICKS === 8);
   reset(); currentRoom=0; selectedItem=0; snake.x=200; snake.y=150; snake.state='idle';
   snake.controlMod=CONTROL_NORMAL; punchQueued=true; normalControl();
-  __check('#51 a swing locks control in PUNCH for 8 iterations (16 ticks)',
-    snake.controlMod===CONTROL_PUNCH && snake.punchTimer===16, 't='+snake.punchTimer);
+  __check('#51 a swing locks control in PUNCH for 8 iterations',
+    snake.controlMod===CONTROL_PUNCH && snake.punchTimer===8, 't='+snake.punchTimer);
   let n=0; while (snake.controlMod===CONTROL_PUNCH && n<40) { punchControl(); n++; }
-  __check('#51 ...and releases after exactly 16 ticks', n===16, 'n='+n);
+  __check('#51 ...and releases after exactly 8 iterations', n===8, 'n='+n);
 
   // ===== #55 punch SFX only on contact =====
   // chkPunch plays nothing; SFX 9 comes from ChkPunchColl on a solid probe, SFX 8 from
@@ -168,7 +171,7 @@ const test = `
   reset(); currentRoom=0; snake.x=200; snake.y=150; snake.dir='left';
   snake.state='idle'; snake.controlMod=CONTROL_NORMAL;
   guards=[makeGuard({x:190,y:150,dir:'right',path:[[190,150]]})]; guard=guards[0];
-  sfx.length=0; punchQueued=true; normalControl();
+  sfx.length=0; punchQueued=true; normalControl(); chkTouchEnemies(); punchNow=false;
   __check('#55 a CONNECTING punch plays SFX 8', sfx.includes('SFX8'), JSON.stringify(sfx));
   playBuf=realPlayBuf;
 

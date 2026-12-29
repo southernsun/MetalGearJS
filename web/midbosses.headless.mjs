@@ -32,7 +32,7 @@ const test = `
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
   textsData = JSON.parse(__texts);
   gameState='play'; assets.collision=C(); actorsData=null; guardsData={};
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Tank (room 67) ====
   snake.x=10; snake.y=180; snake.life=200; snake.invulnTimer=0;
@@ -150,7 +150,7 @@ const test = `
     card7Taken=false; snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=startBossMusic; startBossMusic=()=>{mus++;}; buildMidBosses(83); startBossMusic=om;
     const [p,q]=midBosses; roomItems=[null,null,null];
     __check('Arnolds: both start facing left (bit 6 of Y is 0), and there is NO boss music', p.face==='left' && q.face==='left' && mus===0);
-    __check('Arnold: the wait is 1..47 iterations', (() => { const w=Array.from({length:4000},arnoldRndWait); return Math.min(...w)===1 && Math.max(...w)===47; })());
+    __check('Arnold: the wait is 1..47 iterations', (() => { const w=Array.from({length:8000},(_,i)=>arnoldRndWait({anim:i&255})); return Math.min(...w)===1 && Math.max(...w)===47; })());
     p.wait=99; snake.y=p.y+17; iter2(midBossTick,1); const far=p.status; p.wait=99; snake.y=p.y-17; iter2(midBossTick,1);
     __check('Arnold: 17px above or below his row he does not see Snake', far===0 && p.status===0, far+','+p.status);
     snake.y=p.y-16; iter2(midBossTick,1);
@@ -269,8 +269,8 @@ const test = `
   const box = (kind, room, dx, dy) => {
     midBosses.length = 0; tankKO = false; dozerKO = false; card7Taken = false; ftKO = false; buildMidBosses(room);
     const b = midBosses.find((m) => m.kind === kind);
-    snake.life = 0x40; snake.invulnTimer = 0; snake.x = b.x + dx; snake.y = b.y + dy;
-    const before = snake.life; iter2(midBossTick, 1); return snake.life < before;
+    b.y = 0x40; snake.life = 0x40; snake.invulnTimer = 0; snake.x = b.x + dx; snake.y = b.y + dy;
+    const before = snake.life; chkTouchEnemies(); return snake.life < before;
   };
   __check('tank contact reaches 31px to the side (row 0Dh distX 20h)', box('tank', 67, 31, -24));
   __check('tank contact box covers the hull ABOVE its anchor (offY -24)', box('tank', 67, 0, -24 - 22) && box('tank', 67, 0, -2));

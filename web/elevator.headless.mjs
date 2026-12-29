@@ -52,7 +52,7 @@ const test = `
   rooms.set(240, { img: null, collision: __coll240 });
   rooms.set(31, { img: null, collision: __coll31 });
   gameState = 'play';
-  const tick = (n) => { for (let i = 0; i < (n || 1); i++) update(); };
+  const tick = (n) => { for (let i = 0; i < 2 * (n || 1); i++) update(); };   // n iterations
 
   // --- the elevator doors (ChkElevatorDoor: type 5 opens UP, type 6 opens RIGHT) ---
   assets.collision = __coll3; currentRoom = 3; buildDoors(3);
@@ -61,7 +61,9 @@ const test = `
   snake.anim = ANIM_NORMAL; snake.dir = 'down';
   __check('type-5 door stays locked unless pushing UP', !canOpenDoor(d5));
   snake.dir = 'up';
-  __check('pushing UP opens the type-5 door', canOpenDoor(d5));
+  __check('...and also from far away', !canOpenDoor(d5)); snake.x=d5.x+16; snake.y=d5.y+24;
+  for (let i=0;i<40 && !canOpenDoor(d5);i++) snake.y++;
+  __check('pushing UP against it opens the type-5 door', canOpenDoor(d5));
 
   // --- entry (SetElevatorPosY + SetElevatorCtrl): park at the entry floor ---
   enterDoor(d5);
@@ -179,7 +181,7 @@ const test = `
   gameState = 'play';
 
   // --- elevator-guard relieve ceremony (guardelevator.asm / elevatorguardspawner.asm) ---
-  const iterElev = (n) => { for (let i=0;i<(n||1);i++){ tickCounter=(tickCounter+1)&0xff; elevReliefTick(); tickCounter=(tickCounter+1)&0xff; elevReliefTick(); } };
+  const iterElev = (n) => { for (let i=0;i<(n||1);i++){ tickCounter=(tickCounter+2)&0xfe; elevReliefTick(); } };
   setText = () => {};                                  // the "Relieve" text print is a no-op here
   currentRoom=3; previousRoom=0; alertMode=false; guards.length=0; guard=null; snake.y=0xC0; snake.x=0x80;
   buildElevRelief(3);
@@ -193,13 +195,13 @@ const test = `
 
   // SpawnGuardElev marches a fresh guard in from the right (X 0xF2), walking to its post.
   elevSpawner.wait=1; elevSpawner.loops=1; tickCounter=0; iterElev(1);
-  __check('the spawner marches a relieve guard in from the right (0xF2 -> post 0x50)',
-    elevGuards.length===1 && elevGuards[0].x===0xF2 && elevGuards[0].status===ELEV_WALK && elevGuards[0].destX===0x50);
+  __check('the spawner marches a relieve guard in from the right (0xF2 -> post 0x50), and he steps at once: his place comes after that of the spawner',
+    elevGuards.length===1 && elevGuards[0].x===0xF1 && elevGuards[0].status===ELEV_WALK && elevGuards[0].destX===0x50);
   const rg=elevGuards[0]; const rx0=rg.x; iterElev(3);
   __check('the relieve guard walks left toward its post (SetWalkSpeed 1px)', rg.x === rx0-3);
   rg.wait=1; iterElev(1);                             // GuardElevatorWalk spawns the second at Wait==0
   __check('the first relieve guard spawns the second (destination 0x90)',
-    elevGuards.length===2 && elevGuards[1].destX===0x90 && rg.spawnedSecond===true);
+    elevGuards.length===2 && elevGuards[1].destX===0x90);
 
   // GuardElevIdle -> Leave: when the post timer runs out the guard walks off to the right.
   previousRoom=0; buildElevRelief(3); alertMode=false; tickCounter=0;
@@ -211,8 +213,9 @@ const test = `
   // guard becomes a chasing alert guard, the second flees right.
   previousRoom=0; buildElevRelief(3); alertMode=false; guards.length=0; guard=null;
   snake.x=0x60; snake.y=0x20; tickCounter=0;
-  iterElev(1);
-  __check('a player in the corridor sounds the alarm and turns guard 1 into a chaser',
+  iterElev(1); __check('a player in the corridor sounds the alarm; the two stand still for 0Fh iterations', alertMode===true && guards.length===0 && elevGuards.every((g)=>g.status===ELEV_ALERT));
+  iterElev(0x0F);
+  __check('then guard 1 becomes a chaser',
     alertMode===true && guards.length===1 && guards[0].state==='alert');
   __check('the second elevator guard flees to the right', elevGuards.length===1 && elevGuards[0].status===ELEV_FLEE);
   const fleer=elevGuards[0]; const fx0=fleer.x; iterElev(1);

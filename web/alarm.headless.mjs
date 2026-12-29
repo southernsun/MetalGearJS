@@ -95,7 +95,7 @@ const test = `
   __check('red alert ends once the reinforcement budget is spent', alertMode===false && alertRespawnTimer===0);
 
   // --- guard entered during an alarm starts alerted ---
-  reset(0); guardsData = { '0': {x:120,y:100,dir:'left'} }; raiseAlarm(0); guards.length=0; guard=null; currentRoom=0; buildGuard(0);
+  reset(0); guardsData = { '0': {x:120,y:100,dir:'left'} }; raiseAlarm(0); guards.length=0; guard=null; currentRoom=0; buildGuard(0); updateGuard();      // TransformAlertGuard, in his first iteration
   __check('guard built alerted during the alarm', guard && guard.state==='alert');
 
   // --- a killed guard does NOT respawn IN PLACE (chkGuardRespawn removed); reinforcements come
@@ -110,7 +110,7 @@ const test = `
   updateGuard();
   __check('sleeping guard stays asleep (no alarm, far)', guard.asleep===true && guard.state!=='alert');
   reset(0); snake.x=122; snake.y=100; guardsData={'0':{x:120,y:100,dir:'left',sleeping:true}}; buildGuardRaw(0); currentRoom=0;
-  chkTouchGuard(); updateGuard();             // game order: the touch scan sets the flag updateGuard reads
+  chkTouchEnemies(); updateGuard();             // game order: the touch scan sets the flag updateGuard reads
   __check('touch wakes the sleeping guard and raises the alarm', guard.asleep===false && alertMode===true);
 
   // --- alarm end reverts guard to patrol + stops alarm ---
@@ -130,7 +130,7 @@ const test = `
   // GuardWalk2 -> SetGuardWalkAway: a near red-alert guard heads AWAY from Snake.
   ag.status='walk'; ag.counter=1; ag.dir='right'; ag.moving=true; snake.x=ag.x+0x10; snake.y=ag.y;
   guardAlertLogic(ag);
-  __check('a near red-alert guard walks AWAY from Snake (Snake right -> guard goes left)', ag.dir==='left');
+  __check('a near red-alert guard walks AWAY from Snake (level with him: he steps aside first, GetOppositePlayer)', ag.dir==='up');
   // GuardWaitShot: a red-alert guard fires AGAIN the moment it resumes from a wait-shot.
   ag.redalert=true; ag.status='waitshot'; ag.counter=1; ag.moving=false; snake.x=ag.x+0x40; snake.y=ag.y; bullets.length=0;
   guardAlertLogic(ag);
@@ -182,8 +182,8 @@ const test = `
   reset(0); assets.collision=C(); currentRoom=0; snake.anim=ANIM_NORMAL; snake.state='idle';
   snake.x=60; snake.y=100; snake.dir='left';
   const farG  = makeGuard({ x:200, y:60,  dir:'left', path:[[200,60],[120,60]] });   // upper row: cannot see Snake
-  const nearG = makeGuard({ x:120, y:100, dir:'left', path:[[120,100],[40,100]] });  // Snake's row, facing him: sees
-  guards=[farG, nearG]; guard=guards[0];
+  const nearG = makeGuard({ x:120, y:100, dir:'left', path:[[40,100],[120,100]] });  // Snake's row, facing him: sees
+  guards=[farG, nearG]; guard=guards[0]; respawnData={0:{id:0x0A,locs:[]},5:{id:0x0A,locs:[]}};     // what TransformAlertGuard makes of them
   tickCounter=0; updateGuard();
   __check('#110 the guard that SEES Snake is the one that alerts + flashes "!" (not guards[0])',
     nearG.state==='alert' && alertSign && alertSign.x===128 && alertSign.y===72 && farG.state!=='alert',
@@ -259,10 +259,16 @@ const test = `
   guardsData={'0':{x:120,y:100,dir:'left',sleeping:true}}; buildGuardRaw(0); currentRoom=0;
   const sgz=guards[0]; sgz.touched=false; selectedWeapon=0; invSuppressor=false; playerShots.length=0;
   __check('no shot in flight: nothing to hear', listenShotsChkTouch(sgz)===false);
-  playerShots.push({status:0});                              // a flying (non-exploding) shot
-  __check('a flying shot is not heard (only status 2 = exploding)', listenShotsChkTouch(sgz)===false);
-  playerShots.length=0; playerShots.push({status:2});        // an exploding shot
+  shotStatus.fill(0); playerShots.push({status:0});          // a flying (non-exploding) shot
+  __check('a flying shot is not heard (only status 1 = it goes off)', listenShotsChkTouch(sgz)===false);
+  playerShots.length=0; playerShots.push({status:2});        // the explosion that is left of a rocket
+  __check('what is left of an explosion is not heard', listenShotsChkTouch(sgz)===false);
+  playerShots[0].type=GRENADE_LAUNCHER; __check('...but a grenade is, all the time that it explodes', listenShotsChkTouch(sgz)===true);
+  playerShots.length=0; playerShots.push({status:1});        // the wall or the fuse sets it off
   __check('an exploding shot is heard', listenShotsChkTouch(sgz)===true);
+  playerShots.length=0; __check('nothing in flight: the empty place is not heard', listenShotsChkTouch(sgz)===false);
+  playerShots.push({status:0,slot:1}); shotStatus[2]=1; __check('ROM quirk: after a shot in flight the old status of an empty place is', listenShotsChkTouch(sgz)===true);
+  shotStatus.fill(0); playerShots.length=0; playerShots.push({status:1});
   selectedWeapon=HAND_GUN; invSuppressor=true;               // suppressor gate (handgun/SMG)
   __check('a silenced handgun/SMG suppresses the noise discovery', listenShotsChkTouch(sgz)===false);
   selectedWeapon=ROCKET_LAUNCHER;                            // a loud weapon is never gated
@@ -275,8 +281,9 @@ const test = `
   // integration: a SENTINEL raises the alarm on the explosion (SentinelLogic -> ListenShotsChkTouch)
   reset(0); assets.collision=C(); snake.x=10; snake.y=10;
   guardsData={'0':{x:120,y:100,dir:'left',sentinel:true,dirs:[1,4,2,3]}}; buildGuardRaw(0); currentRoom=0;
-  playerShots.length=0; playerShots.push({status:2});
-  updateGuard();
+  playerShots.length=0; playerShots.push({status:1});
+  updateGuard(); __check('SentinelLogic: outside room 140 a sentinel hears nothing', alertMode===false);
+  currentRoom=140; updateGuard(); currentRoom=0;
   __check('SentinelLogic: an exploding shot raises the alarm', alertMode===true);
   playerShots.length=0;
 
@@ -295,6 +302,7 @@ const test = `
   __check('the lorry dismiss is skipped once the alarm is already up', guards.length===1 && ld3.state==='alert');
   guardExitedLorry=[false,false,false]; alertMode=false;
 
+  respawnData={5:{id:0x0A,locs:[]}};
   // ==== Multi-guard rooms (the room actor lists spawn EVERY guard) =========================
   reset(5); guardsData = {};
   actorsData = { 5: { guards: [
@@ -326,7 +334,7 @@ const test = `
   guardsData = { '0': { x: 100, y: 100, dir: 'up', path: [[100,100],[100,60]] } };
   currentRoom = 0; buildGuard(0);
   const g39 = guards[0];
-  const _rnd = Math.random; Math.random = () => 0.1;            // < 0.5 -> ChkWaitPathPoint STOPS
+  const _rnd = Math.random; Math.random = () => 0.9;            // bit 0 of the R register set: ChkWaitPathPoint STOPS
   updateGuard();                                                // spawns on point 0 -> reach -> face new dir (up) -> stop
   __check('#39 a stop enters the look (phase 1, facing the travel dir up)',
     g39.lookPhase === 1 && g39.dir === 'up' && g39.waitTimer === 0x10);
@@ -339,13 +347,13 @@ const test = `
   for (let i = 0; i < 0x10; i++) { updateGuard(); tickCounter = (tickCounter + 2) & 0xff; }
   __check('#39 after another 0x10 it restores the travel facing (up) and resumes patrol',
     g39.lookPhase === 0 && g39.dir === 'up');
-  // and the ~50% walk-through: a high RNG keeps the guard moving (no stop)
-  Math.random = () => 0.9;
+  // and the ~50% walk-through: an even number keeps the guard moving (no stop)
+  Math.random = () => 0.1;
   buildGuard(0); const g39b = guards[0]; updateGuard();
-  __check('#39 a high RNG roll does NOT stop (keeps walking)', g39b.lookPhase === 0);
+  __check('#39 an even random number does NOT stop him (keeps walking)', g39b.lookPhase === 0);
   Math.random = _rnd;
 
-  // ===== #100 the guard timers last ROM iterations (2 ticks each), not ticks =====
+  // ===== #100 the guard timers last ROM iterations =====
   // Steps EVERY 60Hz tick, odd ones included: the #39 test above only visits even ticks, so it
   // would pass with the (tickCounter & 1) gates removed. Starting on an odd tick makes N
   // iterations take exactly 2N ticks.
@@ -354,35 +362,35 @@ const test = `
     do { updateGuard(); tickCounter = (tickCounter + 1) & 0xff; n++; } while (!done() && n < 2000);
     return n;
   };
-  Math.random = () => 0.1;                                      // ChkWaitPathPoint STOPS
+  Math.random = () => 0.9;                                      // ChkWaitPathPoint STOPS
   buildGuard(0); const g100 = guards[0];
   tickCounter = 0; updateGuard(); tickCounter = 1;              // reach point 0 -> look phase 1
   const turn = ticksUntil(() => g100.lookPhase === 2);
-  __check('#100 GuardPatrolTurn holds for Wait = 0x10 iterations (32 ticks)', turn === 32, 'ticks=' + turn);
+  __check('#100 GuardPatrolTurn holds for Wait = 0x10 iterations ', turn === 16, 'ticks=' + turn);
   const wait = ticksUntil(() => g100.lookPhase === 0);
-  __check('#100 GuardPatrolWait holds for Wait = 0x10 iterations (32 ticks)', wait === 32, 'ticks=' + wait);
+  __check('#100 GuardPatrolWait holds for Wait = 0x10 iterations ', wait === 16, 'ticks=' + wait);
 
   guardsData = { '0': { x: 100, y: 100, dir: 'down', sleeping: true, path: [[100,100]] } };
   buildGuard(0); const z100 = guards[0];
   tickCounter = 1;
   const slept = ticksUntil(() => !z100.asleep);
-  __check('#100 GuardSleeping: SleepingTime 0 = 256 iterations (512 ticks)', slept === 512, 'ticks=' + slept);
+  __check('#100 GuardSleeping: SleepingTime 0 = 256 iterations', slept === 256, 'ticks=' + slept);
   __check('#100 ...and he wakes by himself, without an alarm', alertMode === false);
   const awake = ticksUntil(() => z100.asleep);
-  __check('#100 ChkSleepyGuard: AwakeTime 0xC0 = 192 iterations (384 ticks)', awake === 384, 'ticks=' + awake);
+  __check('#100 ChkSleepyGuard: AwakeTime 0xC0 = 192 iterations, after the one in which he wakes', awake === 193, 'ticks=' + awake);
   const again = ticksUntil(() => !z100.asleep);
-  __check('#100 the next sleep lasts 256 iterations again', again === 512, 'ticks=' + again);
+  __check('#100 the next sleep lasts 256 iterations again', again === 256, 'ticks=' + again);
   // InitGuard (rooms 26/85/138): he starts awake for a random 5 or 40h iterations, then GuardSleeping
   // seeds 0C0h for every later awake span.
   guardsData = { '0': { x: 100, y: 100, dir: 'down', sleeping: true, sleepAwake: true, path: [[100,100]] } };
-  for (const [name, r, iters] of [['short', 0, 5], ['long', 1 / 256, 0x40]]) {   // R = 0 / 1
+  for (const [name, r, iters] of [['short', 0, 5], ['long', 1 / 128, 0x40]]) {   // R = 0 / 1
     Math.random = () => r;
     buildGuard(0); const f100 = guards[0]; tickCounter = 1;
     const first = f100.asleep ? 0 : ticksUntil(() => f100.asleep);
-    __check('InitGuard: the ' + name + ' first awake span is ' + iters + ' iterations', first === 2 * iters, 'ticks=' + first);
+    __check('InitGuard: the ' + name + ' first awake span is ' + iters + ' iterations', first === iters, 'ticks=' + first);
     ticksUntil(() => !f100.asleep);
     const later = ticksUntil(() => f100.asleep);
-    __check('...and after a sleep he stays awake for 0xC0 iterations (' + name + ')', later === 384, 'ticks=' + later);
+    __check('...and after a sleep he stays awake for 0xC0 iterations (' + name + ')', later === 193, 'ticks=' + later);
   }
 
   // ===== room 140: the sleepers in the mines room are SENTINELS and never wake by themselves =====
@@ -394,7 +402,7 @@ const test = `
   tickCounter = 1;
   const woke = ticksUntil(() => guards.some((g) => !g.asleep));
   __check('room 140: still asleep after 2000 ticks, no text or alarm', woke === 2000 && !alertMode, 'ticks=' + woke);
-  const s140 = guards[0]; snake.x = s140.x; snake.y = s140.y; snake.invulnTimer = 0; chkTouchGuard(); updateGuard();
+  const s140 = guards[0]; snake.x = s140.x; snake.y = s140.y; snake.invulnTimer = 0; chkTouchEnemies(); updateGuard();
   __check('room 140: touching one wakes him and raises the alarm', !s140.asleep && alertMode === true);
   alertMode = false; redAlertFlag = false; actorsData = null; snake.x = 240; snake.y = 10; currentRoom = 0;
   tickCounter = 0;                                              // back to even: later checks step on it
@@ -429,9 +437,9 @@ const test = `
   // ===== ChkActorExitRoom: chasers and dogs walk out of the room and are gone (0.13.5) =====
   { const out={}; for (const [d,x,y] of [['left',20,100],['right',240,100],['up',120,15],['down',120,180]]) {
       reset(0); assets.collision=C(); guardsData={'0':{x,y,dir:d}}; buildGuardRaw(0); currentRoom=0; alertMode=true; roomAlert=0; const g=guards[0]; enterAlert(g);
-      for (let i=0;i<60 && guards.length;i++) { g.dir=d; g.status='walk'; g.moving=true; g.counter=99; updateGuard(); }
+      for (let i=0;i<60 && guards.length;i++) { setDirFast(g,d); g.status='walk'; g.moving=true; g.counter=99; updateGuard(); }
       out[d]=guards.length; }
-    __check('a chasing guard can leave the room on each side and is then gone', JSON.stringify(out)==='{"left":0,"right":0,"up":0,"down":0}', JSON.stringify(out));
+    __check('a chasing guard can leave the room left and right and is then gone; above and below the map is tile 0, a wall', JSON.stringify(out)==='{"left":0,"right":0,"up":1,"down":1}', JSON.stringify(out));
     reset(0); const w=C(); for (let y=0;y<w.height;y++) w.solid[y*w.width]=1; assets.collision=w; const g=makeGuard({x:240,y:100,dir:'right',speed:1,path:[[240,100]]});
     __check('...but not where the tile at the other end of the row is a wall (the lookup wraps)', !chaserBlocked(240,100,'right') && chaserBlocked(250,100,'right'));
     reset(0); assets.collision=C(); snake.x=120; snake.y=100; dogs=[{x:9,y:40,vx:-3,vy:0,anim:0,life:2,status:2,wait:20,dir:3,basement:false}]; for (let i=0;i<8;i++) { tickCounter=0; dogTick(); }
@@ -446,6 +454,7 @@ const test = `
   const spawnRun = (room, iters) => {
     reset(room); currentRoom = room; guards = []; guard = null; jetpacks = [];
     raiseAlarm(room, false, 0x1E);               // arm reinforcements
+    bullets.length = 0;
     numRespawnGuards = 99;                       // keep the budget out of the way
     for (let t = 0; t < iters; t++) { tickCounter = (tickCounter + 2) & 0xff; respawnTick(); }
     return { guards: guards.length, jets: jetpacks.length };
@@ -459,7 +468,7 @@ const test = `
   let r24 = spawnRun(24, 400);
   __check('#128 an id-11 room stops at THREE', r24.guards === 3, 'n=' + r24.guards);
   // Patrolling guards must NOT eat the cap — only alerted/reinforcement actors count.
-  reset(7); currentRoom = 7; jetpacks = [];
+  reset(7); currentRoom = 7; jetpacks = []; bullets.length = 0;
   guards = [makeGuard({ x: 40, y: 40, path: [[40,40]] }), makeGuard({ x: 60, y: 60, path: [[60,60]] })];
   guards.forEach((g) => { g.state = 'patrol'; });
   guard = guards[0];
@@ -510,7 +519,7 @@ const test = `
   __check('#154 placed guards carry the ROM id and its life', ids(1) === '5:2 4:2 5:2' && ids(108) === 'b:4 b:4 b:4' && ids(216) === 'b:4 b:4 b:4' && ids(127) === 'a:2' && ids(90).startsWith('d:4') && ids(150) === '39:4 39:4 39:4 39:4',
     [1, 108, 216, 127, 90, 150].map(ids).join(' | '));
   { T(22); const g = guards[0]; g.x = 101; g.y = 61; g.life = 1; snake.x = 100; snake.y = 150; raiseAlarm(22); numRespawnGuards = 5; tickCounter = 1; updateGuardOne(g);
-    __check('#153 in room 22 the alarm makes a RED guard of him: even coordinates, facing Snake, his life kept', g.id === ID_GUARD_REDALERT && g.redalert && g.life === 1 && g.x === 100 && g.y === 60 && g.dir === 'down' && !g.moving, JSON.stringify([g.id, g.redalert, g.life, g.x, g.y, g.dir, g.moving]));
+    __check('#153 in room 22 the alarm makes a RED guard of him: even coordinates, facing Snake, his life kept', g.id === ID_GUARD_REDALERT && g.redalert && g.life === 1 && g.x === 100 && g.y === 60 && g.dir === 'down' && g.moving && g.vx === 0 && g.vy === 0, JSON.stringify([g.id, g.redalert, g.life, g.x, g.y, g.dir, g.moving]));
     tickCounter = 2; updateGuardOne(g); __check('#153 ...and he decides in the next iteration (it was 20 later)', g.status !== 'walk' || g.counter > 1, g.status + ' ' + g.counter);
     killGuard(g); __check('#153 killing a transformed guard spends one from the limit', numRespawnGuards === 4, 'left=' + numRespawnGuards); }
   { T(1); const g = guards[0]; numRespawnGuards = 5; killGuard(g); __check('#153 killing a guard on patrol does not', numRespawnGuards === 5);

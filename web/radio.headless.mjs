@@ -57,6 +57,7 @@ const test = `
   playCallRing = () => { rings++; };
   stopCallRing = () => { stops++; };
 
+  const skipText = () => { const t = tickCounter; for (let i = 0; i < 3000 && textBox; i++) { tickCounter = 0; textBox.grow = 99; textBox.hold = 0; dismissText(); updateTextBox(); } tickCounter = t; };   // keep pressing until it has closed
   __check('radio.json: room 0 is a call room (RoomsMusic[0] = 8)', callRooms.has(0));
 
   // --- arming (ChkRadioCalls): call room -> pending 32; other rooms -> stopped ---
@@ -156,7 +157,7 @@ const test = `
   iter2(1);
   __check('reply opens Big Boss text 3 over the radio (noise muted)',
     gameState === 'text' && textBox && textBox.id === 3 && radioState === 4 && noiseOff >= 1);
-  textBox.grow = 99; dismissText(); dismissText();    // skip both pages
+  skipText();    // skip both pages
   __check('text closes back into the radio', gameState === 'radio');
   iter2(1);                                           // RadioSignalOFF
   __check('signal off: idle again, LEDs out, auto-reply latched',
@@ -200,13 +201,13 @@ const test = `
   radioUpTrigger = true; iter2(1);
   __check('UP = SEND: Snake text 10 over the radio, reply requested',
     gameState === 'text' && textBox && textBox.id === 10 && replyRequested === true && radioCmd === 1);
-  textBox.grow = 99; dismissText();                   // (in-game it also self-dismisses)
+  skipText();                   // (in-game it also self-dismisses)
   __check('back to the radio after the call-out', gameState === 'radio');
   iter2(1);
   __check('the wait-call reply now rings (state 2)', radioState === 2);
   iter2(0x10 + 11 * 2 + 1);
   __check("room 4's reply is Big Boss text 3", gameState === 'text' && textBox && textBox.id === 3);
-  textBox.grow = 99; dismissText(); dismissText();
+  skipText();
   closeRadio(); roomLoadTicks = 0;
   __check('closing the radio stops the noise and resumes play', gameState === 'play' && noiseOff > 0);
 

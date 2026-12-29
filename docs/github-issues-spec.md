@@ -1288,3 +1288,19 @@ coverage number. It was read next to `web/game.js`; every range now has a status
 | #165 | title and radio speed, order after a demo, shots gone after a menu, fade, weapon menu | 0.13.13 |
 
 With #165 the last ranges (menu and HUD drawing, sprite tables, title and demo, fading) are read as well.
+
+---
+
+# Batch 13 (2026-12-29): the original runs next to our game (0.14.0)
+
+Issue #166. Method and commands: [tools/z80-compare](tools/z80-compare.md).
+
+| Area | What the original does |
+| --- | --- |
+| Iteration | alarm end, damage delay, radio call, countdown, Snake, weapon, his shots, 16 enemy places in order, hits, touches, bridge, floor, gas, doors, items, capture, poison |
+| Places | 16 enemies and 22 sprites; who comes too late is not there; a jetpack killed before take-off and hidden guards keep their sprites |
+| Shots | 6 sprites; the grenade target takes one for good; railings stop Snake's shots only; `WeaponInUse` lets the last shot hit |
+| Doors | `DoorOpenArray`: open for good, unless bits 7-6 of `IdDoorsLogic` are 01b (`closes` in doors.json) |
+| Touch, punch | noted at the end of an iteration, handled by the enemy in the next |
+| Alarm | `SetAlertMode` per caller, `ChkAlarmEnd` counts one type, or all 16 places when the room has none |
+| Capture | `PutInPrison` keeps the direction; enemies go on during the scene |

@@ -27,6 +27,8 @@ been done once and written down.
   assets like `targetspr.asm`), `RoomViewer` (rooms pixel-exact), `MetalGearSpriteMover` (Snake
   sprites), plus the JS `Tools/export-*.mjs` / `dump-glyphs.mjs` and `Tools/coverage` +
   `Tools/audit`. Re-render/re-export through these instead of inventing a one-off.
+- **[`Tools/z80`](docs/tools/z80-compare.md)** — plays the original beside our game and reports the first difference. After any
+  change to gameplay run `node Tools/z80/run.mjs` (and `--deep`); it settles how the original behaves better than reading does.
 - **[`docs/faithfulness-divergences.md`](docs/faithfulness-divergences.md)** — the canonical
   record of deliberate & deferred divergences (do-not-"fix" list).
 - **`web/*.headless.mjs`** — the headless suites (load the real `web/game.js` in a `node:vm`

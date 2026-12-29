@@ -54,13 +54,13 @@ const test = `
   assets.collision = __coll7; currentRoom = 7; gameState = 'play';
   // Walk Snake down into room 7's south lock-5 door (id 4, leads to room 6's upper area).
   function push(card) {
-    buildDoors(7);
+    openedDoorIds.clear(); buildDoors(7);
     weapons.clear(); items.clear(); selectedItem = 0;
     if (card) { items.set(card, 0x34); selectedItem = card; }
     snake.x = 208; snake.y = 176; snake.dir = 'down'; snake.anim = ANIM_NORMAL;
     held.clear(); held.add('dir:down'); pushRecency('down');
     const d = activeDoors.find(x => x.id === 4);
-    for (let i = 0; i < 90 && !d.open; i++) { normalControl(); updateDoors(); }   // per-type open up to 74 ticks (#105)
+    for (let i = 0; i < 90 && !d.open; i++) { normalControl(); chkDoors(); updateDoors(); }   // per-type open up to 74 ticks (#105)
     held.clear();
     return d;
   }
@@ -69,7 +69,7 @@ const test = `
   __check('no card: the door stays shut', push(0).open === false);
   __check('wrong card (CARD5): the door stays shut', push(SELECTED_CARD5).open === false);
   __check('owned but NOT selected: the door stays shut',
-          (function(){ buildDoors(7); items.set(SELECTED_CARD4, 0x34); selectedItem = 0;
+          (function(){ openedDoorIds.clear(); buildDoors(7); items.set(SELECTED_CARD4, 0x34); selectedItem = 0;
             snake.x=208; snake.y=176; snake.dir='down';
             held.clear(); held.add('dir:down'); pushRecency('down');
             const d = activeDoors.find(x=>x.id===4);
@@ -93,7 +93,7 @@ const test = `
   }
   function at(p, room, x, y, dir) { return p.room===room && p.x===x && p.y===y && p.dir===dir; }
 
-  assets.collision = __coll7; currentRoom = 7; buildDoors(7);
+  assets.collision = __coll7; currentRoom = 7; openedDoorIds.clear(); buildDoors(7);
   const p6 = goThrough(4);     // 7 -> 6 through the south door, arrive at 6's NORTH door (type 1)
   __check('type 1 (north) landing: room 6 (208,40) facing down', at(p6, 6, 208, 40, 'down'), JSON.stringify(p6));
   const p7 = goThrough(4);     // 6 -> 7, arrive at 7's SOUTH door (type 2; 0xF8 offY wraps to -8)
@@ -123,7 +123,7 @@ const test = `
   // Room 60's door 142 is a type-7 (TilesBasemWall60, 6r x 4c) BOMB wall that sits over an OPEN
   // passage in the exported room collision — before the footprint fix Snake walked through it
   // without bombing (the audit gap). The wall is solid until an exploding plastic bomb opens it.
-  assets.collision = __coll60; currentRoom = 60; buildDoors(60);
+  assets.collision = __coll60; currentRoom = 60; openedDoorIds.clear(); buildDoors(60);
   const w60 = activeDoors.find(x => x.lock === 16);
   const wx = w60.rect.x + 4, wy = w60.rect.y + 4;     // a point inside the wall footprint
   const baseOpen = __coll60.solid[(wy >> 3) * __coll60.width + (wx >> 3)] === 0;
@@ -170,7 +170,7 @@ const test = `
 
   // Room 165 (Snake's cell): the punch box is x 32..57 but the block spans 32..55. With the whole
   // block solid Snake could reach only x=62 and ChkTouchDoor never passed.
-  assets.collision = __coll165; currentRoom = 165; buildDoors(165);
+  assets.collision = __coll165; currentRoom = 165; openedDoorIds.clear(); buildDoors(165);
   const w165 = activeDoors.find(x => x.lock === 15);
   __check('#130 room 165 carries the lock-15 prison wall (ChkPrisonWalls)',
           !!w165 && w165.type === 14 && w165.rect.x === 32 && w165.rect.w === 24);
@@ -184,15 +184,15 @@ const test = `
   // ChkPrisonWalls: facing PunchWallDirs[14-7]=3 (Left) + CONTROL_PUNCH, one decrement per frame.
   snake.dir = 'left'; snake.controlMod = CONTROL_PUNCH;
   const life0 = prisonWall1Life;
-  chkPunchOpenDoors();
+  chkDoors();
   __check('#130 punching the wall decrements PrisonWall1Life', prisonWall1Life === life0 - 1);
-  prisonWall1Life = 1; chkPunchOpenDoors();
+  prisonWall1Life = 1; chkDoors();
   __check('#130 the wall opens when its life hits 0 — the prison escape',
           w165.open === true && prisonWall1Life <= 0);
   snake.controlMod = CONTROL_NORMAL;
 
   // Room 59: the same shape, and the lane the user could not walk along.
-  assets.collision = __coll59; currentRoom = 59; buildDoors(59);
+  assets.collision = __coll59; currentRoom = 59; openedDoorIds.clear(); buildDoors(59);
   const w59 = activeDoors.find(x => x.lock === 16);
   __check('#129 room 59 wall spans x 0..23 with the lane at x 16..23',
           w59.rect.x === 0 && w59.rect.w === 24 &&
@@ -214,7 +214,7 @@ const test = `
     }
     held.clear();
   };
-  assets.collision = __coll59; currentRoom = 59; buildDoors(59);
+  assets.collision = __coll59; currentRoom = 59; openedDoorIds.clear(); buildDoors(59);
   guards.length = 0; guard = null;
   snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL;
   snake.x = 24; snake.y = 16; snake.dir = 'down';
@@ -228,7 +228,7 @@ const test = `
   __check('#129 and ChkTouchDoor passes where the walk ends', touchDoor(w59b) === true);
   __check('#129 the wall still BLOCKS — no walking through into the hidden room', snake.x > 15);
   // The same drive for room 165, so the cell wall can never regress the other way.
-  assets.collision = __coll165; currentRoom = 165; buildDoors(165);
+  assets.collision = __coll165; currentRoom = 165; openedDoorIds.clear(); buildDoors(165);
   snake.x = 100; snake.y = 72; snake.dir = 'left';
   walkUntilStuck('left', 120);
   __check('#130 Snake WALKS up to x=56 at the cell wall', snake.x === 56, 'x=' + snake.x);
@@ -237,7 +237,7 @@ const test = `
 
   // Room 59 after the bomb: the middle band opens, the top/bottom stubs stay solid. Driven
   // through normalControl, since that is where the previous two bugs actually lived.
-  assets.collision = __coll59; currentRoom = 59; buildDoors(59);
+  assets.collision = __coll59; currentRoom = 59; openedDoorIds.clear(); buildDoors(59);
   guards.length = 0; guard = null;
   snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL;
   const w59c = activeDoors.find((x) => x.lock === 16);
@@ -253,14 +253,14 @@ const test = `
   walkUntilStuck('left', 120);
   __check('#129 the BOTTOM stub of the broken wall still blocks', snake.x >= 24, 'x=' + snake.x);
 
-  assets.collision = __coll60; currentRoom = 60; buildDoors(60);
+  assets.collision = __coll60; currentRoom = 60; openedDoorIds.clear(); buildDoors(60);
 
   // --- in-room wall (dest === room): opening it does NOT teleport (ChkEnterDoor2's 0x20 bit) ---
   __check('room 60 wall is an IN-ROOM wall (dest === its own room)', w60.dest === 60);
   rooms.set(60, { img:null, collision:__coll60 });
   snake.x = w60.enterRect.x + 2; snake.y = w60.enterRect.y + 2; w60.wasInside = false;
   const px = snake.x, py = snake.y;
-  maybeEnterDoor();                                    // walking into the opened passage
+  chkDoors();                                    // walking into the opened passage
   __check('walking through an opened in-room wall does NOT teleport / reload the room',
           currentRoom === 60 && snake.x === px && snake.y === py);
 
@@ -272,14 +272,14 @@ const test = `
   audioCtx = null;                                              // silence the wall-hit SFX
   snake.dir = 'down'; snake.controlMod = CONTROL_PUNCH;         // facing the door (type 2), punching
   snake.x = d11.x + t2.openOffX; snake.y = d11.y + t2.openOffY; // inside its open area
-  chkPunchOpenDoors();
+  chkDoors();
   __check('#103 punching a lock-11 wall does NOT open it', d11.open === false && d11.opening === false);
   chkBombWalls({ x: d11.x + t2.openOffX, y: d11.y + t2.openOffY });   // an exploding plastic bomb in its zone
   __check('#103 a plastic bomb DOES open the lock-11 wall', d11.open === true || d11.opening === true);
 
   // --- #104: the entry trigger uses the per-type DoorOpenEnterDat zone, not the collision footprint ---
   doorsData['999'] = [{ id: 0xAA, type: 1, lock: 0, dest: 0, x: 100, y: 50 }];
-  buildDoors(999);
+  openedDoorIds.clear(); buildDoors(999);
   const nd = activeDoors.find(x => x.id === 0xAA);
   __check('#104 type-1 (north) enters at (x, y+16) 32x16 — DoorOpenEnterDat, not the footprint',
     nd.enterRect.x === 100 && nd.enterRect.y === 66 && nd.enterRect.w === 32 && nd.enterRect.h === 16,
@@ -289,14 +289,14 @@ const test = `
   openDoor(nd);                                          // the type-1 north door
   __check('#105 north (type 1) opens over 25 iterations = 50 ticks, after one of InitOpenDoor', nd.opening && nd.openTotal === 50 && nd.openTimer === 52);
   doorsData['998'] = [{ id: 0xAB, type: 3, lock: 0, dest: 0, x: 50, y: 50 }];
-  buildDoors(998); const wd = activeDoors.find(x => x.id === 0xAB); openDoor(wd);
+  openedDoorIds.clear(); buildDoors(998); const wd = activeDoors.find(x => x.id === 0xAB); openDoor(wd);
   __check('#105 west (type 3) opens over 36 iterations = 72 ticks', wd.openTotal === 72);
 
   // --- #105: a card door opened by the player pauses the world (GAME_MODE_OPEN_DOOR) until it erases ---
   assets.collision = __coll7; currentRoom = 7; gameState = 'play'; demoActive = false;
   alertMode = false; incomingCallTimer = 0; guardsData = {}; guards.length = 0;
   roomItems = [null, null, null]; bullets.length = 0; playerShots.length = 0;
-  buildDoors(7); weapons.clear(); items.clear();
+  openedDoorIds.clear(); buildDoors(7); weapons.clear(); items.clear();
   items.set(SELECTED_CARD4, 0x34); selectedItem = SELECTED_CARD4;
   snake.x = 208; snake.y = 176; snake.dir = 'down'; snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL;
   held.clear(); held.add('dir:down'); pushRecency('down');

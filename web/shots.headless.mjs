@@ -39,6 +39,7 @@ sandbox.__check = (name, cond, extra='') => results.push({ name, ok: !!cond, ext
 const test = `
 ;(function(){
   const C = () => ({ width:32, height:24, solid:new Array(32*24).fill(0), tiles:new Array(32*24).fill(0) });
+  const punchHit = () => { snake.controlMod = CONTROL_PUNCH; punchNow = true; chkTouchEnemies(); punchNow = false; for (const g of [...guards]) if (g.punched && chkKillPunching(g)) killGuard(g); };
   function reset(){ alertMode=false; redAlertFlag=false; roomAlert=-1; gameState='play';
     currentRoom=0; assets.collision=C(); bullets.length=0; playerShots.length=0;
     snake.x=200; snake.y=150; snake.dir='left';
@@ -63,14 +64,14 @@ const test = `
   // --- #157: ChkHitEnemies goes on after the first hit, and these actors stop shots too ---
   { const shoot=(type,x,y)=>{ playerShots.length=0; playerShots.push({type,x,y,yAlt:y,vx:0,vy:0,range:10,status:0,timer:9,dir:'up'}); updatePlayerShots(); return playerShots[0]; };
     for (const type of [HAND_GUN, ROCKET_LAUNCHER, LAND_MINE]) { reset(); guards=[makeGuard({x:120,y:100}),makeGuard({x:124,y:102}),makeGuard({x:60,y:100})]; const s=shoot(type,120,88);
-      __check('#157 weapon '+type+' hurts both guards it touches', guards[0].life===0 && guards[1].life===0 && guards[2].life===2 && (type===HAND_GUN ? !s : s.status===2), guards.map((g)=>g.life).join()); }
+      __check('#157 weapon '+type+' hurts both guards it touches', guards[0].life===0 && guards[1].life===0 && guards[2].life===2 && (type===HAND_GUN ? !s : s.status===1), guards.map((g)=>g.life).join()); }
     reset(); guards=[]; barrels=[{x:100,y:40,vx:0,dir:0,anim:0,life:2,dmgTable:NO_WEAPON_DMG,...shotBoxes(ID_ROLLING_BARREL)}];
     const b=[shoot(HAND_GUN,100,112), shoot(ROCKET_LAUNCHER,100,112).status, shoot(HAND_GUN,117,112)!==undefined, barrels[0].life];
-    __check('#157 a rolling barrel stops bullets, sets off rockets and takes no damage', !b[0] && b[1]===2 && b[2] && b[3]===2, JSON.stringify(b)); barrels=[];
+    __check('#157 a rolling barrel stops bullets, sets off rockets and takes no damage', !b[0] && b[1]===1 && b[2] && b[3]===2, JSON.stringify(b)); barrels=[];
     mgAlive=true; const m=[shoot(HAND_GUN,128,60), shoot(HAND_GUN,161,60)!==undefined]; mgAlive=false; __check('#157 Metal Gear stops bullets, and only while it stands', !m[0] && m[1] && shoot(HAND_GUN,128,60)!==undefined && metalGear.life===2);
     fakeMadnar={x:100,y:100,status:2,timer:16,anim:0,stunnedCnt:0,id:ID_FAKE_MADNAR,life:2,...shotBoxes(ID_FAKE_MADNAR)}; shoot(HAND_GUN,100,90); tickCounter=0; fakeMadnarTick(); __check('#157 the fake Madnar can be shot', fakeMadnar===null);
-    const p={x:100,y:100,life:2}; prisoners=[p]; __check('#157 a prisoner sets off a land mine', shoot(LAND_MINE,100,100).status===2 && p.life===0); prisoners=[]; playerShots.length=0;
-    reset(); guards=[]; powerSwitch={x:100,y:100,life:2}; powerSwitchOff=null; snake.x=100; snake.y=100; snake.life=20; snake.invulnTimer=0; tickCounter=0; powerSwitchTick();
+    const p={x:100,y:100,life:2}; prisoners=[p]; __check('#157 a prisoner sets off a land mine', shoot(LAND_MINE,100,100).status===1 && p.life===0); prisoners=[]; playerShots.length=0;
+    reset(); guards=[]; powerSwitch={x:100,y:100,life:2}; powerSwitchOff=null; snake.x=100; snake.y=100; snake.life=20; snake.invulnTimer=0; tickCounter=0; powerSwitchTick(); chkTouchEnemies();
     __check('#158 touching the floor switch: damage delay, no life lost', snake.life===20 && snake.invulnTimer===INVULN_TICKS); powerSwitch=null; snake.invulnTimer=0; }
 
   // --- #161: NormalCtrl tests the id of the shot, so the missile holds Snake until its explosion is over ---
@@ -78,7 +79,7 @@ const test = `
     playerShots.push({type:MISSILE,status:2,timer:15,x:20,y:20,yAlt:36,vx:0,vy:0,dir:'up'}); let n=0; while (playerShots.length && n<99) { normalControl(); if (snake.x!==100) break; updatePlayerShots(); n++; }
     const stood=snake.x===100; normalControl(); __check('#161 Snake stands still for the 15 steps of the missile explosion and then walks', stood && n===15 && snake.x>100, n+' x='+snake.x);
     held.clear(); dirRecency.length=0;
-    reset(); guards=[]; snake.x=132; snake.y=100; snake.dir='left'; snake.controlMod=CONTROL_NORMAL; punchQueued=true; normalControl(); punchControl(); const g=makeGuard({x:120,y:100}); guards=[g]; punchControl(); const a=g.punchesCnt; punchQueued=true; punchControl();
+    reset(); guards=[]; snake.x=132; snake.y=100; snake.dir='left'; snake.controlMod=CONTROL_NORMAL; const it=(f)=>{ punchNow=false; f(); chkTouchEnemies(); updateGuard(); }; punchQueued=true; it(normalControl); it(punchControl); const g=makeGuard({x:120,y:100}); guards=[g]; it(punchControl); const a=g.punchesCnt; punchQueued=true; it(punchControl); punchNow=false;
     __check('#161 a new press during the punch tests the reach again', a===0 && g.punchesCnt===1, a+','+g.punchesCnt); snake.controlMod=CONTROL_NORMAL; snake.state='idle'; punchQueued=false; }
 
   // --- strict < boundaries (ChkEnemyHitByShot2/3) ---
@@ -96,11 +97,11 @@ const test = `
   updatePlayerShots();
   __check('wall stops the shot; guard unhurt', guard.life===2 && playerShots.length===0);
 
-  // --- a railing tile does NOT remove the shot, so it can still hit (BulletLogic + ChkPlayerShots) ---
+  // --- a railing stops SNAKE's shots (ChkShotCollision tests only the wall bit); only the enemies shoot through it (BulletLogic) ---
   reset(); const ti=(84>>3)*32 + (120>>3);
   assets.collision.solid[ti]=1; invalidateCollision(); assets.collision.tiles[ti]=0x6B; probe(120, 84);
   updatePlayerShots();
-  __check('railing passes the shot through to the hit', guard.life===0 && playerShots.length===0);
+  __check('a railing stops Snake\\'s shot', guard.life===2 && playerShots.length===0);
 
   // --- death is deferred while stunned (EnemiesLogic skips RunEnemyLogic) ---
   reset(); guard.stunnedCnt=5; probe(120, 84); updatePlayerShots();
@@ -116,7 +117,7 @@ const test = `
   __check('shot kill keeps in-flight bullets', guard===null && bullets.length===1);
   reset(); bullets.push({x:50,y:50,vx:1,vy:0});
   snake.x=132; snake.y=100; snake.dir='left';    // guard inside PunchLeftDat area
-  guard.punchesCnt=2; tryPunchGuard();           // 3rd punch kills (ChkKillPunching)
+  guard.punchesCnt=2; punchHit();           // 3rd punch kills (ChkKillPunching)
   __check('punch kill keeps in-flight bullets', guard===null && bullets.length===1);
 
   // --- shooting the alert-room guard ends the alarm via the lifecycle ---
@@ -176,7 +177,8 @@ const test = `
   __check('rocket: fired', playerShots.length === 1 && playerShots[0].type === ROCKET_LAUNCHER);
   fireQueued = true; chkWeaponShot();
   __check('rocket: only one at a time', playerShots.length === 1);
-  while (playerShots[0] && playerShots[0].status !== 2 && guard.life > 0) updatePlayerShots();
+  while (playerShots[0] && playerShots[0].status !== 1 && guard.life > 0) updatePlayerShots();
+  updatePlayerShots();                                  // RocketExplode in the iteration after the hit
   __check('rocket: hits the guard for 0x0A and explodes (medium)',
     guard.life === 0 && playerShots[0] && playerShots[0].status === 2 && playerShots[0].medium === true);
 
@@ -185,7 +187,7 @@ const test = `
   // a synthetic lock-16 wall whose open zone covers the bomb spot (ChkBombLocation)
   doorTypes['7'] = { openOffY: -8, openNY: 32, openOffX: -16, openNX: 32, enterOffY: 0, enterNY: 8, enterOffX: 0, enterNX: 8 };
   activeDoors = [{ id: 9, type: 7, lock: 16, x: snake.x - 12, y: snake.y, dest: 60,
-                   open: false, opening: false, rect: {x: snake.x - 20, y: snake.y, w: 16, h: 16} }];
+                   open: false, opening: false, enterRect: {x:0,y:0,w:0,h:0}, rect: {x: snake.x - 20, y: snake.y, w: 16, h: 16} }];
   fireQueued = true; chkWeaponShot();
   const bomb = playerShots[0];
   __check('bomb: placed one step ahead (X-12)', bomb && bomb.type === PLASTIC_BOMB && bomb.x === snake.x - 12);
@@ -196,7 +198,7 @@ const test = `
   __check('bomb: the fuse runs out and it explodes (medium)', bomb.status === 2 && bomb.medium === true);
   __check('bomb: the exploding bomb OPENS the lock-16 wall (ChkBasementWall)', activeDoors[0].open === true);
   __check('bomb: punching a lock-16 wall does nothing (no life counter)',
-    (snake.controlMod = CONTROL_PUNCH, snake.dir = 'left', chkPunchOpenDoors(),
+    (snake.controlMod = CONTROL_PUNCH, snake.dir = 'left', chkDoors(),
      snake.controlMod = CONTROL_NORMAL, true));
 
   // --- land mine (MineDummy): armed at the spot, trips on enemy contact ---
@@ -205,6 +207,7 @@ const test = `
   const mine = playerShots[0];
   __check('mine: armed at Snake\\'s spot', mine && mine.type === LAND_MINE && mine.x === 130 && mine.y === 110);
   updatePlayerShots();                                  // guard (120,100) within the +-20 blast shape
+  updatePlayerShots();                                  // MineExplode in the next iteration
   __check('mine: the guard trips it — damage 5 + the small explosion',
     guard.life === 0 && mine.status === 2 && mine.medium === false, 'life='+guard.life);
 
@@ -222,10 +225,9 @@ const test = `
     mis.vx === 4 && mis.vy === 0 && mis.dir === 'right', 'v=' + mis.vx + ',' + mis.vy);
   // ...only a fresh press (the ControlsTrigger edge) does.
   missileDirTrigger = 'up';
-  normalControl();
+  movePlayerShots();                                    // ControlMissile reads ControlsTrigger
   __check('#64 missile: a fresh direction PRESS steers it (up)',
     mis.vy === -4 && mis.vx === 0 && mis.dir === 'up');
-  __check('#64 the steer trigger is consumed (one re-aim per press)', missileDirTrigger === null);
   held.delete('dir:up');
   while (playerShots[0] && playerShots[0].status !== 2) updatePlayerShots();   // exits top -> wall? boundary removes it
   normalControl();
@@ -236,15 +238,14 @@ const test = `
   // ChkPlayerShots scan bound, never a spawn cap.
   reset(); arm(GRENADE_LAUNCHER, 20); snake.dir = 'right';
   for (let i = 0; i < 8; i++) { fireQueued = true; chkWeaponShot(); }
-  __check('#61 grenades fill all SIX pool slots (not the old cap of 2)',
-    playerShots.length === 6, 'n=' + playerShots.length);
-  __check('#61 the pool then refuses a 7th', playerShots.length === 6);
-  __check('#61 slots are 0..5, each used once',
-    JSON.stringify(playerShots.map(s => s.slot).sort()) === '[0,1,2,3,4,5]',
-    playerShots.map(s => s.slot).join(','));
+  __check('three grenades at most: two sprites each of the six there are (NumSprShoot)',
+    playerShots.length === 3, 'n=' + playerShots.length);
+  reset(); arm(GRENADE_LAUNCHER, 20); targetSprite = true;           // GrenaTargetAtt is the last of the six
+  for (let i = 0; i < 8; i++) { fireQueued = true; chkWeaponShot(); }
+  __check('...and two once the target of the launcher has been on the screen', playerShots.length === 2, 'n=' + playerShots.length); targetSprite = false;
   reset(); arm(LAND_MINE, 20);
   for (let i = 0; i < 8; i++) { fireQueued = true; chkWeaponShot(); snake.x += 20; }
-  __check('#61 mines also fill six slots (not the old cap of 3)', playerShots.length === 6,
+  __check('three mines at most: two sprites each of the six there are (NumSprShoot)', playerShots.length === 3,
     'n=' + playerShots.length);
 
   // The damage bound: only slots < header byte may hit. Grenade launcher's byte is 2.
@@ -323,7 +324,7 @@ const boxTest = `
   const hits = (list, i, type, dx, dy) => {
     const t = list()[i], l0 = t.life; playerShots.length = 0; alertMode = true;
     const s = { type, status: 0, timer: 1, range: 9, dir: 'up', x: t.x + dx, y: t.y + dy, yAlt: t.y + dy, vx: 0, vy: 0 };
-    playerShots.push(s); if (type === GRENADE_LAUNCHER) explodeShot(s, false); else updatePlayerShots();
+    playerShots.push(s); if (type === GRENADE_LAUNCHER) { explodeShot(s, false); hitEnemies(); } else updatePlayerShots();
     const hit = t.life < l0; t.life = l0; playerShots.length = 0; return hit;
   };
   const MB = () => midBosses, DG = () => dogs, JP = () => jetpacks;
@@ -372,15 +373,15 @@ const boxTest = `
       if (inside > 4) through++; if (inside === 0 && b.y > 60) hit++; }
     bullets.length = 0; __check('room 57: no shotgun blast crosses the crates', through === 0 && hit > 0, n + ' fired, ' + through + ' through'); }
   // The Fire Trooper's room: 3 frames per iteration instead of 2 (InterruptTick skips the frames that come too early).
-  { SOLID([]); const real = midBossTick, room = currentRoom; let n = 0, at = []; midBossTick = () => { if ((tickCounter & 1) === 0) at.push(n); };
+  { SOLID([]); const real = playIteration, room = currentRoom; let n = 0, at = []; playIteration = () => { at.push(n); };
     const run = () => { at = []; lagTicks = 0; tickCounter = 0; for (n = 0; n < 60; n++) update(); return at.slice(1).map((v, i) => v - at[i]); };
     const doors = activeDoors.splice(0); gameState = 'play'; guards.length = 0; dogs.length = 0; snake.x = 60; snake.y = 100; snake.life = 40; midBosses.length = 0; midBosses.push({ kind: 'ft', x: 0x70, y: 50, life: 30, anim: 0, status: 3 });
-    const ft = run(); midBosses.length = 0; const none = run(); midBossTick = real; currentRoom = room; activeDoors.push(...doors);
+    const ft = run(); midBosses.length = 0; const none = run(); playIteration = real; currentRoom = room; activeDoors.push(...doors);
     __check('Fire Trooper: every step takes 3 frames, and 2 again once he is gone', ft.length > 15 && ft.every((v) => v === 3) && none.length > 25 && none.every((v) => v === 2), ft.length + ' / ' + none.length); }
-  // A deadly bullet with others in the air: SetDead clears the bullets in the middle of the loop, which used to crash the game.
+  // A deadly bullet with others in the air: SetDead used to clear the bullets in the middle of the loop, which crashed the game. (They stay in the air.)
   { let threw = ''; for (const n of [1, 2, 4]) { gameState = 'play'; bullets.length = 0; snake.life = 1; snake.invulnTimer = 0; snake.x = 100; snake.y = 100; selectedItem = 0;
       for (let i = 0; i < n; i++) bullets.push({ x: 100, y: 90, vx: 0, vy: 0, srcId: ID_BULLET }); tickCounter = 0;
-      try { updateBullets(); } catch (e) { threw += n + ': ' + e.message + ' '; } if (gameState !== 'dead' || bullets.length) threw += n + ': not dead '; }
+      try { updateBullets(); chkTouchEnemies(); } catch (e) { threw += n + ': ' + e.message + ' '; } if (gameState !== 'dead' || bullets.length !== n) threw += n + ': not dead '; }
     gameState = 'play'; snake.life = 40; snake.controlMod = CONTROL_NORMAL;
     __check('Snake can die from one of several bullets without a crash', !threw, threw); }
   SOLID([]); buildJetpacks(44);

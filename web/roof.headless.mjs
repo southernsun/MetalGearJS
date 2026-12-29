@@ -36,7 +36,7 @@ const test = `
   actorsData = JSON.parse(__actors);
   for (const r of [204, 5, 6, 10, 45, 53, 40]) rooms.set(r, { img:null, collision:C() });
   gameState='play'; assets.collision=C();
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== Bridges (rooms 45/46) ====
   currentRoom=45; buildBridges(45);
@@ -64,7 +64,7 @@ const test = `
   selectedItem = 0;
   assets.collision.tiles.fill(1);
   snake.x=128; snake.y=100; snake.life=24; snake.invulnTimer=0;
-  iter2(bridgeTick, 1);
+  iter2(bridgeTick, 1); chkOnBridge();
   __check('missing the bridges over the chasm = the FreeFall (no parachute): dead in room 5',
     currentRoom===5 && (snake.life===0 || gameState==='dead'), 'room='+currentRoom+' life='+snake.life);
 
@@ -74,7 +74,7 @@ const test = `
   currentRoom=45; assets.collision=C(); buildBridges(45); for (const bb of roofBridges) bb.y=999;
   assets.collision.tiles.fill(1);
   snake.x=128; snake.y=100;
-  iter2(bridgeTick, 1);
+  iter2(bridgeTick, 1); chkOnBridge();
   __check('with the PARACHUTE: the fall cuts to the brick wall (204), drifting',
     currentRoom===204 && snake.controlMod===CONTROL_PARACHUTE && parachuteCnt===2);
   for (let i=0;i<400 && parachuteCnt===2;i++) { tickCounter=(tickCounter+1)&0xff; parachuteControl(); }
@@ -117,7 +117,7 @@ const test = `
   __check('the guard takes off into the hover', jetpacks[0] && jetpacks[0].mode==='fly');
   // #42: the jetpack guard's BODY deals NO contact damage (COLLISION_CFG=2, shots only)
   snake.life=24; snake.invulnTimer=0; snake.x=jetpacks[0].x; snake.y=jetpacks[0].y;
-  iter2(jetpackTick, 2);
+  bullets.length=0; chkTouchEnemies();
   __check('jetpack body contact does NOT damage Snake (#42)', snake.life===24, 'life='+snake.life);
   // #136 KillJetpack (Banks0123.asm:13320): shot dead he does NOT vanish — the 3-frame explosion
   // replaces his sprite and DismissActor only runs at ANIM_CNT 0x10.

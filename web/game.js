@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.13';
+const APP_VERSION = '0.14.0';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -43,25 +43,23 @@ const TICK_HZ = 60;                 // logical update rate (the game ran at 60Hz
 const TICK_MS = 1000 / TICK_HZ;
 
 // ---- Tunables (movement feel — see tasks 8.3) ------------------------------
-const SPEED        = 1.0;  // pixels per tick
-const WALK_TICKS   = 12;   // SetSprWalk2 / SetSprLadder2: `cp 6` ROM iterations per walk frame = 12 ticks
+const SPEED        = 2;    // PlayerMovSpeed = 200h: pixels per iteration
+const WALK_TICKS   = 6;    // SetSprWalk2 / SetSprLadder2: `cp 6` iterations per walk frame
 // SetSprIdle (Banks0123.asm:9713) resets PlayerFrameNum to 0, the STANDING frame. SetSprWalk2 only moves on
 // every 6th iteration, then every 6: frames 0, 1, 2, 1, 2... walkPhase: 2 = standing (frame 0), 0 = frame 1,
 // 1 = frame 2.
 // On screen the pose runs ONE ITERATION ahead of the position: LoadSnakeSprs writes the patterns straight to
 // VRAM (SetSnakeSprPatt), but the attributes go through the double buffer that SwapSprBuffer shows an iteration
-// later. So he glides 4 iterations = 8 ticks in the standing pose, as in a video of the original. The timer
-// starts 1 iteration (2 ticks) + 1 ahead (the change is on the first tick of an iteration); the scripted
-// scenes step once per iteration, and start 1 ahead.
+// later. So he glides 4 iterations in the standing pose, as in a video of the original: the timer starts 1 ahead.
 const WALK_STANDING = 2;
-const WALK_LEAD = 3;
+const WALK_LEAD = 1;
 function stopWalkAnim(lead = WALK_LEAD) { snake.animTimer = lead; snake.walkPhase = WALK_STANDING; }
 function stepWalkAnim(ticks = WALK_TICKS) {
   if (++snake.animTimer >= ticks) { snake.animTimer = 0; snake.walkPhase = snake.walkPhase === 0 ? 1 : 0; }
 }
-const PUNCH_TICKS  = 16;   // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
+const PUNCH_TICKS  = 8;    // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
                            // it once per ROM ITERATION (2 frames), so control stays in PUNCH for 8
-                           // iterations = 16 ticks here (punchControl runs every tick). Measured in an
+                           // iterations. Measured in an
                            // openMSX trace: PlayerControlMod = 1 for exactly 16 frames per punch.
                            // (Was 8: half the ROM lock, the differential trace's first real find.)
                            // chkPunchOpenDoors is gated to iteration boundaries so a punch still costs
@@ -107,6 +105,7 @@ const ID_GUARD_ELEVATOR = 0x0E, ID_GUARD_EXIT_LORRY = 0x13, ID_GUARD_SWITCH = 0x
 const ID_GUARD_SLOW = 0x04, ID_LAND_MINE = 0x07, ID_GUARD_SILENCER = 0x39, ID_PRISONER1 = 0x31;
 const ID_BIG_BOSS = 0x20, ID_MACH_GUN_KID = 0x22, ID_COWARD_DUCK = 0x29;
 const ID_SGUNNER_SHOT = 0x2B, ID_GUARD_BULLET = 0x2F, ID_BULLET_HORIZ = 0x3A, ID_BULLET_VERT = 0x3B;
+const ID_TANK_SHELL_AIR = 0x0C, ID_TANK_SHELL_BOSS = 0x17, ID_LASER_SHOT = 0x36;
 const ID_SHOT_M_GUN_KID = 0x3C, ID_BULLET = 0x3D, ID_TANK_BULLET = 0x3E, ID_BOOMERANG = 0x3F;
 
 // idxActorLife (data/actorspriteattr.asm:127) — default LIFE seeded by SetupActor, indexed (ID-1).
@@ -128,6 +127,14 @@ const ACTOR_TOUCH_DMG = [
 ];
 const actorLife = (id) => ACTOR_LIFE[id - 1];
 const actorTouchDmg = (id) => ACTOR_TOUCH_DMG[id - 1];
+// NumSprEnemies (data/actorspriteattr.asm:6), indexed (ID-1): how many of the 22 enemy sprites an actor takes.
+const NUM_SPR_ENEMIES = [
+  0, 2, 0, 4, 4, 2, 2, 2, 18, 4, 4, 4, 4, 4, 18, 0,    // ID 0x01-0x10
+  8, 18, 4, 6, 6, 6, 2, 4, 4, 8, 4, 4, 0, 4, 2, 4,     // ID 0x11-0x20
+  4, 4, 0, 4, 2, 8, 0, 0, 4, 8, 4, 0, 4, 0, 2, 4,      // ID 0x21-0x30
+  4, 4, 4, 4, 2, 10, 4, 4, 4, 2, 2, 1, 2, 1, 1, 2,     // ID 0x31-0x40
+  4,                                                   // ID 0x41
+];
 // ActorsShapeTouch (data/shapes.asm:27), indexed by actor ID - 1; FFh = never touches.
 const NO = 0xFF;
 const ACTOR_SHAPE_TOUCH = [
@@ -179,16 +186,11 @@ const ARMOR_HALVES = new Set([
   ID_SGUNNER_SHOT, ID_GUARD_BULLET, ID_BULLET_HORIZ, ID_BULLET_VERT, ID_SHOT_M_GUN_KID, ID_BULLET, ID_TANK_BULLET]);
 
 // ---- Guard tunables (ported from chkdiscover.asm / guard.asm) --------------
-const GUARD_WALK_TICKS = 16;  // GuardPatrolLogic2 `ld bc,700h` -> Anim2FramesActor masks ANIM_CNT&7: every 8 ITERATIONS (#58)
-const GUARD_CHASE_WALK_TICKS = 8;   // AnimateGuard (guardalert.asm:403) `bit 2,ANIM_CNT`: every 4 iterations
+const GUARD_CHASE_WALK_TICKS = 4;   // AnimateGuard (guardalert.asm:403) `bit 2,ANIM_CNT`: every 4 iterations
 // Patrol stop-and-look (ChkWaitPathPoint -> GuardPatrolTurn -> GuardPatrolWait, #39): at a path
 // point there's a ~50% chance to KEEP walking; otherwise the guard stands 0x10 facing its travel
 // direction, then turns ±90° and looks 0x10 more (LOS active the whole time), then resumes.
 const GUARD_LOOK_TICKS = 0x10;   // Wait set in ChkWaitPathPoint / GuardPatrolTurn (each phase)
-// GuardPatrolTurn's turn (guard.asm:144 `xor 2`): Up<->Left is exact (the random `or` bit has no
-// effect there); Down<->Right is our symmetric completion — the ROM's `xor 2` yields out-of-range
-// direction values (0/6) for Down/Right facings, a ROM bug, so we port the routine's ±90° INTENT.
-const PATROL_TURN = { up: 'left', left: 'up', down: 'right', right: 'down' };
 // ChkViewVertical/Horizontal: Snake is in the sight band when |perp| < HALF (strict). ChkViewVertical
 // uses HALF 8 (up/down); ChkViewHorizontal uses HALF 6 for a guard, HALF 4 for a camera.
 const LOS_BAND_UD = 8;        // facing up/down: |dx| < 8 (ChkViewVertical, H=0x08)
@@ -207,7 +209,7 @@ const PUNCH_AREA = {                  // (Xoffset, Yoffset) added to the guard b
   right: { xoff: -12, yoff: 0 },      // PunchRightDat
 };
 // PunchEnemies (punchenemy.asm): the only ids a punch works on. Silencer guards, flying guards and prisoners are not there.
-const ID_FAKE_MADNAR = 0x37;
+const ID_FAKE_MADNAR = 0x37, ID_PITFALL = 0x10, ID_BRIDGE = 0x02, ID_SHOTGUNNER = 0x21;
 const PUNCHABLE = new Set([ID_GUARD_SLOW, ID_GUARD_MEDIUM, ID_GUARD_FAST, ID_GUARD_ALERT, ID_GUARD_REDALERT, ID_SHOOTER,
   ID_GUARD_ELEVATOR, ID_GUARD_EXIT_LORRY, ID_GUARD_SWITCH, ID_LORRY_SHOOTER, ID_SENTINEL, ID_FAKE_MADNAR]);
 const PUNCH_RADIUS = 12;              // ChkArea X/Y radius (0Ch), comparison is strict <
@@ -228,17 +230,14 @@ const GUARD_PUNCHES_TO_KILL = 3;      // ChkKillPunching: the 3rd punch kills th
 const GUARD_CHASE_SPEED = SPEED;      // alert == Snake (ROM DirectionSpeeds2 == PlayerMovSpeed)
 const ALERT_ICON_TICKS  = 0x10;       // SetAlertRoom (chkdiscover.asm:313-314): AlertIconTimer = 0x10 ROM iterations
                                       //   (16 iters, ~0.27s) — the "!" flash, NOT a persistent badge (#57)
-const GUARD_MAX_BULLETS = 6;          // ROM caps active guard bullets at 6
 // (There is no hand-set enemy-bullet magnitude any more. Every aimed enemy shot goes through
 // calcShot(), the literal CalcShot2 port — ShotSpeed = Dificulty*8 + param, decomposed over
 // CalcQuadrantDegree's 64 quadrants via SinTable. At Dificulty 0 the 0x90 param yields 4.48 px per
 // ROM iteration on-axis. The old GUARD_BULLET_SPEED constant's last user was the shotgunner. #133.)
-const TOUCH_DAMAGE  = actorTouchDmg(ID_GUARD_SLOW);   // ActorTouchDamage[ID_GUARD_SLOW] = 2 (guard body)
 // Guard TOUCH box (ChkTouchEnemy2: ActorsShapeTouch[ID_GUARD-1] = 8 → ImpactAreasInfo row 8,
 // data/shapes.asm: 0, 8, 0, 0Ch). ChkArea (logic/punchenemy.asm): touch iff
 // |guardY+offY − snakeY| < distY AND |guardX+offX − snakeX| < distX, strict <, Y then X.
 const GUARD_TOUCH_SHAPE = touchShape(ID_GUARD_SLOW);
-const DOG_TOUCH_SHAPE = touchShape(0x19);              // ID_DOG and ID_DOG_BASEMENT (1Bh): row 19h (0,0Ch,0,0Ch)
 const BULLET_DAMAGE = actorTouchDmg(ID_GUARD_BULLET); // ActorTouchDamage[ID_GUARD_BULLET] = 8 (was a flat
                                       //   2 — the ROM value is 8; #48 corrects every enemy bullet to 8)
 const INVULN_TICKS  = 0x20;           // DamageDelayTimer: i-frames after any enemy hit (32 ROM iterations)
@@ -250,13 +249,13 @@ const GAME_OVER_TICKS = 0x100;       // GS_GameOver F5 window — the ROM waits 
 // ---- Player handgun shots (ChkHandGunShot + ShootDirSpeeds + BulletLogic) -------------------
 // Literal ROM values: shot speed ±6 px/frame along the facing axis (ShootDirSpeeds), a range timer
 // of 0x10 frames, max 6 shots (GetEmptyShotDat), spawned from the gun (PlayerY-14). Railing tiles
-// 0x6B/0x6E don't stop a shot (BulletLogic). Projectiles run on the ROM iteration boundary
-// (updatePlayerShots is gated to ~30Hz), so speeds/ranges/fuses are literal ROM values.
+// (0x6B/0x6E) stop Snake's shots (ChkShotCollision) but not those of the enemies (BulletLogic). Projectiles run once
+// per ROM iteration, so speeds/ranges/fuses are literal ROM values.
 const PLAYER_SHOT_SPEED = 6;          // ShootDirSpeeds (±6 px/iteration)
 const PLAYER_SHOT_RANGE = 0x10;       // PLAYER_SHOT.Timer (16 iterations)
 const PLAYER_SHOT_MAX = 6;            // max player shots on screen
 const PLAYER_SHOT_GUN_Y = 14;         // spawn Y = PlayerY - 14 (gun height)
-const RAILING_LEFT = 0x6B, RAILING_RIGHT = 0x6E;  // tiles a shot passes through
+const RAILING_LEFT = 0x6B, RAILING_RIGHT = 0x6E;  // tiles an enemy's shot passes through
 const playerShots = [];               // active player shots: { x, y, vx, vy, range }
 
 // ---- Shot-vs-enemy hits (logic/damagetoenemy.asm ChkPlayerShots → ChkEneHitByShot) ----------
@@ -287,7 +286,12 @@ const PROBES_SHAPE2 = {
   left:  [[-4, -5], [ 3, -5]],
   right: [[-4,  4], [ 3,  4]],
 };
-const PROBES_SHAPE1 = { down: [[8, -8], [8, 7]] };   // size 1: only the spread shotgun blast uses it, always downwards
+const PROBES_SHAPE1 = {              // size 1: the dogs and the spread shotgun blast
+  up:    [[-9, -8], [-9, 7]],
+  down:  [[ 8, -8], [ 8, 7]],
+  left:  [[-8, -9], [ 7, -9]],
+  right: [[-8,  8], [ 7,  8]],
+};
 const ROOM_SECOND_SHAPE = 78;         // the only room with the extra ChkTileCollision_ pass
 const DELTA = {
   up:    { dx: 0, dy: -1 },
@@ -619,6 +623,7 @@ function setRoom(n) {
   numBasementDogs = dogs.reduce((c, d) => c + (d.basement && d.life > 0 ? 1 : 0), 0);
   currentRoom = n;
   areaAlarm(n);
+  chkAlarmEnd();                                    // SetupEnemyRoom begins with it, before it clears EnemyList
   if (gameState === 'play') chkSaveGameStatus(n);   // ChkSaveGameStatus: arm a checkpoint on the pair
   if (n === 111) switchOffMsx = true;               // ChkSwitchMsxOff: room 111 arms Big Boss's MSX order
   assets.room = r.img;
@@ -650,20 +655,25 @@ function setRoom(n) {
   buildMetalGear(n);        // Metal Gear (room 118)
   buildBigBoss(n);          // Big Boss (room 119)
   buildFakeMadnar(n);       // the room-189 trap
+  slotRoomActors(n);
   // InitShooter (rooms 88/90/91): the ambush shooters set the alarm directly (AlertMode=1 +
   // AlertRespawnTimer word 0x0A80 -> timer 0x80, budget 0x0A) WITHOUT transforming the shooters —
   // they run ShooterLogic until they self-transform. (Room 206's shooters do NOT raise the alarm.)
   if ([88, 90, 91].includes(n) && actorsData && actorsData[n] &&
-      actorsData[n].guards.some((g) => g.shooter) && !alertMode) {
-    alertMode = true; redAlertFlag = devForceRed || redAlertBit(n); redAlertMusic = devForceRed; roomAlert = n;
-    alertRespawnTimer = 0x80; numRespawnGuards = 0x0A;        // InitShooter's 0x0A80
-    playAlert();
+      actorsData[n].guards.some((g) => g.shooter)) {
+    if (!alertMode) {
+      alertMode = true; redAlertFlag = devForceRed || redAlertBit(n); redAlertMusic = devForceRed; roomAlert = n;
+      playAlert();
+    }
+    alertRespawnTimer = 0x80; numRespawnGuards = 0x0A;        // InitShooter's 0x0A80, also when the alarm was on already
   }
   chkLorryMov(n);           // the moving-lorry ride (GameMode 5)
+  chkMadnarMoved(n);
   // Actor init that reads the PLAYER's position must wait until the caller has placed Snake at the
   // room's entry point — the ROM's LocatePlayerEntry (:11863) runs BEFORE SetupEnemyRoom (:11925),
   // but setRoom() runs first here. Flushed by flushRoomEntryInit() ahead of the first actor tick.
   roomEntryInitPending = true;
+  targetSprite = false;     // InitRoom2 frees the shots' sprites
   playerShots.length = 0;   // room change clears any in-flight player shots
   updateAreaMusic();        // SetAreaMusic6: the RoomsMusic nibble picks the track
 
@@ -688,7 +698,7 @@ function setRoom(n) {
 // after a boss: quiet areas switch the alarm OFF (C = 0), whoever carries the transmitter gets it switched ON everywhere else.
 const alarmFreeRoom = (n) => mapZoneFor(n) === 4 || mapZoneFor(n) >= 8 || NO_ALERT_ROOMS.has(n) || (n >= 64 && n < 69) || n >= 0xF0;
 function areaAlarm(n) {
-  if (alarmFreeRoom(n)) { if (alertMode) stopAlarm(); return; }
+  if (alarmFreeRoom(n)) { if (alertMode) stopAlarm(); alertRespawnTimer = 0x1E; return; }
   if (!transmiTaken) return;
   const on = alertMode;
   alertMode = true; alertRespawnTimer = 0x1E;
@@ -699,6 +709,57 @@ function areaAlarmReset() {
   if (alertMode) stopAlarm();
   areaAlarm(currentRoom);
 }
+
+// ---- EnemyList: 16 places, 22 sprites -------------------------------------------------------
+// AddEnemy (Banks0123.asm) gives a new actor the first free place, and the sprites of NumSprEnemies as long as there are
+// any. With no place or too few sprites left it does not appear at all: that, and nothing else, limits the bullets.
+// The places are worked through in order, so an actor added by a LATER place first moves in the next iteration.
+let extraActors = [];            // actors that take a place but are no object here: { id, slot, nspr, alive }
+const REMOVED_LATER = new Set([0x04, 0x05, 0x1E, 0x30]);      // GuardLogic / SentinelLogic: REMOVE_GUARD -> RemoveActor_
+const EXTRA_ALIVE = {
+  0x01: () => roofBridges.length > 0, 0x03: () => helpmeActive, 0x11: () => mgAlive, 0x1D: () => !!dogSpawner, 0x23: () => lasers.length > 0,
+  0x27: () => !!shellSpawner, 0x28: () => !!elevSpawner, 0x2E: () => !!desertSecurity, 0x40: () => !alertMode,
+};
+const roomActorLists = () => [guards, elevGuards, cameras, mines, gasClouds, barrels, jetpacks, dogs, scorpions, bullets, laserShots,
+  boomerangs, prisoners, tankShells, pitfalls, midBosses, ftFlames, roofBridges || [], [powerSwitch, duck, hindD, boss, bigBoss, fakeMadnar].filter(Boolean),
+  extraActors.filter((e) => e.alive())];
+function takeSlot(o, id) {
+  const used = new Set(); let left = 22, slot = 0;
+  for (const l of roomActorLists()) for (const a of l) if (a !== o && a.slot != null) { used.add(a.slot); left -= a.nspr; }
+  for (const e of extraActors) if (e.gone) left -= e.nspr;       // ROM quirk: a guard who leaves on entry keeps his sprites
+  while (used.has(slot)) slot++;
+  const need = NUM_SPR_ENEMIES[id - 1] || 0;
+  if (slot > 15 || need > left) return false;
+  o.slot = slot; o.nspr = need;
+  return true;
+}
+function slotRoomActors(n) {     // SetupEnemyRoom: the room's own list, in order
+  extraActors = [];
+  const a = actorsData && actorsData[n];
+  if (!a || !a.list) return;
+  const free = roomActorLists().flat().filter((o) => o.slot == null);
+  for (const [id, x, y] of a.list) {
+    const i = free.findIndex((o) => o.x === x && o.y === y);
+    let o = i >= 0 ? free.splice(i, 1)[0] : EXTRA_ALIVE[id] && EXTRA_ALIVE[id]() ? { id, alive: EXTRA_ALIVE[id] } : null;
+    if (!o && REMOVED_LATER.has(id)) { const e = o = { id, alive: () => !e.gone }; }        // he leaves in his first iteration
+    if (!o) continue;                                   // DismissActor0 in his Init routine
+    if (id === 0x23) {                                  // InitLaserRoom writes every beam into a place of its own
+      extraActors.push(...lasers.map((b, slot) => ({ id, slot, nspr: 0, alive: () => lasers.includes(b) })));
+      continue;
+    }
+    if (o.alive) extraActors.push(o);
+    if (!takeSlot(o, id)) mines = mines.filter((m) => m !== o);   // room 9: the 12th mine finds no sprites
+  }
+}
+function addBullet(b) {
+  if (!takeSlot(b, b.srcId)) return false;
+  bullets.push(b);
+  return true;
+}
+// EnemiesLogic (Banks0123.asm:12612): place after place. -1 = outside the loop, where a function handles all its actors.
+let placeNow = -1;
+const here = (o) => placeNow < 0 || (o.slot || 0) === placeNow;
+const extraHere = (id) => here(extraActors.find((e) => e.id === id) || {});
 
 // ---- Room items (AddRoomItems, logic/addroomitems.asm) ---------------------------------------
 // The ROM places items only in rooms 122-217 (idxRoomItemsIdx), exported to items.json. The early
@@ -877,7 +938,7 @@ function serializeProgress() {                  // the GameProgressBuffer equiva
     maxAmmoCheat, maxRationsCheat,
     tankKO, dozerKO, ftKO, hindDKO, mgkDead, sgDead, bigBossDead, mgDestroyed, card7Taken, escaped,
     exitedLorry: [...guardExitedLorry],          // Guard1/2/3ExitedLorry
-    switchOffMsx, schneiderCaptured,             // SwitchOffMSXF / SchneiderCaptured (radio gates)
+    madnarMoved, switchOffMsx, schneiderCaptured,             // SwitchOffMSXF / SchneiderCaptured (radio gates)
     // GameDataAreas (logic/checkpoints.asm:114-126) — the block StoreGameStat copies — starts
     // `dw Room / db 20h` then `dw PlayerControlMod / db 20h`, so the CONTROL MODE and the player
     // animation are part of the snapshot, not just the position. Most SaveStatRooms pairs land in
@@ -910,7 +971,7 @@ function restoreProgress(s) {
   mgkDead = s.mgkDead; sgDead = s.sgDead; bigBossDead = s.bigBossDead; mgDestroyed = s.mgDestroyed;
   card7Taken = s.card7Taken; escaped = s.escaped;
   if (s.exitedLorry) guardExitedLorry = [...s.exitedLorry];
-  switchOffMsx = !!s.switchOffMsx; schneiderCaptured = !!s.schneiderCaptured;
+  switchOffMsx = !!s.switchOffMsx; madnarMoved = !!s.madnarMoved; schneiderCaptured = !!s.schneiderCaptured;
   gameState = 'play';
   setRoom(s.room);
   snake.x = s.x; snake.y = s.y; snake.dir = s.dir;
@@ -1105,7 +1166,9 @@ const textCharAt = (t, i) => {              // i-th printable char of the curren
 // Next page, or close and return to the paused mode (TextBox_End → PrevGameMode).
 function advanceTextPage(t) {
   if (t.page + 1 < t.pages.length) { t.page++; t.shown = 0; t.wait = false; t.waitCnt = 0x60; t.hold = 1; }   // TW_GetTextPage
-  else {
+  else t.closing = 2;                       // the text is wiped; TW_GetTextPage and TextBox_End take a tick each
+}
+function closeText(t) {
     // TextBoxExit (Banks0123.asm:8301-8324): READING certain radio texts sets event
     // flags — Jennifer's rocket promise (117), Jennifer opening the compass door (118),
     // and Schneider's discovery (138).
@@ -1118,7 +1181,6 @@ function advanceTextPage(t) {
       else if (t.id === 138) schneiderCaptured = true;
     }
     textBox = null; gameState = textReturnState;
-  }
 }
 let jeniRocket = false, schneiderCaptured = false;   // JeniRocketF / SchneiderCaptured
 let switchOffMsx = false;   // SwitchOffMSXF — set on entering room 111 (ChkSwitchMsxOff); after this,
@@ -1130,9 +1192,10 @@ function updateTextBox() {
   // the next tick (TickInProgress) as it does while playing.
   const steps = textBoxEffect(t)[0];
   if (t.grow < steps) {                     // TW_Init, then TextBoxAppear: one window step per tick
-    if (++t.grow === steps) t.hold = 1;     // DrawTextBoxIn4 (finished) -> TW_GetTextPage takes the next tick
+    if (++t.grow === steps) t.hold = 2;     // DrawTextBoxIn4 (finished), then TW_GetTextPage: a tick each
     return;
   }
+  if (t.closing) { if (--t.closing === 0) closeText(t); return; }
   if (t.hold > 0) { t.hold--; return; }
   if (!t.wait) {
     // TW_PrintChar3 (Banks0123.asm:7994): print delay mask 3 on TickCounter (~15 chars/s).
@@ -1169,7 +1232,7 @@ function textWaitAutoAdvances(t) {
 // page whose TextBoxType high nibble is set. Modes 1 and 2 branch to the timer before it, so a
 // prompt must never appear on them. (#44)
 function textShowsEnterIcon(t) {
-  return t.wait && t.mode !== 1 && t.mode !== 2 &&
+  return t.wait && !t.closing && t.mode !== 1 && t.mode !== 2 &&
          t.id !== 10 && t.page + 1 < t.pages.length && (t.cfg & 0xF0) !== 0;
 }
 // M / Enter: mid-print = SkipText (jump to the next page); waiting = advance. Unskippable
@@ -1177,13 +1240,15 @@ function textShowsEnterIcon(t) {
 // mode 1 DOES accept them (SetTextUnskip2 checks the keys before branching to the timer). (#79)
 function dismissText() {
   const t = textBox;
-  if (!t || t.mode === 2) return;
-  if (t.grow < textBoxEffect(t)[0]) return;     // TextBoxAppear does not read the keys
+  if (!t || t.mode === 2 || t.closing) return;
+  if (t.grow < textBoxEffect(t)[0] || t.hold > 0) return;     // TextBoxAppear and TW_GetTextPage do not read the keys
+  if (!t.wait && t.mode === 1) return;          // TW_PrintChar: SkipTextMode 1 takes the key only when the page is there
   // SkipText (:8130) sets SkipTextF when a key cuts a page short — that latch is what TextBoxExit
   // tests to withhold the event flags. Advancing a page that had ALREADY finished printing is the
   // normal read-through, not a skip. (#80)
   if (!t.wait) t.skipped = true;
   advanceTextPage(t);
+  if (t.closing) t.closing++; else t.hold++;     // the key is read in a tick of its own
 }
 function drawTextWindow() {
   const t = textBox;
@@ -1193,7 +1258,7 @@ function drawTextWindow() {
   const r = textBoxRect(t, Math.min(t.grow, last));
   ctx.fillStyle = '#000'; ctx.fillRect(r.x, r.y, r.w, r.h);
   drawHudBox(r.x, r.y, r.w, r.h);                             // white DrawRect frame (DrawTextBoxIn3, colour 0x0E)
-  if (t.grow < last) return;
+  if (t.grow < last || t.closing) return;
   const [ty, tx, , clearNX, py, px] = TEXT_XY[type] || TEXT_XY[0];
   let x = tx, y = ty, drawn = 0;
   outer: for (const line of t.pages[t.page]) {
@@ -1219,9 +1284,6 @@ function drawTextWindow() {
 // 3/5-9 was removed now that the connected world ships the real prisoners.)
 let actorsData = null;        // actors.json: room -> { guards: [...], prisoners: [...] }
 const PRISONER_LIFE = actorLife(ID_PRISONER1);   // idxActorLife[ID_PRISONER1] = 2 (one handgun bullet kills)
-// Touch shape (ActorsShapeTouch[ID-1] = 0x17 -> ImpactAreasInfo row 0x17, data/shapes.asm:70:
-// 0F8h, 10h, 0, 10h): touch iff |prisonerY - 8 - snakeY| < 16 AND |prisonerX - snakeX| < 16.
-const PRISONER_TOUCH_SHAPE = { offY: -8, distY: 16, offX: 0, distX: 16 };
 let prisoners = [];               // the active room's prisoners (usually 0 or 1; room 193 has 3)
 // JennifBrotherDead (Variables.asm:326) — set by KillPrisoner when Jennifer's brother is killed.
 // ChkRadioCalls (:1712) then stops her CALLING IN and ChkReplyJeniffer (:11144) stops her
@@ -1245,31 +1307,20 @@ let helpmeActive = false, helpmeTimer = 0;
 function buildPitfalls(n) {
   const a = actorsData && actorsData[n];
   pitfalls = ((a && a.pitfalls) || []).map((p) => ({ x: p.x, y: p.y, state: 'closed', size: 0 }));
-  helpmeActive = !!(a && a.helpme);
-  helpmeTimer = 2;                              // the first cry comes almost at once
+  helpmeActive = !!(a && a.helpme) && !rescuedRooms.has(167);   // InitEllenVoice: silent once she is free
+  helpmeTimer = 0x20;
 }
 
 // One iteration of the pitfall + help-me logic.
 function pitfallTick() {
-  if (helpmeActive && gameState === 'play' && --helpmeTimer <= 0) {
+  if (helpmeActive && extraHere(0x03) && --helpmeTimer <= 0) {
     helpmeTimer = 0xC0;                         // ChkSayHelpMe: re-cry delay
     setText(128, 2);                            // "HELP ME!" (unskippable)
   }
   for (const p of pitfalls) {
-    if (p.state === 'closed') {                 // ChkTriggerPitfall: ±40px of the centre
-      if (Math.abs(snake.y - p.y) < 40 && Math.abs(snake.x - p.x) < 40) {
-        p.state = 'opening';
-        playBuf(assets.pitfallBuf);             // SFX 7 "Pitfall opens"
-      }
-      continue;
-    }
-    if (p.state === 'opening' && (p.size += 2) >= 0x40) { p.size = 0x40; p.state = 'open'; }
-    // ChkPitfall: inside the hole (±size/2 of the centre) = all life gone
-    const half = p.size >> 1;
-    if (Math.abs(snake.y - p.y) < half && Math.abs(snake.x - p.x) < half) {
-      snake.invulnTimer = 0;                    // the pit ignores i-frames (DecrementLife_B direct)
-      damage(0xFF);
-    }
+    if (!here(p)) continue;
+    if (p.state === 'closed') { if (p.touched) { p.state = 'opening'; playBuf(assets.pitfallBuf); } }    // SFX 7 "Pitfall opens"
+    else if (p.state === 'opening' && (p.size += 2) >= 0x40) { p.size = 0x40; p.state = 'open'; }
   }
 }
 
@@ -1315,17 +1366,25 @@ let scorpionSheet = null, scorpionMeta = null;
 function buildScorpions(n) {
   const a = actorsData && actorsData[n];
   scorpions = ((a && a.scorpions) || []).map((s) => ({
-    x: s.x, y: s.y, dir: 1 + ((Math.random() * 4) | 0),     // InitScorpion's random frame/dir
+    x: s.x, y: s.y, vx: 0, vy: 0, dir: 0,
     status: 2, wait: 8, anim: 0, life: 2,
-    frame: SCORPION_FRAME[1 + ((Math.random() * 4) | 0)],   // InitScorpion -> SetScorpionSprId
+    frame: SCORPION_FRAME[((rndByte() ^ romTicks()) & 3) + 1],   // InitScorpion: only the sprite is random
     ...shotBoxes(ID_SCORPION),
   }));
 }
 
+function scorpionNewDir(s, out) {                    // ScorpionNewDir: one random number for the time and the direction
+  const r = (rndByte() ^ s.anim) & 3;
+  s.wait = r + 5; s.dir = r + 1;
+  if (out) s.dir = { 1: 2, 2: 1, 3: 4, 4: 3 }[s.dir];
+  [s.vy, s.vx] = SCORPION_SPEED[s.dir];
+  s.frame = SCORPION_FRAME[s.dir] + ((s.anim & 4) ? 1 : 0);  // SetScorpionSprId
+}
 function scorpionTick() {
   if ((tickCounter & 1) !== 0) return;               // ROM iteration boundary
   for (let i = scorpions.length - 1; i >= 0; i--) {
     const s = scorpions[i];
+    if (!here(s)) continue;
     if (s.life <= 0) {                               // KillActor on the logic tick
       playBuf(assets.guardDeadBuf);
       scorpions.splice(i, 1);
@@ -1337,7 +1396,7 @@ function scorpionTick() {
       case 0: {                                      // ScorpionWander
         // GetDistancePlayer (guardalert.asm:443-465) returns Chebyshev max(|dx|,|dy|), NOT Manhattan
         // — on diagonals the old |dx|+|dy| started the charge from up to ~40% too far. (#46)
-        const dist = Math.max(Math.abs(snake.x - s.x), Math.abs(snake.y - s.y));
+        const dist = Math.max(Math.abs(snake.x - Math.floor(s.x)), Math.abs(snake.y - Math.floor(s.y)));
         if (dist < 0x51) {                           // ScorpionSeePlayer: charge (CalcShot)
           s.status = 1; s.wait = 8;
           // CalcShot with the default ShotSpeed 0x80: the QUANTIZED-angle dash (see
@@ -1352,29 +1411,18 @@ function scorpionTick() {
           s.dir = { 1: 2, 2: 1, 3: 4, 4: 3 }[s.dir];
           const [dy, dx] = SCORPION_SPEED[s.dir]; s.vy = dy; s.vx = dx;
           s.frame = SCORPION_FRAME[s.dir] + ((s.anim & 4) ? 1 : 0);  // SetScorpionSprId
-        } else if (--s.wait <= 0) {                  // ScorpionNewDir: random walk burst
-          s.wait = 5 + ((Math.random() * 4) | 0);    // RandomWait5_8
-          s.dir = 1 + ((Math.random() * 4) | 0);
-          const [dy, dx] = SCORPION_SPEED[s.dir]; s.vy = dy; s.vx = dx;
-          s.frame = SCORPION_FRAME[s.dir] + ((s.anim & 4) ? 1 : 0);  // SetScorpionSprId
-        }
-        s.x += s.vx || 0; s.y += s.vy || 0;
+        } else if (--s.wait <= 0) scorpionNewDir(s, out);
         break;
       }
       case 1: {                                      // ScorpionAttack: toward the player
-        if (out || --s.wait <= 0) { s.status = 2; s.wait = 0x14; s.vx = 0; s.vy = 0; break; }
-        s.x += s.vx; s.y += s.vy;
+        if (out || --s.wait <= 0) { s.status = 2; s.wait = 0x14; s.vx = 0; s.vy = 0; }
         break;
       }
       case 2:                                        // ScorpionWait, then a fresh wander
-        if (--s.wait <= 0) { s.status = 0; s.wait = 1; }
+        if (--s.wait <= 0) { s.status = 0; scorpionNewDir(s, out); }
         break;
     }
-    // The sting (ChkScorpion): the guard-class touch box (shape 8: |dy|<8, |dx|<12) —
-    // poison + the damage SFX, NO direct damage, no i-frame interaction.
-    if (Math.abs(snake.y - s.y) < 8 && Math.abs(snake.x - s.x) < 12) {
-      if (!poisoned) { poisoned = true; playHit(); }
-    }
+    moveActor(s);
   }
 }
 
@@ -1394,7 +1442,6 @@ function drawScorpions() {
 // touchenemy.asm:110-113) and deals ActorTouchDamage[ID_LAND_MINE-1] = 0x10 (TouchPlayer);
 // SFX = the bomb blast 0x1C. Rooms 9 (12), 64 (9), 114 (8), 120 (9).
 const SELECTED_MINE_DETECTOR = 7;            // Enums.asm SELECTED_MINE_DETECTOR (ItemMineDetect)
-const MINE_DAMAGE = actorTouchDmg(ID_LAND_MINE);   // ActorTouchDamage[ID_LAND_MINE] = 0x10 (shapes.asm)
 let mines = [];
 function buildMines(n) {
   const a = actorsData && actorsData[n];
@@ -1404,14 +1451,9 @@ function mineTick() {
   if ((tickCounter & 1) !== 0) return;       // ROM iteration boundary
   for (let i = mines.length - 1; i >= 0; i--) {
     const m = mines[i];
+    if (!here(m)) continue;
     if (m.exploding > 0) { if (--m.exploding <= 0) mines.splice(i, 1); continue; }
-    // ChkArea touch box: ActorsShapeTouch[ID_LAND_MINE]=8 -> ImpactAreasInfo row 8 (0,8,0,0x0C):
-    // |mineX-snakeX| < 0x0C AND |mineY-snakeY| < 8, strict < (was ±8 in X). Contact destroys it. (#65)
-    if (Math.abs(m.x - snake.x) < 0x0C && Math.abs(m.y - snake.y) < 8) {
-      m.exploding = 0x0F;                     // ActorShapeExpl blast frames
-      playBuf(assets.bombExplosionBuf);       // SFX 0x1C
-      damage(MINE_DAMAGE);                    // honours the i-frames like any contact hit
-    }
+    if (m.life === 0) { m.exploding = 0x10; playBuf(assets.guardDeadBuf); }   // touched (ChkTouchEnemy2: LIFE = 0): KillActor, SFX 0x16
   }
 }
 function drawMines() {
@@ -1442,16 +1484,15 @@ function buildDesertSecurity(n) {
   desertSecurity = (n === 69 && previousRoom !== 73) ? { status: 0, timer: 0x10, doorStep: 0 } : null;
 }
 function desertSecurityTick() {
-  if (!desertSecurity || (tickCounter & 1) !== 0) return;   // ROM iteration boundary
+  if (!desertSecurity || !extraHere(0x2E) || (tickCounter & 1) !== 0) return;   // ROM iteration boundary
   if (alertMode) { desertSecurity = null; return; }         // DesertSecurityLogic: removed in alert
   const ds = desertSecurity;
   if (ds.timer > 0) {                                        // ChkDesertGuardTxt: the warning text
     if (--ds.timer === 0 && !desertGuardTextShown) { desertGuardTextShown = true; setText(35, 2); }
-    return;
   }
   if (ds.status === 0) {                                     // DesertSecurity1: is Snake near the guards?
-    if (snake.y < 128 && snake.x >= 0x38 && snake.x < 0xB8) ds.status = 1;
-    return;
+    if (snake.y >= 128 || snake.x < 0x38 || snake.x >= 0xB8) return;
+    ds.status = 1;                                           // and on to DesertSecurity2 at once
   }
   if (selectedItem !== SELECTED_UNIFORM) {                   // DesertSecurity2: no uniform -> alarm
     raiseAlarm(currentRoom, false, 0x1E); desertSecurity = null; return;   // DesertSecurity2: `ld a,1Eh`
@@ -1468,8 +1509,8 @@ function desertSecurityTick() {
 // pair in from the right (X 0xF2) to the two posts. If the player enters the corridor (PlayerY <
 // 0x3D, GuardElevSetAlert / GuardElevLeave) the alarm sounds: the first guard turns into a chasing
 // alert guard (TransformAlertGuard) and the second flees to the right (GuardElevFlees, speed 4).
-// Status: 0 Walk-to-post, 1 Idle/look, 2 Leave, (3 Alert is folded into the transform), 4 Flee.
-const ELEV_WALK = 0, ELEV_IDLE = 1, ELEV_LEAVE = 2, ELEV_FLEE = 4;
+// Status: 0 Walk-to-post, 1 Idle/look, 2 Leave, 3 Alert (look at Snake), 4 Flee.
+const ELEV_WALK = 0, ELEV_IDLE = 1, ELEV_LEAVE = 2, ELEV_ALERT = 3, ELEV_FLEE = 4;
 const ELEV_DIR_NUM = { up: 1, down: 2, left: 3, right: 4 };
 const ELEV_DIR_STR = { 1: 'up', 2: 'down', 3: 'left', 4: 'right' };
 let elevGuards = [], elevSpawner = null;
@@ -1477,9 +1518,10 @@ let elevGuards = [], elevSpawner = null;
 function makeElevGuard(x, y, posted, destX) {
   const g = { x, y, dir: posted ? 'down' : 'left', status: posted ? ELEV_IDLE : ELEV_WALK,
     wait: 0, moving: !posted, destX: posted ? x : (destX != null ? destX : 0x50), lookTimer: 0x1E,
-    spawnedSecond: false, animTimer: 0, walkPhase: 0, stepping: false, asleep: false,
+    vx: posted ? 0 : -1, vy: 0, walkPhase: 0,
+    slot: [1, 2, 3, 4, 5, 6, 7, 8].find((n) => !elevGuards.some((o) => o.slot === n)),    // AddEnemy: the first free one stepping: false, asleep: false,
     id: ID_GUARD_ELEVATOR, life: actorLife(ID_GUARD_ELEVATOR), ...shotBoxes(ID_GUARD_ELEVATOR), touchDmg: actorTouchDmg(ID_GUARD_ELEVATOR),
-    punchesCnt: 0, stunnedCnt: 0, state: 'idle', anim: 0 };
+    punchesCnt: 0, stunnedCnt: 0, state: 'idle', anim: 0, nspr: 4 };
   if (!posted && g.destX !== 0x90) g.wait = 0x40;          // InitGuardRelieve: time to spawn #2
   return g;
 }
@@ -1492,81 +1534,79 @@ function buildElevRelief(n) {
   // InitGuardElevat: the two placed guards are dismissed if the player arrived via the elevator.
   if (!fromElev) { elevGuards.push(makeElevGuard(0x50, 0x30, true)); elevGuards.push(makeElevGuard(0x90, 0x30, true)); }
 }
-function elevAnim(g) { g.stepping = true; if ((++g.animTimer & 3) === 0) g.walkPhase ^= 1; }
 function elevReach(g) {                                     // GuardReachElevator: stop, look down, idle
-  g.wait = 0; g.status = ELEV_IDLE; g.moving = false; g.dir = 'down'; g.lookTimer = 0x1E; g.stepping = false;
+  g.wait = 0; g.status = ELEV_IDLE; g.moving = false; g.dir = 'down'; g.lookTimer = 0x1E;
 }
 function elevRandomDir(g) {                                 // GuardRandomDir: look L/R/down (never up)
-  g.stepping = false;
   if (--g.lookTimer > 0) return;
-  g.lookTimer = ((Math.random() * 0x10) | 0) + 0x20;
-  const dn = ELEV_DIR_NUM[g.dir];
-  let a = (dn & 1);
-  a = (a + ((Math.random() * 2) | 0) + dn) & 3;
-  if (a === 0) return;                                      // "do not look up"
-  g.dir = ELEV_DIR_STR[a + 1];
+  const r = rndByte();
+  g.lookTimer = (r & 0x0F) + 0x20;
+  const dn = ELEV_DIR_NUM[g.dir], a = ((dn & 1) + ((r ^ g.anim) & 1) + dn) & 3;
+  if (a !== 0) g.dir = ELEV_DIR_STR[a + 1];                 // "do not look up"
 }
 function elevTransform(g) {                                 // TransformAlertGuard: -> real chaser
   const ng = makeGuard({ x: g.x, y: g.y, dir: g.dir, speed: SPEED / 2, id: ID_GUARD_ELEVATOR });
-  ng.life = g.life; ng.punchesCnt = g.punchesCnt;
+  ng.anim = g.anim;                                     // it is the same actor: ANIM_CNT goes on, and his waits depend on it
+  ng.life = g.life; ng.punchesCnt = g.punchesCnt; ng.slot = g.slot; ng.nspr = g.nspr;
   transformAlertGuard(ng);
   guards.push(ng);
   g.remove = true;
 }
-// GuardElevSetAlert + GuardElevAlert: sound the alarm, turn the first guard into a chaser, the
-// second flees. Done in one beat (the 0xF-iteration look-at-player delay is collapsed — cosmetic),
-// so the alarm always has a live guard (chkAlarmEnd's empty-room check can't cancel it).
-function elevDetect() {
-  if (!alertMode) {
-    raiseAlarm(currentRoom, false, 0x3C);    // GuardElevSetAlert: `ld a,3Ch` (elevatorguardspawner.asm:205)
-    if (elevGuards[0]) setAlertSign(elevGuards[0], true);   // `ld h,10h`: the red sign, at guard 1
-  }
-  let chaser = false;
-  for (const g of elevGuards) {
-    if (g.status === ELEV_FLEE || g.remove) continue;
-    if (!chaser) { elevTransform(g); chaser = true; }      // EnemyListEntry1 -> alert chaser
-    else { g.status = ELEV_FLEE; g.moving = true; g.dir = 'right'; }   // EnemyListEntry2 -> flee
-  }
+// GuardElevSetAlert: the guard who sees him and the one in the next slot stop and look at Snake for 0Fh iterations.
+function elevSetAlert(g) {
+  const face = snake.x < g.x ? 'left' : 'right';
+  for (const x of elevGuards) if (x === g || x.slot === g.slot + 1) { x.status = ELEV_ALERT; x.moving = false; x.dir = face; x.lookTimer = 0x0F; }
+  if (alertMode) return;
+  raiseAlarm(currentRoom, false, 0x3C);
+  skipPlaces = true;
+  setAlertSign(g, true);                                    // `ld h,10h`: the red sign
 }
 function elevGuardLogic(g) {
-  if (g.remove) return;
-  if (g.status === ELEV_FLEE) { elevAnim(g); g.x += 4; if (g.x > 0xF8) g.remove = true; return; }
-  if (alertMode) return;                                   // already transformed by elevDetect
+  if (g.status < ELEV_ALERT && alertMode) { elevTransform(g); return; }
   switch (g.status) {
     case ELEV_WALK:                                         // GuardElevatorWalk: march to the post
-      if (snake.y < 0x3D) { elevDetect(); return; }
-      elevAnim(g); g.x -= 1;                                // SetWalkSpeed (left = 1px/iteration)
-      if (g.x <= g.destX) { g.x = g.destX; elevReach(g); return; }
-      if (g.destX === 0x90) return;                         // the second guard never spawns another
-      if (!g.spawnedSecond && --g.wait <= 0) {              // spawn the second guard from the right
-        g.spawnedSecond = true; elevGuards.push(makeElevGuard(0xF2, 0x30, false, 0x90));
-      }
-      return;
+      if (snake.y < 0x3D) { elevSetAlert(g); break; }
+      if (g.x === g.destX) { elevReach(g); break; }
+      if (g.destX === 0x90) break;                          // the second guard never spawns another
+      if (--g.wait === 0) elevGuards.push(makeElevGuard(0xF2, 0x30, false, 0x90));   // the second guard from the right
+      break;
     case ELEV_IDLE:                                         // GuardElevIdle: look around, then leave
-      if (snake.y < 0x3D) { elevDetect(); return; }
+      if (snake.y < 0x3D) { elevSetAlert(g); break; }
       g.wait = (g.wait - 1) & 0xFF;                         // dec from 0 -> 0xFF: ~255-iteration post
-      if (g.wait !== 0) { elevRandomDir(g); return; }
-      g.status = ELEV_LEAVE; g.moving = true; g.dir = 'right'; g.stepping = true;
+      if (g.wait !== 0) { elevRandomDir(g); break; }
+      g.status = ELEV_LEAVE; g.moving = true; setDirSlow(g, 'right');
       if (g.destX === 0x50) setText(1, 2);                  // the left guard announces "Relieve"
-      return;
+      break;
     case ELEV_LEAVE:                                        // GuardElevLeave: walk off to the right
-      if (snake.y < 0x3D && snake.x + 0x10 >= g.x) { elevDetect(); return; }
-      elevAnim(g); g.x += 1;
-      if (g.x > 0xF8) g.remove = true;
-      return;
+      if (snake.y < 0x3D && snake.x + 0x10 >= g.x) elevSetAlert(g);
+      break;
+    case ELEV_ALERT: {                                      // GuardElevAlert: slot 1 becomes a chaser, slot 2 flees
+      if (--g.lookTimer > 0) break;
+      const [one, two] = [1, 2].map((n) => elevGuards.find((x) => x.slot === n));
+      if (one) elevTransform(one);
+      if (two) { two.status = ELEV_FLEE; two.moving = true; two.dir = 'right'; two.vx = 4; two.vy = 0; }
+      if (g === one) return;
+      break;
+    }
   }
+  endStep(g);
+  if (leftRoom(g)) g.remove = true;
 }
 function elevReliefTick() {
-  if (currentRoom !== 3 || (tickCounter & 1) !== 0) return;  // 30Hz iteration gate
-  const active = elevGuards.slice();                         // guards spawned this tick act next tick
-  if (alertMode) elevDetect();                               // GuardElevator: transform/flee on alarm
-  else if (elevSpawner && --elevSpawner.wait <= 0) {         // SpawnGuardElev
+  if (currentRoom !== 3) return;
+  if (!extraHere(0x28)) { /* not his place */ }
+  else if (alertMode) elevSpawner = null;                    // SpawnGuardElev -> DismissActor0
+  else if (elevSpawner && --elevSpawner.wait <= 0) {
     elevSpawner.wait = 0x1E;
     if (--elevSpawner.loops <= 0) { elevSpawner.loops = 0x17; elevGuards.push(makeElevGuard(0xF2, 0x30, false, 0x50)); }
   }
-  for (const g of active) {
-    if (g.stunnedCnt > 0) { g.stunnedCnt--; stunnedBounce(g); }
-    else if (g.life <= 0) { g.remove = true; playBuf(assets.guardDeadBuf); }   // RunEnemyLogic -> KillActor
+  for (let slot = 1; slot < 16; slot++) {
+    const g = elevGuards.find((x) => x.slot === slot);       // a guard spawned now takes a later slot, so he acts this iteration too
+    if (!g || g.remove || !here(g)) continue;
+    if (g.stunnedCnt > 0) { g.stunnedCnt--; stunnedBounce(g); continue; }
+    g.anim = (g.anim + 1) & 0xff;
+    if (g.life <= 0) { g.remove = true; playBuf(assets.guardDeadBuf); }   // RunEnemyLogic -> KillActor
+    else if (g.punched) { if (chkKillPunching(g)) g.remove = true; else { endStep(g); if (leftRoom(g)) g.remove = true; } }
     else elevGuardLogic(g);
   }
   elevGuards = elevGuards.filter((g) => !g.remove);
@@ -1583,16 +1623,17 @@ let gasClouds = [];
 function buildGasClouds(n) {
   const a = actorsData && actorsData[n];
   gasClouds = ((a && a.gas) || []).map((g) => ({
-    x: g.x, y: g.y, visible: false, timer: 1 + ((Math.random() * 255) | 0), anim: 0,
+    x: g.x, y: g.y, visible: false, timer: rndByte() || 256, anim: 0,
   }));
 }
 function gasCloudTick() {
   if ((tickCounter & 1) !== 0) return;             // ROM iteration boundary
   for (const g of gasClouds) {
+    if (!here(g)) continue;
     g.anim = (g.anim + 1) & 0xff;
     if (--g.timer > 0) continue;
     g.visible = !g.visible;
-    g.timer = g.visible ? 0x20 : 1 + ((Math.random() * 255) | 0);
+    g.timer = g.visible ? 0x20 : rndByte() || 256;       // InitGas: `ld a,r`
   }
 }
 function drawGasClouds() {
@@ -1639,6 +1680,11 @@ function buildBarrels(n) {
 function flushRoomEntryInit() {
   if (!roomEntryInitPending) return;
   roomEntryInitPending = false;
+  if (boss && boss.kind === 'sg' && boss.status === 0) {                  // InitShotGunner: he rolls towards Snake
+    boss.vx = snake.x < boss.x ? -4 : 4; boss.dir = boss.vx < 0 ? 'left' : 'right';
+  }
+  for (const g of guards) if (g.shooter && g.state !== 'alert') initShooter(g);
+  for (const g of guards) if (g.state === 'alert' && g.status === 'waitalert') { setDirFast(g, dirToPlayer(g).far); g.walkAwayDir = g.dir; }   // InitGuardAlert
   initBarrelDirections();
   // InitSpawnDog (dogspawner.asm:8-18): SpawnX/SpawnY = GetPlayerXY, i.e. the dogs come in where
   // Snake entered. (The routine's `cp 20` guard on Player X is dead code — both branches store D.)
@@ -1652,13 +1698,14 @@ function initBarrelDirections() {
 function barrelTick() {
   if ((tickCounter & 1) !== 0) return;             // ROM iteration boundary
   for (const b of barrels) {
+    if (!here(b)) continue;
     b.anim = (b.anim + 1) & 0xff;                  // Anim2FramesActor mask 3: 2 frames / 4 iterations
     // ChkBarrelBounce (rollingbarrels.asm:82-107) runs BEFORE the acceleration. Right wall: X >= 200
     // -> X = 199, speed -80h, Direction = DIR_DOWN; left wall: X < 56 -> X = 57, speed +80h,
     // Direction = DIR_LEFT. (The ROM re-uses DIR_DOWN/DIR_LEFT as "moving left"/"moving right"
     // markers here — they are never a real facing for this actor.) SFX 0x1D on either.
-    if (b.x >= 200) { b.x = 199; b.vx = -0.5; b.dir = ROM_DIR_DOWN; playBuf(assets.barrelHitBuf); }
-    else if (b.x < 56) { b.x = 57; b.vx = 0.5; b.dir = ROM_DIR_LEFT; playBuf(assets.barrelHitBuf); }
+    if (b.x >= 200) { b.x = 199 + b.x % 1; b.vx = -0.5; b.dir = ROM_DIR_DOWN; playBuf(assets.barrelHitBuf); }
+    else if (b.x < 56) { b.x = 57 + b.x % 1; b.vx = 0.5; b.dir = ROM_DIR_LEFT; playBuf(assets.barrelHitBuf); }
     // RB_IncrementSpeed (rollingbarrels.asm:64-73): `ld a,(Direction); rra` — carry = bit 0 — picks
     // +8 (accelerate right) or -8 (accelerate left), in 8.8 fixed point.
     // ROM QUIRK, reproduced deliberately: InitRollingBarrel never sets Direction, and SetupEnemyRoom
@@ -1669,13 +1716,6 @@ function barrelTick() {
     // direction of travel, which never turned it around.) #113
     b.vx += (b.dir & 1) ? 8 / 256 : -8 / 256;
     b.x += b.vx;
-    // The crush: ActorTouchDamage[ID_ROLLING_BARREL-1] = 0xFF = all life. The touch box is
-    // ActorsShapeTouch[0x0E] = 0x10 -> ImpactAreasInfo row 16 (data/shapes.asm): offY 0x48,
-    // distY 0x48, offX 0, distX 0x0C — i.e. |dy - 72| < 72 and |dx| < 12, which is exactly the
-    // 16x144 sprite column (Y from actor.Y to actor.Y+144). The normal damage delay applies.
-    if (Math.abs(snake.x - b.x) < 0x0C && Math.abs(snake.y - (b.y + 0x48)) < 0x48 &&
-        snake.invulnTimer === 0)
-      damage(0xFF);
   }
 }
 function drawBarrels() {
@@ -1738,7 +1778,7 @@ function chkElectricFloor() {
   if (snake.invulnTimer > 0) return;               // the damage delay gates repeats
   const c = assets.collision;
   const tileAt = (x) => c.tiles[((snake.y >> 3) * c.width) + (x >> 3)];   // GetTilePlayer row
-  const l = tileAt(snake.x - 4), r = tileAt(snake.x + 3);
+  const l = tileAt(snake.x - 4), r = tileAt(snake.x + 4);
   if (l === pair[0] || l === pair[1] || r === pair[0] || r === pair[1]) {
     playBuf(assets.electricBuf);                   // SFX 0x18
     snake.invulnTimer = 8;                         // DamageDelayTimer = 8
@@ -1747,11 +1787,7 @@ function chkElectricFloor() {
   }
 }
 function powerSwitchTick() {
-  // TouchPlayer: the switch does 0 damage, but the hit sound and the damage delay come all the same.
-  if (powerSwitch && (tickCounter & 1) === 0) {
-    const s = touchShape(ID_POWER_SWITCH);
-    if (Math.abs(powerSwitch.y + s.offY - snake.y) < s.distY && Math.abs(powerSwitch.x + s.offX - snake.x) < s.distX) damage(0);
-  }
+  if (!here(powerSwitch || {})) return;
   if (powerSwitch && powerSwitch.life <= 0) {      // shot dead: the floor dies with it
     // ErasePowerSw (Banks0123.asm:13603-13645): mark it destroyed, remember where it stood as
     // PowerSwitchY = ACTOR.Y - 8 / PowerSwitchX = ACTOR.X - 4, SetRoomPal (the floor colour stops
@@ -1875,23 +1911,21 @@ function buildBridges(n) {
   // oscillate +-16px*speed AROUND their data positions, staying aligned with the
   // fixed ends. (A 0x20 start swings them 0..+32 to the right of the ROM positions.)
   roofBridges = ((a && a.bridges) || []).map((b, i) => ({
-    x: b.x, y: b.y, vx: (BRIDGE_SPEEDS[i % 8] / 256), cnt: 0x10,
+    x: b.x, y: b.y, vx: (BRIDGE_SPEEDS[i % 8] / 256), cnt: 0x11,          // the first iteration goes to the set-up
   }));
 }
 function bridgeTick() {
-  if ((tickCounter & 1) !== 0 || !roofBridges.length) return;
+  if ((tickCounter & 1) !== 0 || !roofBridges.length || !extraHere(0x01)) return;     // the controller's place is the first
   let flip = false;
   const ctl = roofBridges[0];
   if (--ctl.cnt <= 0) { ctl.cnt = 0x20; flip = true; }       // BridgeCtrlLogic
-  let onBridge = false;
   for (const b of roofBridges) {
     if (flip) b.vx = -b.vx;
     b.x += b.vx;
-    // ChkArea with shape 7 (row 7: 0,8,0,16): |bridgeY - playerY| <= 8 (see header
-    // note on the boundary closure) and |bridgeX - playerX| < 16.
-    if (Math.abs(b.y - snake.y) <= 8 && Math.abs(b.x - snake.x) < 16) onBridge = true;
   }
-  if (onBridge) return;                                      // SetOnBridge: flag only, no fall
+}
+function chkOnBridge() {
+  if (!roofBridges.length || roofBridges.some((b) => b.touched)) return;       // SetOnBridge: flag only, no fall
   // ChkOnBridge -> GetTilePlayer: the tile at (X-4, Y) and the NEXT tile column —
   // both must be the chasm tile (1) to fall; the fixed bridge ends use other tiles.
   const c = assets.collision;
@@ -1942,8 +1976,8 @@ function startFall(jumpId) {
 // ParachuteLogic (Banks0123.asm:8564): fall 1px/iteration, swaying ±1 with TickCounter
 // bit 4; exiting the bottom of room 204 either repeats the wall or lands (SetLandingRoom).
 function parachuteControl() {
-  snake.y += 0.5;
-  snake.x += (tickCounter & 16) ? -0.5 : 0.5;
+  snake.y += 1;
+  snake.x += (romTicks() & 16) ? -1 : 1;
   snake.state = 'idle';
   if (snake.y >= 0xB8) {                           // NextParachuteRoom
     if (--parachuteCnt > 0) { changeRoom(204); snake.y = 0x30; return; }  // SetParachuteStartY (X keeps the drift)
@@ -1969,9 +2003,9 @@ function chkRoofAirFlow() {
   return true;
 }
 function airFlowControl() {
-  snake.y -= 1.5;                                  // 3px per iteration, per-tick halved
   snake.state = 'idle';
   if (snake.y < 0x30) snake.controlMod = CONTROL_NORMAL;   // ExitAirFlow
+  else snake.y -= 3;
 }
 
 // ---- Jetpack guards (logic/actors/jetpack.asm) --------------------------------------------
@@ -2009,6 +2043,7 @@ function jetpackTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = jetpacks.length - 1; i >= 0; i--) {
     const j = jetpacks[i];
+    if (!here(j)) continue;
     // KillJetpack (Banks0123.asm:13320), the kill logic IdsKillLogic assigns to the three jetpack
     // ids: the trooper is replaced by a 3-frame explosion — sprite 7Ah while ANIM_CNT < 5, 7Bh
     // while < 0Ah, 7Ch after — and only DismissActor'd at 0x10. He used to vanish on the same frame.
@@ -2024,6 +2059,8 @@ function jetpackTick() {
     }
     if (j.life <= 0) {
       j.dying = 0; playBuf(assets.guardDeadBuf);
+      // NumSprites is 4 until he flies, for the shadow stays where it is; so its two sprites are never given back.
+      if (j.mode !== 'fly') { extraActors.push({ nspr: 2, gone: true, alive: () => false }); j.nspr = 4; }
       if (numRespawnGuards > 0) numRespawnGuards--;      // KillActor -> DecRespawnGuards: ids 14h, 15h and 16h all count
       continue;
     }
@@ -2051,7 +2088,7 @@ function jetpackTick() {
         j.dir = dirToPlayer(j).far;                // GetDirToPlayer: he keeps looking at Snake
         jetpackMove(j);
         if (--j.wait <= 0) {                       // a random-cadence shot at the player
-          j.wait = 0x1E + ((Math.random() * 16) | 0);
+          j.wait = 0x1E + ((rndByte() ^ j.anim) & 0x0F);
           fireGuardBullet(j, false);               // ID_BULLET (0x3D): flies through walls
         }
         j.y += j.vy; j.x += j.vx;                  // MoveActor, after the logic
@@ -2112,89 +2149,74 @@ function buildDogs(n) {
     // InitDogBasement: a placed dog lies asleep (status 0, Timer 0x40). A surface dog (room 207)
     // uses the sleep/listen/charge DogLogic.
     status: 0,
-    wait: d.basement ? 0x40 : 0x20 + (((Math.random() * 4) | 0) * 8),
+    wait: d.basement ? 0x40 : 0x20 + ((rndByte() ^ romTicks()) & 3) * 8,
     dir: d.basement ? (snake && snake.y < d.y ? 1 : 2) : 2,
   }));
   // Timer 30h; position deferred to flushRoomEntryInit (it must read Snake's ENTRY position).
-  dogSpawner = (a && a.dogSpawner) ? { x: 0, y: 0, timer: 0x30 } : null;
+  dogSpawner = (a && a.dogSpawner) ? { from: enterDir, x: 0, y: 0, timer: 0x30 } : null;
 }
 // SpawnDogLogic (dogspawner.asm:31-46), once per ROM iteration: count the timer down; on 0, spawn
 // one ID_DOG_BASEMENT at the spawn point and decrement NumBasementDogs — reloading the timer with
 // 30h — until the budget is empty, then DismissActor0 removes the spawner. A spawned dog enters
 // already running (InitDogBasement's spawned path), unlike a placed one which lies asleep.
 function dogSpawnerTick() {
-  if (!dogSpawner || (tickCounter & 1) !== 0) return;      // ROM iteration boundary
+  if (!dogSpawner || !extraHere(0x1D) || (tickCounter & 1) !== 0) return;      // ROM iteration boundary
   if (--dogSpawner.timer > 0) return;
   if (numBasementDogs <= 0) { dogSpawner = null; return; } // DismissActor0
   numBasementDogs--;
   dogSpawner.timer = 0x30;
-  dogs.push({
-    x: dogSpawner.x, y: dogSpawner.y, vx: 0, vy: 0, anim: 0, life: 2, ...shotBoxes(ID_DOG_BASEMENT),
-    basement: true, status: 1, wait: 0,
-    dir: snake.y < dogSpawner.y ? 1 : 2,
-  });
+  if (dogs.filter((d) => d.basement).length >= 2) return;  // InitDogBasement: the third one is dismissed
+  const d = { x: dogSpawner.x, y: dogSpawner.y, vx: 0, vy: 0, anim: 0, life: 2, ...shotBoxes(ID_DOG_BASEMENT),
+    basement: true, status: 1, wait: 0, dir: 0 };
+  if (!takeSlot(d, ID_DOG_BASEMENT)) return;
+  if (dogSpawner.from === 1 || dogSpawner.from === 2) dogRunVert(d); else dogRunHoriz(d);     // InitRunningDog: NextRoomDirect
+  dogs.push(d);
 }
 const DOG_SPEEDS = { 1: [-3, 0], 2: [3, 0], 3: [0, -3], 4: [0, 3] };  // (dy, dx)
-function dogAim(d) {
-  // GetDirToPlayer with the axis flip on collision (ChkDogCollision probes 8px ahead).
-  const dx = snake.x - d.x, dy = snake.y - d.y;
-  let dir = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);
-  const probe = (dd) => {
-    const [py, px] = { 1: [-8, 0], 2: [8, 0], 3: [0, -8], 4: [0, 8] }[dd];
-    const c = assets.collision;
-    return !!(c && liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
-  };
-  if (probe(dir)) dir = dir <= 2 ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);   // the other axis
-  d.dir = dir;
-  const [vy, vx] = DOG_SPEEDS[dir]; d.vy = vy; d.vx = vx;
-  d.wait = (5 + ((Math.random() * 4) | 0)) * 4;    // 20-32 iterations
+const DIR_NAME = [null, 'up', 'down', 'left', 'right'];
+const dogBlocked = (d, dir, far, probes) => tileCollision(d.x + DOG_PROBE[dir][0] * far, d.y + DOG_PROBE[dir][1] * far, DIR_NAME[dir], probes);
+const dogRnd = (d) => ((rndByte() ^ d.anim) & 3) + 5;      // GetRandom3
+function dogAim(d) {                                       // DogMove2: the far axis, or the near one when that is blocked
+  const { far, near } = dirToPlayer(d);
+  d.dir = ELEV_DIR_NUM[dogBlocked(d, ELEV_DIR_NUM[far], 8, PROBES_SHAPE1) ? near : far];
+  [d.vy, d.vx] = DOG_SPEEDS[d.dir];
+  d.wait = dogRnd(d) * 4;
 }
 // DogBasementLogic (dogbasement.asm): a free-roaming dog — sleep (0) -> run (1) -> chase (2). It
 // runs in a cardinal direction at 3px, turns when an 8px-ahead probe hits a wall, and when it gets
 // near the player it chases, re-aiming on its current axis with a bark every 0x18 iterations.
-const DOG_DELTA = { 1: [0, -3], 2: [0, 3], 3: [-3, 0], 4: [3, 0] };       // [vx,vy] at speed 3 (0x300)
-const DOG_PROBE = { 1: [0, -8], 2: [0, 8], 3: [-8, 0], 4: [8, 0] };       // 8px-ahead (DogSpeedDat)
-const DOG_OPP = { 1: 2, 2: 1, 3: 4, 4: 3 };
-function dogSolid(d, dir) {
-  const c = assets.collision; if (!c || !c.solid) return false;
-  const [px, py] = DOG_PROBE[dir];
-  return !!liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)];
-}
+const DOG_PROBE = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
+function dogRun(d, dir) { d.dir = dir; [d.vy, d.vx] = DOG_SPEEDS[dir]; }
+function dogRunVert(d) { dogRun(d, Math.floor(snake.y) < d.y ? 1 : 2); }      // SetVertDogSpeed
+function dogRunHoriz(d) { dogRun(d, Math.floor(snake.x) < d.x ? 3 : 4); }     // SetDogHorSpeed
 function dogNearPlayer(d) {                                                 // ChkDogNearPlayer
+  // One byte arithmetic: near the top or the left edge the range starts below 0, and then he is never near.
+  const between = (p, v, r) => { const lo = (p - r) & 0xFF; return lo < v && ((lo + 2 * r) & 0xFF) >= v; };
   if (d.dir === 3 || d.dir === 4) {                                         // moving horizontally (ChkDogNearPlayer3)
-    return Math.abs(snake.y - d.y) < 0x30 && d.x > snake.x - 0x20 && d.x <= snake.x + 0x20;
+    return Math.abs(snake.y - d.y) < 0x30 && between(snake.x, d.x, 0x20);
   }
-  return Math.abs(snake.x - d.x) < 0x30 && d.y > snake.y - 0x18 && d.y <= snake.y + 0x18;     // moving vertically (ChkDogNearPlayer2)
+  return Math.abs(snake.x - d.x) < 0x30 && between(snake.y, d.y, 0x18);     // moving vertically (ChkDogNearPlayer2)
 }
-function dogTurn(d) {                                                       // ChkDogChgDir: turn at a wall
-  const horiz = d.dir === 3 || d.dir === 4;
-  const toward = horiz ? (snake.y < d.y ? 1 : 2) : (snake.x < d.x ? 3 : 4);
-  for (const nd of [toward, DOG_OPP[toward], DOG_OPP[d.dir]]) if (!dogSolid(d, nd)) { d.dir = nd; return; }
-  d.dir = DOG_OPP[d.dir];
-}
-function dogStep(d) {
-  if (dogSolid(d, d.dir)) { dogTurn(d); return; }
-  const [vx, vy] = DOG_DELTA[d.dir]; d.x += vx; d.y += vy; d.vx = vx; d.vy = vy;
+function dogChgDir(d) {                                                     // ChkDogChgDir: turn at a wall
+  if (!dogBlocked(d, d.dir, 8, PROBES_SHAPE2)) return;
+  if (d.x >= 242 || d.x < 12 || d.y < 28 || d.y >= 180) return;             // at the edge he runs out of the room
+  let dir = d.dir >= 3 ? 1 : 3;                                             // the first free one from there, 19h pixels away
+  for (let k = 0; k < 4; k++, dir = dir % 4 + 1) if (!dogBlocked(d, dir, 0x19, PROBES_SHAPE2)) { dogRun(d, dir); return; }
 }
 function basementDogMove(d) {
-  switch (d.status) {
-    case 0:                                              // DogBaseSleep
-      if (--d.wait > 0) return;
-      d.dir = snake.y < d.y ? 1 : 2;                      // SetVertDogSpeed: wake toward the player
-      d.status = 1;
-      return;
-    case 1:                                              // DogBaseRun: roam until near the player
-      if (dogNearPlayer(d)) { d.status = 2; d.wait = 0x18; return; }
-      dogStep(d);
-      return;
-    case 2:                                              // DogBaseChase
-      dogStep(d);
-      if (--d.wait <= 0) {
-        playBuf(assets.barkBuf);                          // SFX 3
-        d.wait = 0x18;
-        d.dir = (d.dir === 3 || d.dir === 4) ? (snake.x < d.x ? 3 : 4) : (snake.y < d.y ? 1 : 2);
-      }
-      return;
+  if (d.dir <= 2 && d.x < 0x20) d.x = 0x20;
+  if (d.status === 0) {                                                     // DogBaseSleep
+    if (--d.wait <= 0) { dogRunVert(d); d.status = 1; }
+  } else if (d.status === 1) {                                              // DogBaseRun: roam until near the player
+    if (dogNearPlayer(d)) { d.status = 2; d.wait = 0x18; }
+    dogChgDir(d);
+  } else {                                                                  // DogBaseChase
+    dogChgDir(d);
+    if (--d.wait <= 0) {
+      playBuf(assets.barkBuf);                                              // SFX 3
+      d.wait = 0x18;
+      if (d.dir <= 2) dogRunVert(d); else dogRunHoriz(d);
+    }
   }
 }
 function dogTick() {
@@ -2202,43 +2224,21 @@ function dogTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = dogs.length - 1; i >= 0; i--) {
     const d = dogs[i];
+    if (!here(d)) continue;
     if (d.life <= 0) { playBuf(assets.guardDeadBuf); dogs.splice(i, 1); continue; }
-    if (leftRoom(d)) { dogs.splice(i, 1); continue; }
     d.anim = (d.anim + 1) & 0xff;
-    if (d.basement) {
-      basementDogMove(d);
-      if (Math.abs(d.y + DOG_TOUCH_SHAPE.offY - snake.y) < DOG_TOUCH_SHAPE.distY &&
-        Math.abs(d.x - snake.x) < DOG_TOUCH_SHAPE.distX && snake.invulnTimer === 0) {
-        damage(2);
-        if (!alertMode) raiseAlarm(currentRoom);
+    if (d.basement) basementDogMove(d);
+    else if (d.status === 0) {                     // DogSleep
+      if (--d.wait <= 0) { d.status = 1; d.wait = dogRnd(d) * 4; d.sleep = d.wait * 2; }
+    } else if (d.status === 1) {                   // DogListen: a coin flip
+      if (--d.wait <= 0) {
+        if ((rndByte() ^ d.anim) & 1) { d.status = 2; dogAim(d); }
+        else { d.status = 0; d.wait = d.sleep; }
       }
-      continue;
-    }
-    switch (d.status) {
-      case 0:                                      // DogSleep
-        if (--d.wait <= 0) { d.status = 1; d.wait = (5 + ((Math.random() * 4) | 0)) * 4; }
-        break;
-      case 1:                                      // DogListen: a coin flip
-        if (--d.wait <= 0) {
-          if (Math.random() < 0.5) { d.status = 0; d.wait = 0x20 + (((Math.random() * 4) | 0) * 8); }
-          else { d.status = 2; dogAim(d); }
-        }
-        break;
-      case 2: {                                    // DogMove: charge, re-aim with the bark
-        const [py, px] = { 1: [-8, 0], 2: [8, 0], 3: [0, -8], 4: [0, 8] }[d.dir];
-        const c = assets.collision;
-        const hit = !!(c && liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
-        if (!hit && --d.wait > 0) { d.x += d.vx; d.y += d.vy; break; }
-        if (!hit) playBuf(assets.barkBuf);         // SFX 3 on the timed re-aim
-        dogAim(d);
-        break;
-      }
-    }
-    if (Math.abs(d.y + DOG_TOUCH_SHAPE.offY - snake.y) < DOG_TOUCH_SHAPE.distY &&
-        Math.abs(d.x - snake.x) < DOG_TOUCH_SHAPE.distX && snake.invulnTimer === 0) {
-      damage(2);                                   // ActorTouchDamage[ID_DOG-1] = 2
-      if (!alertMode) raiseAlarm(currentRoom);     // a biting dog wakes the base
-    }
+    } else if (dogBlocked(d, d.dir, 8, PROBES_SHAPE1)) dogAim(d);             // DogMove: charge...
+    else if (--d.wait <= 0) { playBuf(assets.barkBuf); dogAim(d); }           // ...and aim again, with a bark (SFX 3)
+    d.x += d.vx; d.y += d.vy;                      // MoveActor
+    if (leftRoom(d)) dogs.splice(i, 1);            // a bite (ChkTouchEnemies) raises no alarm
   }
 }
 // dog.png pair-frames (pattern base 0x60): down1=0,1 down2=2,3 left1=4,5 left2=6,7
@@ -2288,12 +2288,8 @@ function buildDuck(n) {
            vx: 0, anim: 0, frame: 0, life: 0x14, ...shotBoxes(ID_COWARD_DUCK) };
   startBossMusic();                                // SetBossMusic
 }
-// Coward Duck body contact: InitCowardDuck leaves COLLISION_CFG=3 (default), so his body deals
-// ActorTouchDamage[ID_COWARD_DUCK]=4 on top of the boomerang. Touch shape 8 = (0,8,0,0x0C). (#42)
-const DUCK_TOUCH_DMG = actorTouchDmg(ID_COWARD_DUCK);
-const DUCK_TOUCH_SHAPE = touchShape(ID_COWARD_DUCK);
 function duckTick() {
-  if ((tickCounter & 1) !== 0 || !duck) return;
+  if ((tickCounter & 1) !== 0 || !duck || !here(duck)) return;
   const d = duck;
   if (d.life <= 0) {                               // DismissActor4: the CARD8 drop
     playBuf(assets.guardDeadBuf);
@@ -2304,9 +2300,6 @@ function duckTick() {
     return;
   }
   d.anim = (d.anim + 1) & 0xff;
-  if (Math.abs(d.y + DUCK_TOUCH_SHAPE.offY - snake.y) < DUCK_TOUCH_SHAPE.distY &&
-      Math.abs(d.x + DUCK_TOUCH_SHAPE.offX - snake.x) < DUCK_TOUCH_SHAPE.distX)
-    damage(DUCK_TOUCH_DMG);                        // ChkTouchEnemy: body contact (no armor)
   duckLogic(d);
   d.x += d.vx;                                     // MoveActor runs after the logic
 }
@@ -2325,11 +2318,12 @@ function duckLogic(d) {
       if ((d.anim & 7) === 0) d.frame ^= 1;        // Anim2FramesActor: toggles, and keeps the pose afterwards
       if (--d.timer > 0) return;
       d.timer = 5; d.vx = 0; d.status = 3;
-      boomerangs.push({                            // InitBoomerang
-        sx: d.x, sy: d.y - 0x10, x: d.x, y: d.y - 0x10,
-        angY: 64, dAngY: -2, angX: 64, dAngX: -4,
-        ccw: d.x < 0x80, short: Math.random() < 0.5, counter: d.x < 0x80 ? 2 : 0, anim: 0,
-      });
+      {                                            // InitBoomerang
+        const b = { sx: d.x, sy: d.y - 0x10, x: d.x, y: d.y - 0x10, angY: 64, dAngY: -2, angX: 64, dAngX: -4,
+          ccw: d.x < 0x80, short: (rndByte() & 1) !== 0, counter: d.x < 0x80 ? 2 : 0, anim: 0 };
+        if (!takeSlot(b, ID_BOOMERANG)) return;
+        boomerangs.push(b);
+      }
       playBuf(assets.boomerangBuf);                // SFX 6
       return;
     case 3:                                        // CD_ChoseLRCenter
@@ -2344,12 +2338,11 @@ function duckLogic(d) {
       return;
   }
 }
-// Boomerang contact: ActorsShapeTouch[ID_BOOMERANG-1] = 0Fh -> row 0Fh (14h,10h,0,10h); ActorTouchDamage = 10h.
-const BOOMERANG_TOUCH_DMG = actorTouchDmg(ID_BOOMERANG);
 function boomerangTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = boomerangs.length - 1; i >= 0; i--) {
     const b = boomerangs[i];
+    if (!here(b)) continue;
     b.anim++;
     b.angY += b.dAngY;
     let a = b.angY;
@@ -2367,8 +2360,6 @@ function boomerangTick() {
     const cosX = SIN_TABLE[0x3F - (a & 0x3F)];
     b.y = b.sy + (b.short ? cosY >> 2 : cosY >> 1);        // srl b: whole pixels
     b.x = b.sx + ((b.counter >= 2 && b.counter < 4) ? -(cosX >> 2) : cosX >> 2);
-    if (Math.abs(b.y + BULLET_SHAPE_0F.offY - snake.y) < BULLET_SHAPE_0F.distY &&
-        Math.abs(b.x - snake.x) < BULLET_SHAPE_0F.distX) damage(BOOMERANG_TOUCH_DMG);
   }
 }
 function drawDuck() {
@@ -2451,7 +2442,7 @@ function buildMidBosses(n) {
                      ...shotBoxes(ID_FIRE_TROOPER) });
     // The 8 flame actors exist from the start, hidden. InitFlame: ANIM_CNT = R, so each flickers at its own time.
     ftFlames = Array.from({ length: 8 }, () => {
-      const a0 = (Math.random() * 128) | 0;
+      const a0 = rndByte();
       return { x: 0x70, y: 0x20, a0, anim: a0, hidden: true, life: 0xFF, kind: 'flame', dmgTable: null,
                ...shotBoxes(ID_FLAME) };
     });
@@ -2459,27 +2450,14 @@ function buildMidBosses(n) {
   }
 }
 // SetArnoldRndWait (arnold.asm:266): r = (R xor ANIM_CNT) >> 3, wait = r + r/2 + 1 = 1..47 iterations.
-function arnoldRndWait() { const r = (Math.random() * 32) | 0; return r + (r >> 1) + 1; }
-// Mid-boss body-contact boxes: ActorsShapeTouch[ID-1] = 0-based row of ImpactAreasInfo (offY, distY, offX, distX),
-// data/shapes.asm. ID_TANK 09h -> 0Dh (E8h,18h,0,20h); ID_BULLDOZER 12h -> 0Ch (8,18h,0,20h);
-// ID_ARNOLD 1Ah -> 08h (0,8,0,0Ch); ID_FIRE_TROOPER 24h -> 13h (14h,8,0,0Ch); ID_FLAME 25h -> 09h.
-const MIDBOSS_TOUCH_SHAPE = {
-  tank: touchShape(ID_TANK), dozer: touchShape(ID_BULLDOZER),
-  arnold: touchShape(ID_ARNOLD), ft: touchShape(ID_FIRE_TROOPER),
-};
+const arnoldRndWait = (b) => { const r = (rndByte() ^ (b ? b.anim : 0)) >> 3; return r + (r >> 1) + 1; };
 function midBossTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = tankShells.length - 1; i >= 0; i--) {        // the tank's cannon shells
     const s = tankShells[i];
-    s.y += 6;                                               // InitTankShellBoss/InitTankShell: SpeedY 6
-    if (s.explode != null) {                                // the landed ID_BIG_EXPLOSION
-      s.y -= 6;                                             // Moving = 0: it does NOT fall
-      // ActorTouchDamage[ID_BIG_EXPLOSION-1] = 0x10, ActorsShapeTouch = 0x16 -> ImpactAreasInfo
-      // row 22 (10h,18h,0,18h): |dy - 16| < 24 and |dx| < 24. It lingers 0x12 iterations, so
-      // standing on the impact point just after the burst still hurts. (#73)
-      if (Math.abs(snake.y - (s.y + 0x10)) < 0x18 && Math.abs(snake.x - s.x) < 0x18 &&
-          snake.invulnTimer === 0) damage(0x10);
-      if (--s.explode <= 0) tankShells.splice(i, 1);
+    if (!here(s)) continue;
+    if (s.explode != null) {                                // the landed ID_BIG_EXPLOSION: Moving = 0, it does NOT fall
+      if (--s.explode <= 0) tankShells.splice(i, 1);        // it lingers 0x12 iterations, and still hurts. (#73)
       continue;
     }
     if (s.timer != null) {                                  // desert air shell (ThankShellLogic)
@@ -2487,11 +2465,9 @@ function midBossTick() {
       // speed ACCELERATES (0x18/256 = 0.09375 px/iter^2) — the shell curves out, it does not
       // drift at a constant rate. (#73)
       s.vx = (s.vx || 0) + (s.left ? -0x18 : 0x18) / 256;
-      s.x += s.vx;
-      // ActorsShapeTouch[ID_TANK_SHELL_AIR-1] = 0x0F -> ImpactAreasInfo row 0Fh (14h,10h,0,10h).
-      if (Math.abs(s.y + 0x14 - snake.y) < 0x10 && Math.abs(snake.x - s.x) < 0x10 && snake.invulnTimer === 0)
-        damage(0x20);                                       // ActorTouchDamage[ID_TANK_SHELL_AIR-1] = 0x20
-      if (--s.timer <= 0 || s.y > 184) {                    // flying time elapsed
+      if (s.timer > 1) { s.x += s.vx; s.y += 6; }           // MoveActor; it stands still from the moment it bursts
+      if (leftRoom(s)) { tankShells.splice(i, 1); continue; }
+      if (--s.timer <= 0) {                                 // flying time elapsed
         playBuf(assets.explosionBuf);                       // SFX 0x1A
         // The actor TRANSFORMS into ID_BIG_EXPLOSION (Timer 0x12, Moving 0) rather than being
         // removed — a lingering hitbox at the landing point.
@@ -2503,18 +2479,18 @@ function midBossTick() {
     // "Tank shell"): it just falls at SpeedY 6 — no burst at Snake's row, no explosion. Contact is
     // the generic ChkTouchEnemy: ActorsShapeTouch 0Fh = (14h,10h,0,10h), ActorTouchDamage 20h, and
     // the shell keeps falling through Snake until it leaves the playfield.
-    if (Math.abs(s.y + 0x14 - snake.y) < 0x10 && Math.abs(snake.x - s.x) < 0x10 && snake.invulnTimer === 0)
-      damage(0x20);
-    if (s.y > 184) tankShells.splice(i, 1);
+    s.y += 6;                                               // InitTankShellBoss: SpeedY 6
+    if (leftRoom(s)) tankShells.splice(i, 1);
   }
   for (let i = midBosses.length - 1; i >= 0; i--) {
     const b = midBosses[i];
+    if (!here(b)) continue;
     if (b.life <= 0) { midBossKill(b, i); continue; }
     b.anim = (b.anim + 1) & 0xff;
     if (b.kind === 'tank') {
       if (Math.abs(snake.x - b.x) < 5 && b.cannon === 1) {     // cannon column: PlayerX-X+4 < 9 unsigned = ±4 (#102)
-        tankShells.push({ x: b.x, y: b.y + 4 });
-        playBuf(assets.rocketBuf);                          // shell shot
+        const s = { x: b.x, y: b.y + 4 };
+        if (takeSlot(s, ID_TANK_SHELL_BOSS)) { tankShells.push(s); playBuf(assets.rocketBuf); }                          // shell shot
         b.cannon = 0x1E;
       } else if (b.cannon > 1) b.cannon--;
       if (!b.mgOn && --b.mgTimer <= 0) { b.mgOn = true; b.mgTimer = 0x2D; }   // falls through: the burst starts at once
@@ -2526,9 +2502,8 @@ function midBossTick() {
         // TankShotLogic (tankshot.asm:48-50): SpeedX = SpeedXUnsigned − 2 → a SYMMETRIC −2..+2 fan,
         // IDENTICAL for both guns (the firing side only shifts the spawn X by ±16, NOT the spread).
         // SpeedY 6/iteration (3/tick); the fast fall keeps the cone narrow (the classic safe spots). (#31)
-        bullets.push({ x: b.x + 16 * b.mgSide, y: b.y - 0x0E,
-                       vx: (sp - 2) / 2, vy: 3, dmg: 8, srcId: ID_TANK_BULLET });
-        playShot();
+        if (addBullet({ x: b.x + 16 * b.mgSide, y: b.y - 0x0E,
+                           vx: (sp - 2) / 2, vy: 3, dmg: 8, srcId: ID_TANK_BULLET })) playShot();
       }
       // AnimateTank (tank.asm:137-165) + TankStatusLogic's 3 states. Every 128 iterations
       // (ANIM_CNT & 7Fh == 0) the tank STOPS: Status = 2 (idle) for StopTime 0x28, then restores
@@ -2553,7 +2528,7 @@ function midBossTick() {
           if (b.vy < 0) b.vy = 0.5;                          // was moving up -> go down
           else {                                             // was moving down -> up, maybe long
             b.vy = -0.5;
-            if (((Math.random() * 256) | 0 ^ b.anim) % 4 === 0) { b.tankStatus = 1; b.moveTime = 0x9A; }
+            if (((rndByte() ^ b.anim) & 3) === 0) { b.tankStatus = 1; b.moveTime = 0x9A; }
           }
         }
         b.y += b.vy;
@@ -2581,19 +2556,8 @@ function midBossTick() {
     } else if (b.kind === 'ft') {
       fireTrooperLogic(b);
       b.x += b.vx;                                          // MoveActor
-      for (const f of ftFlames) {                           // ActorTouchDamage[ID_FLAME] = 8
-        f.anim = (f.anim + 1) & 0xff;
-        // ActorsShapeTouch[ID_FLAME-1] = 9 -> ImpactAreasInfo row 9 (10h,0Ch,0,8).
-        if (!f.hidden && Math.abs(f.y + 0x10 - snake.y) < 0x0C && Math.abs(snake.x - f.x) < 8 && snake.invulnTimer === 0)
-          damage(8);
-      }
+      for (const f of ftFlames) f.anim = (f.anim + 1) & 0xff;
     }
-    // The crush/contact: tank+dozer = all life, arnold 8, ft 4.
-    const dmgMap = { tank: 0xFF, dozer: 0xFF, arnold: 8, ft: 4 };
-    const tb = MIDBOSS_TOUCH_SHAPE[b.kind];                  // ActorsShapeTouch per actor ID (ChkArea)
-    if (Math.abs(b.y + tb.offY - snake.y) < tb.distY && Math.abs(b.x + tb.offX - snake.x) < tb.distX &&
-        snake.invulnTimer === 0)
-      damage(dmgMap[b.kind]);
   }
 }
 // ArnoldLogic (arnold.asm): watch -> chase (3px, re-aiming each random wait and at every wall) -> when Snake leaves
@@ -2601,13 +2565,13 @@ function midBossTick() {
 // lookup) pushes him 2px per iteration AWAY from the player, shots disabled. MoveActor runs after this.
 function arnoldWalkSpr(b, mask) { b.face = b.dir; b.step = (b.anim & mask) ? 1 : 0; }   // SetArnoldWalkSpr
 function arnoldSeePlayer(b) {                               // ArnoldSeePlayer
-  b.status = 1; b.wait = arnoldRndWait();
+  b.status = 1; b.wait = arnoldRndWait(b);
   b.dir = snake.x < b.x ? 'left' : 'right';
   arnoldWalkSpr(b, 4);
   b.vx = b.dir === 'left' ? -3 : 3;                         // SetChaseSpeed (DogSpeeds)
 }
 function arnoldRest(b) {                                    // ArnoldReturn2
-  b.face = b.dir; b.step = 0; b.status = 0; b.vx = 0; b.wait = arnoldRndWait();
+  b.face = b.dir; b.step = 0; b.status = 0; b.vx = 0; b.wait = arnoldRndWait(b);
 }
 function arnoldLogic(b) {
   // PlayerY - Y + 10h < 21h, UNSIGNED: Snake within 16px above or below.
@@ -2623,8 +2587,8 @@ function arnoldLogic(b) {
     case 0:                                                 // ArnoldWatch
       if (inRow) arnoldSeePlayer(b);
       else if (--b.wait <= 0) {                             // ArnoldTurn: a random standing pose
-        b.wait = arnoldRndWait();
-        b.face = Math.random() < 0.5 ? 'left' : 'right'; b.step = 0;
+        b.wait = arnoldRndWait(b);
+        b.face = ((rndByte() ^ b.anim) & 1) ? 'right' : 'left';   // SpriteId 82h or 84h b.step = 0;
       }
       return;
     case 1:                                                 // ArnoldTowardsPlayer
@@ -2732,7 +2696,7 @@ function buildShellSpawner(n) {
   shellSpawner = (n === 65 || n === 66) && !tankKO ? { status: 0, wait: 0x14, anim: 0 } : null;
 }
 function shellSpawnerTick() {
-  if (!shellSpawner || (tickCounter & 1) !== 0) return;     // ROM iteration boundary
+  if (!shellSpawner || !extraHere(0x27) || (tickCounter & 1) !== 0) return;     // ROM iteration boundary
   const s = shellSpawner;
   s.anim = (s.anim + 1) & 0xff;
   if (--s.wait > 0) return;
@@ -2742,12 +2706,12 @@ function shellSpawnerTick() {
     return;
   }
   s.status = 0; s.wait = 0x32;                               // status 1: drop a shell (SpawnTankShell2)
-  const x = (s.anim & 3) === 0 ? snake.x : (0x20 + ((Math.random() * 0xC0) | 0));   // every 4th aimed
+  const b = (rndByte() ^ s.anim) >> 1, x = (s.anim & 3) === 0 ? snake.x : (b + (b >> 1) + 0x20) & 0xff;   // every 4th aimed
   // InitTankShell (tankshell.asm:8-24): Timer = ((r ^ TickCounter) & 0x0F) + 0x0A, and the
   // left/right choice is that same value's bit 0. ResetActorSpeed zeroes the X speed — the drift
   // ACCELERATES from nothing (see ThankShellLogic), it does not start at +-0.5. (#73)
-  const t = 0x0A + ((Math.random() * 16) | 0);
-  tankShells.push({ x, y: 0, vx: 0, left: (t & 1) === 0, timer: t });
+  const t = 0x0A + ((rndByte() ^ romTicks()) & 0x0F), shell = { x, y: 0, vx: 0, left: (t & 1) !== 0, timer: t };
+  if (takeSlot(shell, ID_TANK_SHELL_AIR)) tankShells.push(shell);
 }
 
 function drawMidBosses() {
@@ -2817,7 +2781,14 @@ function drawMidBosses() {
 let hindD = null;
 let hindDImg = null, hindDWreckImg = null, airscrewSheet = null;
 let hindDKO = false;
+// HindDTileMap (16 x 11 tiles, drawn at 4000h = tile (8,0)) through the room's CollisionTiles. HindDTileMap2, drawn when he
+// is beaten, holds the tiles of the empty room again.
+const HIND_SOLID = [
+  '0111111111011110', '0010111111110100', '0000111111110000', '0000011111100000', '1111011111101111', '1111011111101111',
+  '1111011111101111', '1111001101001111', '0000001111101111', '0000001111001111', '0000000110001111',
+];
 function buildHindD(n) {
+  invalidateCollision();
   hindD = (n === 50 && !hindDKO)
     ? { x: 0x80, y: 0x58, life: 0x64, anim: 0, prop: 0, shootDelay: 5, shots: 5, bursting: true,
         // bullets: ActorShapeProject 4 (ImpactAreasInfo row 4: -0x20,0x20,0,0x10);
@@ -2831,7 +2802,7 @@ function buildHindD(n) {
   if (hindD) startBossMusic();
 }
 function hindDTick() {
-  if ((tickCounter & 1) !== 0 || !hindD) return;
+  if ((tickCounter & 1) !== 0 || !hindD || !here(hindD)) return;
   const h = hindD;
   if (h.life <= 0) {                               // BossDefeatedLogic -> RemoveHindD
     // The big-boss death (BossDefeatedLogic, Banks0123.asm:13375): 0x10 iterations of
@@ -2839,7 +2810,7 @@ function hindDTick() {
     // KillActor plays SFX 0x16, and the KO flag and the area music are set on the FIRST iteration:
     // leaving the room during the explosion does not bring him back.
     if (h.dying == null) { h.dying = 0; hindDKO = true; playBuf(assets.guardDeadBuf); stopBossMusic(); areaAlarmReset(); }
-    else if (++h.dying >= 0x10) hindD = null;               // RemoveHindD
+    else if (++h.dying >= 0x10) { hindD = null; invalidateCollision(); }               // RemoveHindD
     return;
   }
   h.anim = (h.anim + 1) & 0xff;                             // ANIM_CNT
@@ -2953,7 +2924,7 @@ function destroyMetalGear(silent) {
   playBuf(assets.guardDeadBuf);                  // KillActor: SFX 0x16
 }
 function mgBlastTick(silent) {
-  if (mgBlast == null || (!silent && (tickCounter & 1) !== 0)) return;
+  if (mgBlast == null || !extraHere(0x11) || (!silent && (tickCounter & 1) !== 0)) return;
   switch (++mgBlast) {
     case 1:                                      // BossDefeatedLogic, first iteration
       mgAlive = false;
@@ -3028,6 +2999,7 @@ function applyMetalGearTiles() {
   for (let r = 0; r < 12; r++)
     for (let col = 0; col < 8; col++)
       c.solid[(4 + r) * c.width + 12 + col] = mask[r][col] === '1' ? 1 : 0;
+  invalidateCollision();        // the map in use was built before him: he blocked nothing until the first door opened
 }
 
 // ---- The destruction countdown (DecNukeTimer / DrawDestrucTimer) --------------------------
@@ -3068,7 +3040,7 @@ const bbCovered = (b) => bbHoriz(b) ? BB_COVER_X.includes(b.x) : BB_COVER_Y.incl
 const bbNear = (b) => Math.abs(snake.x - b.x) <= 0x48 && Math.abs(snake.y - b.y) <= 0x48;  // BBChkPlayerNear
 const bbCanShoot = (b) => Math.abs(bbHoriz(b) ? snake.x - b.x : snake.y - b.y) <= 0x30;    // BBChkShoot
 const bbOpposite = (d) => ({ left: 'right', right: 'left', up: 'down', down: 'up' })[d];   // GetOppositeDir
-const bbRandWait = () => 1 + ((Math.random() * 32) | 0);   // SetRandomWait1_20 (1..32)
+const bbRandWait = (b) => 1 + ((rndByte() ^ b.anim) & 0x1F);   // SetRandomWait1_20 (1..32)
 function bbAim(b) {                          // BBSetDirToPlayer: move ALONG the corridor toward Snake
   if (bbHoriz(b)) b.dir = snake.x < b.x ? 'left' : 'right';
   else b.dir = snake.y < b.y ? 'up' : 'down';
@@ -3100,9 +3072,8 @@ function bbTurnCorner(b) {                   // BBChkTurnCorner: switch axis at 
 // (BulletLogic); the horizontal one runs DummyLogic2 ("This bullet does not check collisions", Banks0123.asm).
 // Speeds are halved vs the ROM's 8.8 px because the port steps at 60Hz, not the ROM's 30Hz.
 function fireAxisBullet(a, dir) {
-  if (bullets.length >= GUARD_MAX_BULLETS) return;
   const SP = (0x500 / 256) / 2;                                  // 5.0 px/iteration -> 2.5 px/frame
-  const drift = ((((Math.random() * 0x80) | 0) - 0x40) / 256) / 2;   // -0x40..+0x3F in 8.8, /2
+  const drift = ((rndByte() - 0x40) / 256) / 2;                   // -0x40..+0x3F in 8.8, /2
   let vx, vy;
   let srcId;
   if (dir === 'left' || dir === 'right') {                       // InitBulletHor: X by bit7 of X
@@ -3110,8 +3081,7 @@ function fireAxisBullet(a, dir) {
   } else {                                                       // InitBulletVert: Y by bit7 of Y
     vy = (a.y & 0x80) ? -SP : SP; vx = drift; srcId = ID_BULLET_VERT;
   }
-  bullets.push({ x: a.x, y: a.y - 16, vx, vy, tiles: srcId === ID_BULLET_VERT, srcId });   // 0x3A runs DummyLogic2: no tile check
-  playShot();
+  if (addBullet({ x: a.x, y: a.y - 16, vx, vy, tiles: srcId === ID_BULLET_VERT, srcId })) playShot();   // 0x3A runs DummyLogic2: no tile check
 }
 function buildBigBoss(n) {
   bigBoss = (n === 119 && !bigBossDead)
@@ -3119,13 +3089,8 @@ function buildBigBoss(n) {
     : null;
   if (bigBoss) startBossMusic();
 }
-// Big Boss body contact: InitBigBoss leaves COLLISION_CFG=3, so his body deals
-// ActorTouchDamage[ID_BIG_BOSS]=8. Touch shape 8 = (0,8,0,0x0C). He flees within ~72px
-// (BBChkPlayerNear), so contact is rare but real. (#42)
-const BIGBOSS_TOUCH_DMG = actorTouchDmg(ID_BIG_BOSS);
-const BIGBOSS_TOUCH_SHAPE = touchShape(ID_BIG_BOSS);
 function bigBossTick() {
-  if ((tickCounter & 1) !== 0 || !bigBoss) return;       // ROM iteration cadence (~30Hz)
+  if ((tickCounter & 1) !== 0 || !bigBoss || !here(bigBoss)) return;       // ROM iteration cadence (~30Hz)
   const b = bigBoss;
   if (b.life <= 0) {                                      // DismissActor: open the escape door + latch
     playBuf(assets.guardDeadBuf);
@@ -3135,9 +3100,6 @@ function bigBossTick() {
     return;
   }
   b.anim = (b.anim + 1) & 0xff;
-  if (Math.abs(b.y + BIGBOSS_TOUCH_SHAPE.offY - snake.y) < BIGBOSS_TOUCH_SHAPE.distY &&
-      Math.abs(b.x + BIGBOSS_TOUCH_SHAPE.offX - snake.x) < BIGBOSS_TOUCH_SHAPE.distX)
-    damage(BIGBOSS_TOUCH_DMG);                            // ChkTouchEnemy: body contact (no armor)
   bigBossLogic(b);
   if (b.moving) {                                         // MoveActor runs after the logic
     if (b.dir === 'left') b.x -= BB_SPEED; else if (b.dir === 'right') b.x += BB_SPEED;
@@ -3148,7 +3110,7 @@ function bigBossLogic(b) {                                // BigBossLogic (bigbo
   switch (b.status) {
     case 0:                                               // BigBossSpeech
       if (--b.wait > 0) return;
-      b.status = 1; b.wait = bbRandWait();
+      b.status = 1; b.wait = bbRandWait(b);
       if (!bigBossSpeechDone) { bigBossSpeechDone = true; setText(147, 1); }   // mode 1 (#79)
       return;
     case 1:                                               // BigBossThink
@@ -3180,7 +3142,7 @@ function bigBossLogic(b) {                                // BigBossLogic (bigbo
     case 5:                                               // BigBossCover
       bbSetSpr(b);
       if (!bbCovered(b)) return;
-      b.status = 1; b.moving = 0; b.wait = bbRandWait(); bbFaceInward(b);
+      b.status = 1; b.moving = 0; b.wait = bbRandWait(b); bbFaceInward(b);
       return;
   }
 }
@@ -3219,20 +3181,19 @@ function buildFakeMadnar(n) {
     : null;
 }
 function fakeMadnarTick() {
-  if ((tickCounter & 1) !== 0 || !fakeMadnar) return;
+  if ((tickCounter & 1) !== 0 || !fakeMadnar || !here(fakeMadnar)) return;
   const f = fakeMadnar;
   if (f.stunnedCnt > 0) { f.stunnedCnt--; stunnedBounce(f); return; }
   if (f.life <= 0) { fakeMadnar = null; playBuf(assets.guardDeadBuf); return; }   // KillEnemy: gone, and his trap with him
   f.anim = (f.anim + 1) & 0xff;
+  if (f.punched) { if (chkKillPunching(f)) { fakeMadnar = null; playBuf(assets.guardDeadBuf); } return; }
   // FakeMadnadLogic's staging (fakemadnar.asm): touch -> the freed pose; the NEXT
   // iteration speaks (text 109, gameplay pauses); the pitfall is added — with its open
   // SFX — only on the iteration AFTER the text closes; then he SINKS into it
   // (SpeedY 0x100 = 1px/iteration for 0x10 iterations) and is dismissed.
   switch (f.status) {
     case 0:                                        // FakeMadnarWait
-      // ActorsShapeTouch[ID_FAKE_MADNAR-1] = 18h -> ImpactAreasInfo row 18h (F8h,20h,0,20h): twice the size of a
-      // real prisoner's box (17h), 8px ABOVE his feet.
-      if (Math.abs(f.y - 8 - snake.y) < 0x20 && Math.abs(snake.x - f.x) < 0x20) f.status = 1;
+      if (f.touched) f.status = 1;                 // TOUCH_INFO bit 7, of the previous iteration
       return;
     case 1:                                        // FakeMadnarSpeak
       fakeMadnarDone = true;                       // the RescuedArray latch
@@ -3240,9 +3201,9 @@ function fakeMadnarTick() {
       f.status = 2;
       return;
     case 2:                                        // FakeMadnarTrap (after the text)
-      pitfalls.push({ x: 0x80, y: 0x60, state: 'opening', size: 0 });   // AddEnemy ID_PITFALL
-      playBuf(assets.pitfallBuf);
-      f.timer = 0x10; f.status = 3;
+      { const p = { x: 0x80, y: 0x60, state: 'closed', size: 0 }; if (takeSlot(p, 0x10)) pitfalls.push(p); }   // AddEnemy ID_PITFALL: closed, like
+                                                   // any other: Snake has to be within 40 pixels to open it
+      f.timer = 0x10; f.status = 3; f.y += 1;      // MoveActor follows in the same iteration
       return;
     case 3:                                        // FakeMadnarFall: he sinks away
       f.y += 1;
@@ -3272,12 +3233,24 @@ function drawFakeMadnar() {
 // out of the lorry's door then lands wherever it drove to (the interiors' exit doors).
 const MOVING_LORRIES = new Set([199, 217, 219, 213, 215, 173]);
 const LORRY_WOBBLE = [2, -1, 1, -2, 2, -3, -1, 0];   // VertScrollOffset
-let lorryCnt = 0, lorryTextDone = false;
+let lorryCnt = 0, lorryTextDone = false, madnarMoved = false, eventCnt = 0;
 function chkLorryMov(n) {
   if (!MOVING_LORRIES.has(n)) return;
-  lorryCnt = 0x90;
+  lorryCnt = 0x90; lorryTextDone = false;          // InitRoom2 resets LorryMovTextF: the text comes on every ride
   gameState = 'lorry';
   playLorryEngine();
+}
+// ChkMadnarMsx / chkMadnarLate (logic/madnarbigbossevent.asm): the first time in the empty cell 133, text 89 tells that
+// Dr. Madnar has been moved.
+function chkMadnarMoved(n) {
+  if (n !== 133 || madnarMoved) return;
+  eventCnt = 2; gameState = 'madnarlate';
+}
+function madnarLateTick() {
+  if ((tickCounter & 1) !== 0) return;
+  eventCnt--;
+  if (eventCnt === 0) setText(89, 2);
+  else if (eventCnt < 0) { gameState = 'play'; madnarMoved = true; }
 }
 function lorryTick() {
   if ((tickCounter & 1) !== 0) return;
@@ -3286,7 +3259,7 @@ function lorryTick() {
     gameState = 'play';
     return;
   }
-  if (lorryCnt === 0x8E && !lorryTextDone) {       // the I-GOOFED text, once per game
+  if (lorryCnt === 0x8E && !lorryTextDone) {       // the I-GOOFED text; the count stands still while it is shown
     lorryTextDone = true;
     setText(91, 2);
   }
@@ -3319,7 +3292,7 @@ function stopLorryEngine() {
 function buildPrisoner(n) {
   const list = (actorsData && actorsData[n] && actorsData[n].prisoners) || [];
   prisoners = rescuedRooms.has(n) ? [] : list.map((p, i) => ({
-    x: p.x, y: p.y, status: 'idle', phase: 0, animTimer: 0, waitTimer: 0, life: PRISONER_LIFE,
+    x: p.x, y: p.y, status: 'idle', phase: 0, animTimer: 0, waitTimer: 0, cry: 2, life: PRISONER_LIFE,
     idxSameId: i + 1,                       // IDX_SAME_ID: CountEnemyType including itself (1-based)
   }));
 }
@@ -3336,6 +3309,7 @@ function updatePrisoner() {
   for (let i = prisoners.length - 1; i >= 0; i--) updateOnePrisoner(prisoners[i], i);
 }
 function updateOnePrisoner(p, i) {
+  if (!here(p)) return;
   if (p.life === 0) {                                   // KillActor -> KillPrisoner
     playBuf(assets.guardDeadBuf);                       // SFX 0x16 (enemy dead)
     // KillPrisoner (Banks0123.asm:13278-13290): killing JENNIFER'S BROTHER sets JennifBrotherDead
@@ -3351,14 +3325,12 @@ function updateOnePrisoner(p, i) {
     return;
   }
   if (p.status === 'idle') {
-    if (++p.animTimer >= 32) { p.animTimer = 0; p.phase ^= 1; }   // Anim2FramesActor (b=0Fh): every 16 iterations
+    if (currentRoom === 167 && --p.cry <= 0) { p.cry = 0xC0; setText(128, 2); }     // ChkSayHelpMe: Ellen herself calls too
+    if (++p.animTimer >= 16) { p.animTimer = 0; p.phase ^= 1; }   // Anim2FramesActor (b=0Fh): every 16 iterations
     // PrisonerIdle (prisoner.asm:82-88): in the Coward Duck room the prisoner (Jennifer's brother)
     // can't be rescued until CARD8 is taken. The animation still ticks; only the touch check is gated.
     if (currentRoom === 193 && !card8Taken()) return;
-    if (Math.abs(p.y + PRISONER_TOUCH_SHAPE.offY - snake.y) < PRISONER_TOUCH_SHAPE.distY &&
-        Math.abs(p.x + PRISONER_TOUCH_SHAPE.offX - snake.x) < PRISONER_TOUCH_SHAPE.distX) {
-      p.status = 'wait'; p.waitTimer = 2;               // PrisonerIdle2: freed pose + TIMER 2
-    }
+    if (p.touched) { p.status = 'wait'; p.waitTimer = 3; }   // PrisonerIdle2: freed pose + TIMER 2, then PrisonerRescued
   } else if (p.status === 'wait' && --p.waitTimer <= 0) {
     p.status = 'rescued';                               // RescuedLogic3
     rescuedRooms.add(currentRoom);                      // SetAsRescued
@@ -3430,7 +3402,7 @@ function buildDoors(n) {
   activeDoors = list.map((d) => {
     const g = doorGfx[String(d.type)] || { img: null, w: 16, h: 16, offX: 0, offY: 0, shear: 0 };
     return {
-      id: d.id, type: d.type, lock: d.lock || 0, dest: d.dest,
+      id: d.id, type: d.type, lock: d.lock || 0, dest: d.dest, closes: !!d.closes,
       // Doors are drawn with the ROOM's palette (SetRoomPal slots 1/3/5/9): 'pal' = IdsRoomPal picks
       // the matching export; g.img is the RoomPalette0 rendering. (#141)
       img: g.img ? (doorImages.get((g.byPal && g.byPal[d.pal]) || g.img) || doorImages.get(g.img)) : null,
@@ -3458,7 +3430,7 @@ function buildDoors(n) {
       // room 224's) open on load, so they never open and never play a sound. (#151)
       open: d.type === 6 || !!d.open || openedDoorIds.has(d.id),   // DoorOpenArray: event-opened doors stay open
       startedOpen: d.type === 6 || !!d.open || openedDoorIds.has(d.id),   // already open on entry: rebuildCollision leaves it alone (#138)
-      opening: false, openTimer: 0, wasInside: false,
+      opening: false, openTimer: 0,
     };
   });
   rebuildCollision();          // #137: the doors' state is part of the collision map
@@ -3623,6 +3595,7 @@ const DIR_KEYS = {
 // Recency of pressed directions so multi-key input resolves to one facing.
 const dirRecency = [];
 let punchQueued = false;
+let punchNow = false;                    // this iteration: ControlsTrigger bit 5 with the punching pose
 let fireQueued = false;
 
 function pushRecency(dir) {
@@ -4155,7 +4128,7 @@ let tickCounter = 0;   // free-running frame counter (TickCounter) — drives th
 
 // ---- Game state ------------------------------------------------------------
 const snake = {
-  x: SPAWN_X, y: SPAWN_Y, dir: 'down', state: 'idle', animTimer: WALK_LEAD, walkPhase: WALK_STANDING, punchTimer: 0,
+  x: SPAWN_X, y: SPAWN_Y, dir: 'down', state: 'idle', animTimer: WALK_LEAD, walkPhase: WALK_STANDING, punchTimer: 0, deepWait: 0, underWater: false,
   life: SNAKE_MAX_LIFE, maxLife: SNAKE_MAX_LIFE, invulnTimer: 0,
   class: 0,                                        // Class (rank): 0..3 -> 1..4 stars; sets maxLife
   controlMod: CONTROL_NORMAL, anim: ANIM_NORMAL,   // PlayerControlMod / PlayerAnimation
@@ -4181,6 +4154,7 @@ const weapons = new Map();        // Weapons array: weapon id (1..7) -> ammo
 const items = new Map();          // Equipment array: SELECTED id (pickup id - 8) -> units
 let invSuppressor = false;        // InvSupressor — the suppressor is a flag, not a weapon slot
 let selectedWeapon = 0;           // SelectedWeapon (0 = unarmed)
+let weaponInUse = 0;              // WeaponInUse, for the last bomb, mine or missile: it still hits when nothing is selected any more
 let selectedItem = 0;             // SelectedItem (0 = none)
 
 const ownedWeaponIds = () => [...weapons.keys()];          // pickup order (CompactWeapons)
@@ -4218,12 +4192,8 @@ function blocked(x, y, dir, allowOff = false, probes = PROBES) {
 // So do what the ROM does. `effSolid` is the room's solid map with the doors' current state stamped
 // into it, and blocked() is a single lookup against it. `inOpenDoor` and `closedWallSolid` are gone.
 //
-// What is NOT folded in, deliberately: `closedDoorBlocking` still runs in normalControl, because a
-// closed DOORWAY needs identifying (pushing into it is what opens it — ChkDoors2) and because its
-// block rect can be larger than the door's actual tiles, so stamping it would over-block. It no
-// longer duplicates the collision decision for WALLS, which is where every bug was. `wallCellSolid`
-// stays as the shared per-cell rule both the stamp and that lookup use — one rule, two readers,
-// instead of four independent answers.
+// The closed doorways are in it too (DrawDoors writes DoorClosedTiles), so a door stops him like any other tile;
+// that it OPENS is decided by where he stands (chkDoors), not by what he pushes against.
 let effSolid = null;          // Uint8Array, or null before the first build
 let effSolidSrc = null;       // the collision object it was derived from (staleness guard)
 // Drop the derived map so the next read rebuilds it. Call this after mutating the ROOM's own solid
@@ -4243,17 +4213,22 @@ function rebuildCollision() {
       for (let tx = r.x >> 3; tx <= (r.x + r.w - 1) >> 3; tx++)
         if (tx >= 0 && ty >= 0 && tx < c.width && ty < c.height) effSolid[ty * c.width + tx] = v;
   };
+  if (hindD && currentRoom === 50)              // ChkDrawHindD: his tiles are part of the room while he is there
+    HIND_SOLID.forEach((row, ty) => { for (let k = 0; k < 16; k++) effSolid[ty * c.width + 8 + k] = +row[k]; });
   for (const d of activeDoors) {
     const wall = d.type >= 7 && d.type <= 19;
     if (wall) {
-      // DrawWall: a CLOSED wall stamps only the SOLID cells of its tile block. An OPEN (broken) one
+      // DrawWall: a CLOSED wall stamps its tile block, the free cells too (the edge of the wall of room 169). An OPEN (broken) one
       // stamps nothing — RestoreSavedTiles put the background back, and the background decides.
       if (d.open || d.opening) continue;
       for (let ty = d.rect.y >> 3; ty <= (d.rect.y + d.rect.h - 1) >> 3; ty++)
         for (let tx = d.rect.x >> 3; tx <= (d.rect.x + d.rect.w - 1) >> 3; tx++) {
           if (tx < 0 || ty < 0 || tx >= c.width || ty >= c.height) continue;
-          if (wallCellSolid(d, tx * 8, ty * 8)) effSolid[ty * c.width + tx] = 1;
+          const v = wallCellSolid(d, tx * 8, ty * 8);
+          if (v != null) effSolid[ty * c.width + tx] = v ? 1 : 0;
         }
+    } else if (!d.open && d.type !== 6) {
+      stamp(d.rect, 1);                      // DrawDoors: DoorClosedTiles
     } else if (d.open && !d.startedOpen && d.type !== 6) {
       // SetDoorOpen -> SetOpenDoorTiles (erasedoor.asm:428-524): a door opened DURING this visit clears
       // its block. One that was already open when the room was built is skipped by DrawDoors and has
@@ -4341,28 +4316,15 @@ function wallCellSolid(d, px, py) {
   // bug this replaced, so shout: door-gfx.json is cached separately from game.js, and a stale copy
   // re-breaks room 59 / room 165 on an otherwise current build.
   if (!mask) { warnStaleWallMask(d.type); return true; }
-  const row = mask[(py - d.rect.y) >> 3];
-  return !!(row && row[(px - d.rect.x) >> 3]);
+  if (d.type === 17 && currentRoom === 169 && px >> 3 === d.rect.x >> 3) return 0;     // tile 58 is free in CollisionTiles of building 2
+  const row = mask[(py >> 3) - (d.rect.y >> 3)];               // whole tiles: the block of room 172 starts at X 100
+  return row ? row[(px >> 3) - (d.rect.x >> 3)] : undefined;    // undefined: not a part of the block
 }
 
 // Is Snake clear (no probe solid) at (x,y) in the active room, in every direction?
 function freeAt(x, y) {
   return !['up', 'down', 'left', 'right'].some((d) => blocked(x, y, d));
 }
-
-// True if the active room's boundary tile Snake would pass through (a doorway) is open.
-function edgeDoorOpen(dir, x, y) {
-  const c = assets.collision;
-  const clampTx = (v) => Math.max(0, Math.min(c.width - 1, v >> 3));
-  const clampTy = (v) => Math.max(0, Math.min(c.height - 1, v >> 3));
-  let tx, ty;
-  if (dir === 'left')  { tx = 0; ty = clampTy(y); }
-  else if (dir === 'right') { tx = c.width - 1; ty = clampTy(y); }
-  else if (dir === 'up')    { ty = 0; tx = clampTx(x); }
-  else { ty = c.height - 1; tx = clampTx(x); }      // down
-  return c.solid[ty * c.width + tx] === 0;
-}
-
 
 // ---- Tile classification (room-tile-types) --------------------------------
 // The room collision data carries a per-tile tile-number grid (`tiles`) alongside `solid`, so
@@ -4422,54 +4384,11 @@ function transition(dir, neighborRoom) {
   else if (dir === 'down')  y = ENTRY_DOWN_Y;
   else if (dir === 'up')    y = ENTRY_UP_Y;
 
-  // Settle onto open floor: if the mirrored point is solid, scan along the entry
-  // edge for the nearest open spot to the preserved coordinate.
-  if (!freeAt(x, y)) {
-    const along = (dir === 'left' || dir === 'right') ? 'y' : 'x';
-    const base = along === 'y' ? y : x;
-    for (let d = 1; d <= VIEW_H; d++) {
-      for (const s of [base + d, base - d]) {
-        const cx = along === 'x' ? s : x, cy = along === 'y' ? s : y;
-        if (cx >= 0 && cx < VIEW_W && cy >= 0 && cy < VIEW_H && freeAt(cx, cy)) {
-          snake.x = cx; snake.y = cy; return;
-        }
-      }
-    }
-  }
+  // SetRoomEntryXY sets the one coordinate and leaves the other, also when he then stands partly in a wall (room 52 to 35).
   snake.x = x; snake.y = y;
 }
 
 // ---- Doors -----------------------------------------------------------------
-// A closed door Snake's probes would push into when moving to (x,y), else null.
-// This is the SECOND blocking path — normalControl consults it BEFORE blocked(), so a breakable
-// wall must answer here with the same per-cell mask closedWallSolid uses. It previously took the
-// door's whole rect (via doorBlockRect's one hardcoded exception for room 165's type-14 wall), so
-// room 59's type-9 wall still sealed its 8px lane even after the mask landed in closedWallSolid —
-// the #129 fix looked correct in isolation and did nothing in play. (User-reported after testing.)
-function closedDoorBlocking(x, y, dir) {
-  for (const d of activeDoors) {
-    if (d.open) continue;
-    if (d.type === 6) continue;          // DrawDoorDummy draws no tiles, so nothing blocks here (#17)
-    const wall = d.type >= 7 && d.type <= 19;
-    const r = doorBlockRect(d);
-    for (const [oy, ox] of PROBES[dir]) {
-      const px = Math.round(x + ox), py = Math.round(y + oy);
-      if (!pointInRect(r, px, py)) continue;
-      if (wall && !wallCellSolid(d, px, py)) continue;   // a WALKABLE cell of the tile block
-      return d;
-    }
-  }
-  return null;
-}
-// The breakable walls block by their DRAWN tiles' collision bits (the tileset CollTiles bitmap),
-// not their full footprint — closedDoorBlocking applies wallCellSolid() inside this rect, so the
-// rect is only the outer bound. This used to carry a hand-written exception for room 165's type-14
-// wall (`{x, y, 16, 104}`, i.e. "the third column is walkable"); the exported mask says exactly
-// that ([1,1,0]) and says it for every wall type, so the exception is gone — which is what finally
-// freed room 59's type-9 lane too.
-function doorBlockRect(d) {
-  return d.rect;
-}
 // PlayerDirection per facing (1=Up,2=Down,3=Left,4=Right); a door's render `type` equals the facing
 // required to open it (ChkCard/ChkPunchDoor compare door type to PlayerDirection).
 const DIR_TO_PD = { up: 1, down: 2, left: 3, right: 4 };
@@ -4480,6 +4399,10 @@ const DIR_TO_PD = { up: 1, down: 2, left: 3, right: 4 };
 // its type-6 branch, pushing RIGHT, is dead code because those load open); other locks (punch/lorry/walls) aren't supported
 // yet. No door opens while under the cardboard box (PlayerAnimation 7).
 function canOpenDoor(d) {
+  const lock = d.lock || 0;
+  return doorLockAllows(d) && ((lock === 12 && currentRoom !== 73) || lock === 13 || lock === 14 || touchDoor(d));
+}
+function doorLockAllows(d) {
   if (snake.anim === ANIM_BOX) return false;
   // ChkDoors (enterdoor.asm:31-39): once Metal Gear is destroyed and the self-destruct is
   // running (MetalGear_KO), the CARD1 door 0x62 just before Metal Gear stays LOCKED — Snake
@@ -4550,52 +4473,57 @@ function touchDoor(d) {
 // wall's life per punching frame — SFX 0x0A per hit (PlayBreakableSfx) — opening at 0. Door
 // ID 0x0C is Grey Fox's wall (PrisonWall2Life); everything else uses PrisonWall1Life. Both
 // walls start at 0x28 (Banks0123.asm:11798).
-function chkPunchOpenDoors() {
-  if (snake.controlMod !== CONTROL_PUNCH) return;     // PlayerControlMod must be PUNCH (1)
-  for (const d of activeDoors) {
-    if (d.open || d.opening) continue;
-    const lock = d.lock || 0;
-    if (lock !== 10 && lock !== 11 && lock !== 15 && lock !== 16) continue;
-    const need = lock === 10 || lock === 11 ? d.type : PUNCH_WALL_DIRS[d.type - 7];
-    if (DIR_TO_PD[snake.dir] !== need) continue;
-    if (!touchDoor(d)) continue;
-    if (lock === 10) { openDoor(d); d.playerOpening = true; continue; }   // ChkPunchDoor: ONE punch opens (-> freeze, #105)
-    if (lock === 11 || lock === 16) { playWallHit(); continue; }  // ChkDoorLorry (PlayBreakableSfx) /
-                                                      //   ChkPunchBaseWall: a punch only SOUNDS the wall;
-                                                      //   these open by plastic bomb only (#103)
-    const broke = d.id === 0x0C ? --prisonWall2Life <= 0 : --prisonWall1Life <= 0;
-    if (broke) openDoor(d);
-    else playWallHit();                               // SFX 0x0A: punching a breakable wall
-  }
+function punchOpensDoor(d) {
+  if (snake.controlMod !== CONTROL_PUNCH) return false;     // PlayerControlMod must be PUNCH (1)
+  const lock = d.lock || 0;
+  if (lock !== 10 && lock !== 11 && lock !== 15 && lock !== 16) return false;
+  const need = lock === 10 || lock === 11 ? d.type : PUNCH_WALL_DIRS[d.type - 7];
+  if (DIR_TO_PD[snake.dir] !== need || !touchDoor(d)) return false;
+  if (lock === 10) return true;                          // ChkPunchDoor: ONE punch opens (-> freeze, #105)
+  // ChkDoorLorry (only on the first iteration of the punch) / ChkPunchBaseWall: a punch only SOUNDS the wall;
+  // these open by plastic bomb only (#103)
+  if (lock === 11) { if (snake.punchTimer === PUNCH_TICKS) playWallHit(); return false; }
+  if (lock === 16) { playWallHit(); return false; }
+  if ((d.id === 0x0C ? --prisonWall2Life : --prisonWall1Life) <= 0) return true;
+  playWallHit();                                         // SFX 0x0A: punching a breakable wall
+  return false;
 }
 
 // Open SFX per render type (DoorOpenSfxs + InitOpenDoor, logic/doors/erasedoor.asm:65-88):
 // types 1-4 play the door SFX 0x19, types 5/6 the ELEVATOR door SFX 0x1B, and every type
 // >= 7 (the breakable/prison walls) plays "wall broken" 0x1E. Type 6 has no opening
 // animation (EraseDoorDummy) and the walls erase by tile-restore — both open instantly.
+// SetDoorOpen (erasedoor.asm): an opened door or broken wall is open for the rest of the game, seen from both rooms, except
+// those with bits 7-6 of IdDoorsLogic = 01b (lifts, cells, the doors of rooms with a trap), which are closed in the next visit.
+function keepDoorOpen(d) { if (!d.closes) openedDoorIds.add(d.id); }
 function openDoor(d) {
   if (d.open || d.opening) return;       // don't replay on an opening/open door
   if (d.type >= 7) playBuf(assets.wallBrokenBuf);
   else if (d.type >= 5) playElevatorDoor();
   else playDoor();
-  if (d.type === 6 || d.type >= 7) { d.open = true; rebuildCollision(); return; }
+  if (d.type === 6 || d.type >= 7) { d.open = true; keepDoorOpen(d); rebuildCollision(); return; }
   d.opening = true;
   d.openTotal = DOOR_OPEN_TICKS_BY_TYPE[d.type] || DOOR_OPEN_TICKS;
   d.openTimer = d.openTotal + DOOR_INIT_TICKS;
 }
-// Advance door animations and refresh the "was Snake inside last tick" latch.
+// GAME_MODE_OPEN_DOOR: the door he opens. (openTimer counts frames, an iteration is two.)
 function updateDoors() {
   for (const d of activeDoors) {
-    if (d.opening && --d.openTimer <= 0) {
-      d.opening = false; d.open = true; d.playerOpening = false;
+    if (d.opening && (d.openTimer -= 2) <= 0) {        // openTimer counts frames
+      d.opening = false; d.open = true; d.playerOpening = false; keepDoorOpen(d);
       rebuildCollision();        // #137: it is passable now — restamp
     }
-    d.wasInside = pointInRect(d.enterRect, snake.x, snake.y);
   }
 }
-// Entering an open door (rising edge into its enter zone) cuts to its destination room.
-function maybeEnterDoor() {
+// ChkDoors (logic/doors/enterdoor.asm), once per iteration after everything else has moved: the first closed door that
+// may open here does, and the first open one he stands in takes him to its other side.
+function chkDoors() {
   for (const d of activeDoors) {
+    if (d.opening) continue;
+    if (!d.open) {
+      if (canOpenDoor(d) || punchOpensDoor(d)) { openDoor(d); d.playerOpening = d.opening; return; }   // -> GAME_MODE_OPEN_DOOR (#105)
+      continue;
+    }
     // ChkEnterDoor (enterdoor.asm:64-70): two "hidden" doors that are wired to room 204 in the
     // ROM data but explicitly NOT enterable (the disassembly's own "(?!)" doors) — 0x40 in room 6
     // and 0x6C in room 5. They start open, so Snake walks over them harmlessly; never teleport.
@@ -4604,7 +4532,7 @@ function maybeEnterDoor() {
     // basement/building walls in rooms 58/60/63/100/108) opens a passage but does NOT teleport —
     // its destination is the same room. Let Snake walk through the opening without a room reload.
     if (d.type >= 7 && d.dest === currentRoom) continue;
-    if (d.open && !d.wasInside && pointInRect(d.enterRect, snake.x, snake.y)) { enterDoor(d); return; }
+    if (pointInRect(d.enterRect, snake.x, snake.y)) { pendingExit = null; enterDoor(d); return; }
   }
 }
 // PlayerInDoorDat (logic/nextroom.asm:463-481), copied verbatim: per door RENDER TYPE (1-19),
@@ -4644,7 +4572,7 @@ function enterDoor(d) {
   if (d.dest === 204 && currentRoom === 117) { startFall(3); return; }
   if (d.dest >= 240) { enterElevator(d.dest); return; }   // dest >= 0xF0 -> SetElevatorPosY path
   const enteredId = d.id;
-  const fromElevator = currentRoom >= 240;
+  const cameFrom = currentRoom, fromElevator = currentRoom >= 240;
   changeRoom(d.dest);                         // rebuilds activeDoors for the destination
   if (fromElevator) snake.controlMod = CONTROL_NORMAL;    // SetPlayerInDoor: mode 0 on leaving an elevator
   // LocatePlayerEntry (nextroom.asm:307): IdDoorEnter 0x6B (door 107, the Big Boss room <-> escape
@@ -4652,13 +4580,9 @@ function enterDoor(d) {
   // ladder-walk mode (mode 6, X 0xD8, Y 0x9E, facing left) — NOT generic door centring; the reverse
   // (entering room 119) falls through to normal centring, matching SetLadderRoomEntry's Room==119 branch.
   if (LADDER_ROOMS.has(d.dest)) { enterLadderRoom(); return; }
-  // SetPlayerInDoor (nextroom.asm:393-395): a generic door entry resets the player to NORMAL
-  // (walk) control via DisableControls + PlayerControlMod=0. Without this a special mode like
-  // ladder-walk persisted into the next room — stepping from the escape ladders (224) back
-  // through door 107 into Big Boss room 119 left Snake free-walking across the screen, no longer
-  // climbing. Water/air-flow re-engage from the tile under Snake (chkWater/chkRoofAirFlow).
-  snake.controlMod = CONTROL_NORMAL;
-  snake.anim = ANIM_NORMAL;
+  // SetPlayerInDoor2: between two rooms he keeps his control mode (a punch goes on in the next room). Only from the escape
+  // ladders back to room 119 (SetLadderRoomEntry) and out of a lift he walks again.
+  if (LADDER_ROOMS.has(cameFrom)) { snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; }
   const dest = activeDoors.find((x) => x.id === enteredId);
   if (!dest) {
     // Divergence: the ROM's door tables always pair up; missing data here is an export bug —
@@ -4671,8 +4595,6 @@ function enterDoor(d) {
   snake.y = (dest.y + offY) & 0xFF;
   snake.x = (dest.x + offX) & 0xFF;
   if (PD_TO_DIR[pd]) snake.dir = PD_TO_DIR[pd];
-  // Arrive with the destination door already open + latched so we don't bounce back.
-  dest.open = true; dest.startedOpen = true; dest.wasInside = true;
 }
 
 // ---- Boot / title sequence (logic/konamilogo.asm + logic/mainmenu.asm) ----------------------
@@ -4917,9 +4839,7 @@ function introMove(dir, px) {
   const nx = snake.x + DELTA[dir].dx * px, ny = snake.y + DELTA[dir].dy * px;
   if (!blocked(nx, ny, dir)) { snake.x = nx; snake.y = ny; }
   snake.state = 'walk';
-  // Called per ROM iteration (30Hz), not per tick — half WALK_TICKS keeps the stroke rate
-  // matching the normal 60Hz walk animation.
-  stepWalkAnim(WALK_TICKS / 2);
+  stepWalkAnim();
 }
 
 function introTick() {
@@ -5010,7 +4930,7 @@ function introTick() {
       // 0x0100 = 1.0 px per iteration. The old 1.5 cited an 0x0188 that does not exist. (#83)
       snake.y -= 1;
       snake.state = 'walk';
-      stepWalkAnim(WALK_TICKS / 2);
+      stepWalkAnim();
       return;
     case 11:                                    // IntroScene12: the landing hop
       if (--introCnt <= 0) { introStatus = 12; return; }
@@ -5086,8 +5006,10 @@ function chkTouchLasers() {
       ? Math.abs(snake.x - b.x) < 4 && Math.abs(b.y + 8 + half - snake.y) < half
       : Math.abs(snake.y - b.y) < 4 && Math.abs(b.x + half - snake.x) < half;
     if (!hit) continue;
+    alertMode = false;                 // SetAlertModeRespawn does not ask whether the alarm is on: new timer, new budget
     raiseAlarm(currentRoom, true, 0x5A);   // TouchLaserAlarm: `ld a,5Ah` -> RED alert music + reinforcements
-    lasers = [];                       // RemoveLaserBeans: every beam in the room dismissed
+    lasers = [];                       // RemoveLaserBeans dismisses all 16 places: the beams, and whoever came for an earlier alarm
+    guards.length = 0; guard = null; bullets.length = 0;
     return;
   }
 }
@@ -5097,7 +5019,9 @@ function chkTouchLasers() {
 // patterns; LaserRoomCnt persists across rooms (reset at game init, :11527).
 function movingLasersTick() {
   if (currentRoom !== 72 || selectedItem !== SELECTED_GOGGLES) return;
-  if (++laserRoomTimer < 0xC0) return;
+  // The logic of every one of the ten beams: the timer goes 10 up per iteration, so the pattern changes 1.6 times a second.
+  if (placeNow < 0) { const n = lasers.length; try { for (placeNow = 0; placeNow < n; placeNow++) movingLasersTick(); } finally { placeNow = -1; } return; }
+  if (placeNow >= lasers.length || ++laserRoomTimer < 0xC0) return;
   laserRoomTimer = 0;
   laserRoomCnt = (laserRoomCnt + 1) % 5;
   const seq = lasersData && lasersData.seq && lasersData.seq[laserRoomCnt];
@@ -5138,7 +5062,7 @@ function buildCameras(n) {
   cameras = list.map((c, i) => ({
     x: c.x, y: c.y, dir: c.dir, laser: c.laser, path: c.path,
     idx: i,                                        // IDX_SAME_ID - 1 (checkpoint table index)
-    pt: 0, moving: true, wait: 0,                  // InitCamera: Moving=1, Wait=random (R reg)
+    walk: camWalker(c), moving: true, wait: 0,     // InitCamera: Moving=1
     status: 0, flashCnt: 0, laserWait: 0,          // 0=move/scan, 1=flash, 2=frozen
     koLatch: false,                                // KO_POINTER_H: paused at a checkpoint
     // A wall camera is DESTRUCTIBLE (#135). idxActorLife: ID_CAMERA 5, ID_CAMERA_LASER 2.
@@ -5163,6 +5087,7 @@ const LASER_CAM_CHECKPOINTS = [[0x10, 0x58], [0xC0, 0xF0]];
 function cameraTick() {
   for (let i = cameras.length - 1; i >= 0; i--) {
     const c = cameras[i];
+    if (!here(c)) continue;
     // KillActor -> ExplosionAnim (Banks0123.asm:13307), the kill logic IdsKillLogic assigns to
     // ID_CAMERA / ID_LAND_MINE / ID_CAMERA_LASER: SFX 0x16, then the small-explosion sprites for
     // 0x10 iterations (frame 1 while ANIM_CNT < 5, frame 2 while < 0x0A, frame 3 after) and
@@ -5178,56 +5103,41 @@ function cameraTick() {
       continue;
     }
     if (c.laser) { laserCameraTick(c); continue; }    // LaserCameraLogic has NO alert freeze
-    // TouchPlayer: contact does ActorTouchDamage[ID_CAMERA-1] = 0, so only the hit sound and the damage delay.
-    const touched = c.status !== 2 && Math.abs(snake.y - c.y) < 8 && Math.abs(snake.x - c.x) < 12;
-    if (touched) damage(actorTouchDmg(ID_CAMERA));
     if (c.status === 1) {                             // CamAlertAnim: 0x20 iterations of red
       if (--c.flashCnt <= 0) c.status = 2;            // then frozen (RenderCamera)
-      continue;
-    }
-    if (c.status === 2) continue;
-    if (alertMode) { c.status = 2; continue; }        // CamameraMove -> RenderCamera: a picture until the room is left
-    camPatrol(c);
-    // TOUCHING the camera body (shape-8 box) also raises the alarm (ChkSeePlayer's TOUCH_INFO bit-7 branch) — the near-wall
-    // "blind spot" of the lens never applies to contact (user-reported).
-    if (touched) {
-      if (!swBoxOk()) continue;                            // ChkSeePlayer returns first for a still cardboard box
-      // Touch goes straight to GuardSetAlarm (chkdiscover.asm:50): the "!" beside the camera, the ROOM's alert
-      // level and respawn timer. Only the lens path below forces red + 28h. The music is red either way.
-      // SEE_PLAYER_F stays clear, so no red flashing: the alarm freezes it (RenderCamera, status 2).
-      c.status = 2; c.moving = false;
-      raiseAlarm(currentRoom, false, null, c);
-      continue;
-    }
-    const eye = CAMERA_EYE[c.dir];
-    const seer = { x: c.x + eye[1], y: c.y + eye[0], dir: CAMERA_DIRS[c.dir], touched: false };
-    if (camSees(seer)) {
-      c.status = 1; c.flashCnt = 0x20; c.moving = false;   // stop + colour animation
-      raiseAlarm(currentRoom, true, 0x28);                 // camera forces RED + 0x28 reinforcements (ChkViewObstacles)
+    } else if (c.status === 0) {
+      if (alertMode) c.status = 2;                    // CamameraMove -> RenderCamera: a picture until the room is left
+      else if (c.touched && swBoxOk()) {              // ChkSeePlayer's TOUCH_INFO bit-7 branch: the near-wall blind spot does not
+        // apply to contact. GuardSetAlarm (chkdiscover.asm:50): the "!" beside the camera, the ROOM's alert level and
+        // respawn timer. SEE_PLAYER_F stays clear, so no red flashing: the alarm freezes it in the next iteration.
+        raiseAlarm(currentRoom, false, null, c);
+        camPatrol(c);
+      } else {
+        const eye = CAMERA_EYE[c.dir];
+        const seer = { x: c.x + eye[1], y: c.y + eye[0], dir: CAMERA_DIRS[c.dir], touched: false };
+        if (camSees(seer)) {
+          c.status = 1; c.flashCnt = 0x20;                     // stop + colour animation
+          raiseAlarm(currentRoom, true, 0x28);                 // camera forces RED + 0x28 reinforcements (ChkViewObstacles)
+        } else camPatrol(c);
+      }
     }
   }
   laserShotsTick();
 }
 
-// The shared patrol step (GetPathPoint/SetDirToPoint/ChkReachPoint): 1px toward the current
-// path point; on arrival wait a pseudo-random 0-127 iterations (SetCamRndWait halves the R
-// register for cameras: ld a,r / srl a / inc a if zero).
+// CamMoveWait: along its path at 1px, with a stop of R / 2 iterations (SetCamRndWait) at every point.
+function camWalker(c) { const w = { x: c.x, y: c.y, path: c.path.map((p) => [p.x, p.y]), target: 0, speed: 1 }; headForPoint(w); return w; }
 function camPatrol(c) {
+  const w = c.walk;
   if (!c.moving) {
     if (--c.wait > 0) return;
-    c.moving = true;
-    c.pt = (c.pt + 1) % c.path.length;
+    c.moving = true; headForPoint(w);
+  } else if (reachedPoint(w)) {
+    nextPathPoint(w);
+    c.moving = false; c.wait = rndByte() >> 1 || 1;
   }
-  const p = c.path[c.pt];
-  c.x += Math.sign(p.x - c.x);
-  c.y += Math.sign(p.y - c.y);
-  if (c.x === p.x && c.y === p.y) {
-    // The LASER cameras sweep back and forth NONSTOP (their path entries carry no
-    // stop — ChkReachPoint -> UpdateActorPath just turns them around).
-    if (c.laser) { c.pt = (c.pt + 1) % c.path.length; return; }
-    c.moving = false;
-    c.wait = ((Math.random() * 128) | 0) || 1;        // SetCamRndWait: (ld a,r / srl a) = R>>1, min 1 (inc a if zero)
-  }
+  if (c.moving) moveActor(w);
+  c.x = w.x; c.y = w.y;
 }
 
 // ChkSeePlayer from the camera lens — same rules, but a camera's horizontal sight band is the
@@ -5239,62 +5149,51 @@ function camSees(seer) {
 
 // LaserCameraMove / LaserCameraShot (camera.asm:265-395).
 function laserCameraTick(c) {
-  const inRange = snake.y >= c.y && snake.x - 4 < c.x && snake.x + 4 >= c.x;   // LaserCamChkShot
-  if (c.status === 0) {
-    camPatrol(c);
-    if (inRange) {                                    // detected: stop and fire
-      c.status = 1;
-      c.laserWait = 0x20;                             // LASER_WAIT before firing again
-      c.moving = false;
-      fireLaserShot(c);
-    }
-    return;
-  }
-  // Status 1 (LaserCameraShot): the camera KEEPS PATROLLING its own path while the player
-  // is near — CameraChkContinue moves toward ACTOR.DestinationX (the path point, NOT the
-  // player) — pausing while the shot timer runs, momentarily at its checkpoint columns
-  // (KO_POINTER_H), and while the player stands exactly underneath; refiring whenever he
-  // passes under. Only |dx| >= 0x60 re-inits the path (InitCamera3) back to normal patrol.
-  if (c.laserWait > 0 && --c.laserWait > 0) return;
-  if (inRange) { c.laserWait = 0x20; fireLaserShot(c); return; }   // fires again
-  if (Math.abs(snake.x - c.x) >= 0x60) {              // out of reach: path re-init + patrol
-    c.status = 0; c.moving = true; c.pt = 0;
-    return;
-  }
-  const cps = LASER_CAM_CHECKPOINTS[c.idx & 1];
-  if (!c.koLatch && (c.x === cps[0] || c.x === cps[1])) { c.koLatch = true; return; }
-  if (snake.x === c.x) return;                        // CameraChkContinue: hold under the player
-  c.koLatch = false;
-  const p = c.path[c.pt];                             // 1px toward the path point (ChkReachPoint)
-  c.x += Math.sign(p.x - c.x);
-  c.y += Math.sign(p.y - c.y);
-  if (c.x === p.x && c.y === p.y) c.pt = (c.pt + 1) % c.path.length;
+  const w = c.walk;
+  const chkShot = () => {                             // LaserCamChkShot
+    if (snake.y < c.y || snake.x - 4 >= c.x || snake.x + 4 < c.x) return false;
+    c.status = 1; c.laserWait = 0x20; w.vx = 0;       // stop, and 20h iterations to the next one
+    fireLaserShot(c);
+    return true;
+  };
+  if (reachedPoint(w)) { [w.x, w.y] = w.path[w.target]; c.x = w.x; nextPathPoint(w); }     // ChkReachPoint: the laser cameras never wait at a point
+  if (c.status === 0) chkShot();
+  else if (c.laserWait > 0 && --c.laserWait > 0) { /* LaserCameraShot: it hangs where it fired */ }
+  else if (chkShot()) { /* again */ }
+  else if (Math.abs(snake.x - c.x) >= 0x60) { w.target = 0; headForPoint(w); c.status = 0; }   // InitCamera3: the path from the start
+  else if (!c.koLatch && LASER_CAM_CHECKPOINTS[c.idx & 1].includes(c.x)) { c.koLatch = true; w.vx = 0; }   // KO_POINTER_H
+  else if (snake.x === c.x) w.vx = 0;                 // CameraChkContinue: hold under the player
+  else { w.vx = w.path[w.target][0] < c.x ? -1 : 1; c.koLatch = false; }   // on along its own path, not after Snake
+  moveActor(w);
+  c.x = w.x; c.y = w.y;
 }
 
-// InitLaserShot (logic/actors/lasershot.asm): SpriteId 0x61 (SprLaser, a 1px column),
-// growing one 16px segment per iteration to 11 segments — 3 in room 111, whose lasers are
-// shorter (NumSprites=3) — then shrinking away. SFX 4.
+// InitLaserShot / LaserShotLogic (logic/actors/lasershot.asm): one 16px segment turns red per iteration, ten in all (three
+// in room 111, whose lasers are shorter). Then, for ten more, one segment after the other goes dark and comes back. SFX 4.
 function fireLaserShot(c) {
-  laserShots.push({ x: c.x, y: c.y, segs: 0, max: currentRoom === 111 ? 3 : 11, phase: 0 });
+  const sh = { x: c.x, y: c.y, anim: 0 };
+  if (!takeSlot(sh, ID_LASER_SHOT)) return;                    // ten sprites
+  if (currentRoom === 111) sh.nspr = 3;                          // InitLaserShot gives seven of them back
+  sh.max = currentRoom === 111 ? 3 : 10;
+  laserShots.push(sh);
   playBuf(assets.laserBuf);
 }
+const laserSegments = (sh) => Array.from({ length: Math.min(sh.max, sh.anim) }, (_, i) => i).filter((i) => i !== sh.anim - 12);
 
 function laserShotsTick() {
   for (const sh of laserShots) {
-    if (sh.phase === 0) { if (++sh.segs >= sh.max) sh.phase = 1; }   // LaserIncrease
-    else if (--sh.segs <= 0) { sh.dead = true; continue; }           // LaserDecrease
-    // ChkLaserShot (logic/damagelaser.asm): |playerX - shotX| < 8, then the LaserLenghts
-    // span (centre = shotY + half, half = table[grown-1] * 8; room 111 caps at 7).
-    if (Math.abs(snake.x - sh.x) >= 8) continue;
-    let g = sh.segs;
-    if (currentRoom === 111 && g >= 8) g = 7;
-    // ChkLaserShot4 bails out BEFORE indexing when the grown count is 0Ch (`cp 0Ch / ret z`), so
-    // a fully-grown 12 deals NO damage and the table's last entry (0Bh) is dead data.
-    if (g >= 0x0C || g <= 0) continue;
-    const half = LASER_LENGTHS[g - 1] * 8;
-    if (Math.abs(sh.y + half - snake.y) < half) damage(LASER_SHOT_DAMAGE);
+    if (here(sh) && ++sh.anim >= 22) sh.dead = true;                 // LaserIncrease 11 iterations, LaserDecrease 11
   }
   laserShots = laserShots.filter((sh) => !sh.dead);
+}
+// ChkLaserShot (logic/damagelaser.asm): |playerX - shotX| < 8, then the LaserLenghts span by ANIM_CNT
+// (centre = shotY + half, half = table[anim-1] * 8; room 111 stops at 7).
+function chkLaserShot(sh) {
+  if (Math.abs(snake.x - sh.x) >= 8) return;
+  const a = currentRoom === 111 && sh.anim >= 8 ? 7 : sh.anim;
+  if (a === 0x0C || a === 0) return;                                 // `cp 0Ch / ret z`: one iteration without damage
+  const half = (a > 0x0C ? 0x0C : LASER_LENGTHS[a - 1]) * 8;
+  if (Math.abs(sh.y + half - snake.y) < half) damage(LASER_SHOT_DAMAGE);
 }
 // LaserLenghts (damagelaser.asm:72-83) is twelve bytes 1,1,2,3,4,5,6,7,8,9,0Ah,0Bh, indexed by
 // (grown count - 1). Only indices 0..10 are reachable — index 11 needs a count of 12, which
@@ -5330,7 +5229,7 @@ function drawCameras() {
   // the beam starts at the camera's BOTTOM EDGE, not its centre, and reaches at most
   // 0x8F+16 px down.
   for (const sh of laserShots)
-    if (sh.segs > 0) ctx.fillRect(sh.x - 1, sh.y + 8, 2, Math.min(sh.segs * 16, 0x8F + 16 - 8));
+    for (const i of laserSegments(sh)) ctx.fillRect(sh.x - 1, sh.y + 8 + i * 16, 2, 16);
 }
 
 // ---- The capture flow (GAME_MODE_CAPTURED — logic/common.asm:26 + logic/capturescene.asm) ---
@@ -5349,7 +5248,6 @@ function chkCaptured() {
   captureTimer = 2;                                 // guard A's InitCaptureScene wait
   captureFade = 0;
   captureGuards = [];
-  stopAlert();
 }
 
 // One scene iteration (CaptureSceneLogic + CaptureGuardsLogic merged, ROM-iteration paced).
@@ -5425,7 +5323,7 @@ function captureTick() {
 }
 function animateCaptureGuard(g) {
   g.animTimer = (g.animTimer || 0) + 1;
-  if (g.animTimer >= GUARD_CHASE_WALK_TICKS / 2) { g.animTimer = 0; g.phase ^= 1; }   // fast walk
+  if (g.animTimer >= GUARD_CHASE_WALK_TICKS) { g.animTimer = 0; g.phase ^= 1; }   // fast walk
 }
 
 // PutInPrison (logic/capturescene.asm:87): equipment flagged removed (the ARRAYS keep their
@@ -5441,7 +5339,7 @@ function putInPrison() {
   captureFade = 0;
   changeRoom(165);
   snake.x = 0x80; snake.y = 0x50;
-  snake.dir = 'down'; snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL;
+  snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL;          // PutInPrison leaves PlayerDirection alone
   gameState = 'play';
 }
 
@@ -5515,12 +5413,7 @@ function elevatorControl() {
   const dir = currentDir();
   if (dir !== 'left' && dir !== 'right') { snake.state = 'idle'; stopWalkAnim(); return; }
   snake.dir = dir;
-  const nx = snake.x + (dir === 'right' ? SPEED : -SPEED);
-  if (!blocked(nx, snake.y, dir)) {            // ChkPlayerColl: walls stop him between floors (#150)
-    snake.x = Math.max(104, Math.min(243, nx));
-    maybeEnterDoor();                          // through a floor door -> back to the floor room
-    if (snake.controlMod !== CONTROL_ELEVATOR) return;
-  }
+  if (movePlayer(dir === 'right' ? SPEED : -SPEED, 0)) snake.x = Math.max(104, Math.min(243, snake.x));   // ChkPlayerColl (#150)
   snake.state = 'walk';
   stepWalkAnim();
 }
@@ -5853,7 +5746,7 @@ const SLEEPY_AWAKE_TICKS = 0xC0;      // GuardSleeping: AwakeTime re-seeded when
 const SLEEPY_FIRST_AWAKE = [5, 0x40]; // InitGuard: AwakeTime on room entry, short/long picked by R bit 0
 const SLEEPY_SLEEP_TICKS = 256;       // GuardSleeping: SleepingTime (ld (SleepingTime),0 -> 256)
 const ZZZ_FRAMES = [0, 1, 2, 1];      // AnimZzzFrames cycle (the Zzz rising)
-const ZZZ_ANIM_TICKS = 32;            // ticks per Zzz frame (AnimZzzSign mask 0x0F = 16 iterations, SnoringSymbolLogic)
+const ZZZ_ANIM_TICKS = 16;            // iterations per Zzz frame (AnimZzzSign mask 0x0F, SnoringSymbolLogic)
 const ELEVATOR_ROOM = 240;            // ChkAlarmEnd: room >= 0xF0 (elevator) ends the alarm
 
 // GuardSetAlarm bit read: room < 128 → RedAlertRooms bit (MSB-first within the byte); else low alert.
@@ -5926,8 +5819,10 @@ function chkAlarmEnd() {
   // TransformAlertGuard (Banks0123.asm:6726) re-IDs a patrolling guard to that respawn type the
   // INSTANT it alerts, so CountEnemyType then includes every alerted guard — not only the spawned
   // reinforcements (#110, #22). A room with no respawn entry has no respawn type, so fall back to "all guards cleared".
+  // The id of a room without reinforcements is 0 in RespawnInfo, and that is what an empty place holds: there the alarm goes
+  // on until all 16 places are empty (`cp 10h`), bullets and explosions too.
   const info = respawnData && respawnData[roomAlert];
-  const remaining = currentRoom === 216 ? countRespawnType(ID_GUARD_REDALERT) : info ? countRespawnType(info.id) : guards.length;
+  const remaining = currentRoom === 216 ? countRespawnType(ID_GUARD_REDALERT) : info ? countRespawnType(info.id) : roomActorLists().flat().length;
   if (remaining === 0) { stopAlarm(); return; }                // alert room cleared of its alert enemies
 }
 
@@ -5958,7 +5853,8 @@ function makeGuard(g) {
     dir: g.shooter ? ((g.y & 0x80) ? 'up' : 'down') : g.switch ? 'right'
        : (g.sentinel && g.dirs && g.dirs.length) ? ROM_DIR_NAMES[g.dirs[0]] : (g.dir || 'left'),
     isSwitch: !!g.switch, swStatus: 0, swWait: 0,          // room-16 GuardSwitchLogic state
-    silState: 0, silWait: 1,                               // room-150 GuardSilencerLogic state
+    silState: 0, silWait: (rndByte() & 0x0F) + 1,                               // room-150 GuardSilencerLogic state
+    vx: 0, vy: 0, anim: 0, lookSprite: null, waking: false,
     waitTimer: 0, lookPhase: 0, lookSaved: null,   // ChkWaitPathPoint stop + GuardPatrolTurn/Wait look-around (#39)
     path: (g.path && g.path.length ? g.path : [[g.x, g.y]]),
     target: 1, state: 'patrol', animTimer: 0, walkPhase: 0, stepping: false,
@@ -5989,17 +5885,20 @@ function makeGuard(g) {
     // emerge timer (InitGuardLorry2's LORRY_TIMER).
     lorry: !!g.lorry, lorryIdx: g.lorryIdx != null ? g.lorryIdx : -1,
     lorryShooter: !!g.lorryShooter, lorryStat: 0,
-    lorryWait: g.lorry ? 0x64 : 1 + ((Math.random() * 16) | 0),
+    lorryWait: g.lorry ? rndByte() | 0x80 : 1 + (rndByte() & 0x0F),
     lorryHidden: !!g.lorryShooter || !!g.lorry, lorrySpeedY: 0, lorryHomeY: g.y,
     // Ambush shooter (shooter.asm; rooms 88/90/91/206): strafe-and-pop-out, fires vertical bullets,
     // transforms into a chaser after 3 cycles / when the player closes in.
-    shooter: !!g.shooter, shStat: 0, shWait: 1 + ((Math.random() * 64) | 0), shTransform: 3,
-    shStartX: g.x, shWalkDir: 'left',
+    shooter: !!g.shooter, shStat: 0, shWait: 1, shTransform: 3, shNextDir: null, shStartX: g.x,
   };
   // The ROM's GetPathPoint (Banks0123.asm:6956) sets the guard's FIRST destination to path point
   // 0 — it heads toward the first listed point, not the second. Starting at index 1 sent guards the
   // wrong way for one leg (e.g. the demo's room-1 guard doubled back, arriving late at the punch).
   m.target = 0;
+  m.silHoriz = !!m.silencer && (m.y & 0x80) === 0;
+  if (m.isSwitch) { m.moving = true; setDirSlow(m, 'right'); }
+  else if (m.path.length > 1 && !m.lorry) headForPoint(m);
+  m.moving = m.moving || m.silencer;
   return m;
 }
 
@@ -6062,7 +5961,8 @@ function guardDefsFor(n) {
         // Guard variants: slow/silencer 0.5, medium 0.75, fast/alert 1.0 (per type);
         // ALERT/REDALERT types spawn already chasing; SILENCER guards feed the room-150
         // suppressor drop (DismissActor8); SENTINELS stand still cycling look dirs.
-        speed: r.speed != null ? r.speed * SPEED : (r.fast ? SPEED : SPEED / 2),
+        // InitGuardLorry: everyone but the first in room 7 gets IdxGuardSpeed 8.
+        speed: r.lorry && n === 7 && defs.length ? 0.75 * SPEED : r.speed != null ? r.speed * SPEED : (r.fast ? SPEED : SPEED / 2),
         path, alert: !!r.alert, silencer: !!r.silencer,
         sentinel: !!r.sentinel, dirs: r.dirs, sleeping: !!r.sleeping, sleepAwake: !!r.sleepAwake, switch: !!r.switch,
         lorry: !!r.lorry, lorryIdx: r.lorryIdx, lorryShooter: !!r.lorryShooter, shooter: !!r.shooter,
@@ -6108,9 +6008,9 @@ function countRespawnType(id) {
 function respawnTick() {
   if ((tickCounter & 1) !== 0) return;             // ROM iteration boundary
   if (!alertMode || alertRespawnTimer <= 0) return;
-  if (currentRoom >= 188) return;                  // "From this room on, there is no respawning"
   if (--alertRespawnTimer > 0) return;
-  alertRespawnTimer = 0x14 + ((Math.random() * 16) | 0);   // next respawn time (r ^ tick)
+  alertRespawnTimer = 0x14 + ((rndByte() ^ romTicks()) & 0x0F);
+  if (currentRoom >= 188) return;                  // "From this room on, there is no respawning"
   const info = respawnData && respawnData[currentRoom];
   if (!info) return;
   // ChkRespawnEnemy's cap is keyed on the RESPAWN ENEMY ID from RespawnInfo — `B = 3` for
@@ -6134,10 +6034,12 @@ function respawnTick() {
     // InitJetpack (logic/actors/jetpack.asm:143-153): the reinforcement in these seven rooms is a
     // FLYING jetpack trooper — Moving 1, facing left, COLLISION_CFG 2 (shots only, no body touch).
     const j = makeJetpack(x, y, 'fly', ID_JETPACK, { wait: 0x2D, dir: 'left' });
+    if (!takeSlot(j, id)) return;
     jetpackMove(j); jetpacks.push(j);
     setRespawnTime();                              // the roof of building 2: a new timer and 10 more each time
   } else {
     const g = makeGuard({ x, y, dir: 'down', speed: SPEED, path: [[x, y]], id });   // life 2 (ALERT) or 4 (REDALERT)
+    if (!takeSlot(g, id)) return;
     guards.push(g);
     enterAlert(g);                                 // reinforcements arrive chasing (red = stand-off)
     guard = guards[0] || null;
@@ -6181,36 +6083,25 @@ function buildGuard(n) {
   activeGuardSheet = guardPalettes ? guardSheetFor(guardPalettes.rooms[n] || guardPalettes.fallback) : guardSheet;
   buildGuardRaw(n);
   hideGuardsOnEntry(n);                   // HideGuards: cull the entry-edge guard
-  if (alertMode && currentRoom === roomAlert)
-    for (const g of guards) if (g.state !== 'alert') transformAlertGuard(g);
 }
 
 // The guard is a ~16px-wide actor on the floor like Snake, so it reuses Snake's collision
 // footprint. A chasing guard is blocked by solid tiles exactly as Snake is (open doorways pass).
 const GUARD_PROBES = PROBES;
-const guardBlocked = (x, y, dir) => blocked(x, y, dir, false, GUARD_PROBES);
 
 // ChkViewObstacles: walk the tiles from the seer toward Snake along the facing axis; an obstacle
 // (a solid tile that isn't a see-through railing — only in the building/water tilesets) blocks LOS.
 function losClear(g, s, dir) {
   const c = assets.collision;
   const seethrough = roomTileset(currentRoom) === 0;   // handrails see-through only in the Building tileset (#101)
-  const gx = g.x >> 3, gy = g.y >> 3, sx = s.x >> 3, sy = s.y >> 3;
+  const gx = g.x >> 3, gy = g.y >> 3;
   const solid = liveSolid();
   const blockedTile = (i) => solid[i] !== 0 && !(seethrough && LOS_SEETHROUGH.has(c.tiles[i]));
-  if (dir === 'left' || dir === 'right') {
-    const step = dir === 'left' ? -1 : 1;
-    for (let tx = gx + step; tx !== sx; tx += step) {
-      if (tx < 0 || tx >= c.width) break;            // same column / off-map: no intervening tiles
-      if (blockedTile(gy * c.width + tx)) return false;
-    }
-  } else {
-    const step = dir === 'up' ? -1 : 1;
-    for (let ty = gy + step; ty !== sy; ty += step) {
-      if (ty < 0 || ty >= c.height) break;
-      if (blockedTile(ty * c.width + gx)) return false;
-    }
-  }
+  // ChkViewObstacles: as many tiles as whole times 8 pixels lie between them, at least 1, from the one he stands on.
+  const sideways = dir === 'left' || dir === 'right';
+  const step = dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -c.width : c.width;
+  let i = gy * c.width + gx, n = Math.abs(sideways ? Math.floor(g.x) - s.x : Math.floor(g.y) - s.y) >> 3 || 1;
+  for (; n > 0; n--, i += step) if (blockedTile(i)) return false;
   return true;
 }
 
@@ -6218,8 +6109,8 @@ function losClear(g, s, dir) {
 // the cardboard box is seen only while the box is MOVING (a still box hides him).
 function losGates() {
   const s = snake;
-  if (s.anim === ANIM_DEEP_WATER) return false;
-  if (s.anim === ANIM_BOX && s.state !== 'walk') return false;
+  if (s.anim === ANIM_DEEP_WATER && s.underWater) return false;         // SnakeSprId 37 / 38
+  if (s.anim === ANIM_BOX && (s.state !== 'walk' || s.stopped)) return false;      // PlayerSpeedY/X 0: also against a wall
   return true;
 }
 // ChkLook<dir> + ChkView<axis> + ChkViewObstacles: Snake must be on the FACING side and inside the
@@ -6246,10 +6137,24 @@ function guardSeesSnake(g = guard) {
 // touched, OR a player shot is currently EXPLODING (the ROM's status==1; our explosion frame is
 // status 2) UNLESS the noise is a silenced handgun/SMG (the suppressor gate; loud weapons always
 // carry). Plain unsuppressed gun-fire noise is handled separately by chkAlertTrigger on the shot.
+const shotStatus = [0, 0, 0, 0, 0, 0];                         // PLAYER_SHOT.status of the six places, also after the shot is gone
+const shotRomStatus = (s) => (s.type === GRENADE_LAUNCHER && s.status === 2 ? 1 : s.status || 0);
 function listenShotsChkTouch(g) {
   if (g.touched) return true;                                  // ChkSeePlayer2 / touch
   if ((selectedWeapon === HAND_GUN || selectedWeapon === SUB_MACHINE_GUN) && invSuppressor) return false;
-  return playerShots.some((s) => s.status === 2);              // an active exploding shot is heard
+  // Status 1: a grenade all the time that it explodes (it has only two states), the others in the one iteration in which
+  // the wall or the fuse sets them off. What explodes on an enemy or a mine is at 2 before anybody listens.
+  // ROM quirk: the register that looks for an empty place (0) is also used for the status, so after a shot in flight an empty
+  // place counts too, with the status that the shot in it had last.
+  let a = 0;
+  for (let slot = 0; slot < 6; slot++) {
+    const s = playerShots.find((x) => (x.slot || 0) === slot);
+    if (s) shotStatus[slot] = shotRomStatus(s);
+    if ((s ? s.type || HAND_GUN : 0) === a) continue;
+    a = (shotStatus[slot] - 1) & 0xFF;
+    if (a === 0) return true;
+  }
+  return false;
 }
 
 // EnemiesLogic: while StunnedCnt > 0 the enemy is frozen and only does the little bounce
@@ -6299,12 +6204,13 @@ function transformAlertGuard(g, id) {
   if (id == null && info && info.id !== ID_JETPACK_R) id = info.id;
   if (id != null) g.id = id;
   g.redalert = g.id === ID_GUARD_REDALERT;
-  g.state = 'alert'; g.status = 'walk'; g.counter = 1; g.moving = false;
+  g.state = 'alert'; g.status = 'walk'; g.counter = 1;
   g.x = Math.floor(g.x) & ~1; g.y = Math.floor(g.y) & ~1;
-  g.dir = dirToPlayer(g).far;
-  g.animTimer = 0; g.walkPhase = 0;
+  g.dir = dirToPlayer(g).far; g.face = null; g.lookSprite = null; g.asleep = false;
+  g.vx = 0; g.vy = 0; g.moving = true;
   playAlert();
 }
+function guardSetAlarm(g) { raiseAlarm(currentRoom, false, null, g); transformAlertGuard(g); }     // GuardSetAlarm
 function enterAlert(g) {
   if (lorryGuardExitDismiss()) {                 // ChkDismissGuard: this lorry soldier already left
     const i = guards.indexOf(g);
@@ -6315,13 +6221,12 @@ function enterAlert(g) {
   g.state = 'alert';
   // InitGuardAlert: face the player (GetDirToPlayer), commit Counter=0x14, then start in the
   // status-4 wait-check-alert beat (GuardWaitChkAlert) before the full chase.
-  g.dir = dirToPlayer(g).far;
+  setDirFast(g, dirToPlayer(g).far);
   g.walkAwayDir = g.dir;
   g.status = 'waitalert';
   g.alertWait = 1;                // InitGuardAlert sets WalkAwayDir=1 (the status-4 countdown)
   g.counter = 0x14;
   g.moving = true;
-  g.animTimer = 0; g.walkPhase = 0;
   setRespawnTime();              // SetRespawnTime: per-room reinforcement-schedule override
   playAlert();
 }
@@ -6347,6 +6252,7 @@ let devShowCollision = false;// ?collision dev hook: tint solid tiles to inspect
 // single-guard call sites and the suites.
 function updateGuard() {
   for (const g of [...guards]) {
+    if (!here(g)) continue;
     updateGuardOne(g);
     if (g.state === 'alert' && leftRoom(g) && guards.includes(g)) guards.splice(guards.indexOf(g), 1);   // only chasers get there
   }
@@ -6355,43 +6261,13 @@ function updateGuard() {
 
 function updateGuardOne(guard) {
   if (!guard) return;   // no guard in this room (no in-place respawn — reinforcements are a future system)
-  if (guard.stunnedCnt > 0) {                                          // frozen (counts ROM iterations)
-    if ((tickCounter & 1) === 0) { guard.stunnedCnt--; stunnedBounce(guard); }
-    return;
-  }
-  // RunEnemyLogic (Banks0123.asm:12660): LIFE 0 kills the actor at the top of its logic tick.
-  // EnemiesLogic skips the logic entirely while stunned (the branch above), so — as in the ROM —
-  // a guard shot to 0 life mid-stun dies only when the stun expires.
+  if (guard.stunnedCnt > 0) { guard.stunnedCnt--; stunnedBounce(guard); return; }
+  // RunEnemyLogic (Banks0123.asm:12660): LIFE 0 kills the actor at the top of its logic.
+  // EnemiesLogic skips the logic entirely while stunned (the line above), so a guard shot to 0 life
+  // mid-stun dies only when the stun expires.
+  guard.anim = (guard.anim + 1) & 0xff;                                // ANIM_CNT
   if (guard.life === 0) { killGuard(guard); return; }
-
-  // Sleepy guard (ChkSleepyGuard/GuardSleeping/GuardWakeUp): cycles awake<->asleep on timers. While
-  // asleep it holds the sleep pose (no patrol/LOS) with an animated "Zzz" sign, and wakes on the alarm
-  // or on Snake's noise/touch (then it raises the alarm). While awake it patrols/detects normally,
-  // dozing off again after AwakeTime.
-  if (guard.sleepy) {
-    // The sleepy AwakeTime (0xC0) / SleepingTime (256) are ROM iteration counts; gate their decrements
-    // to the ~30Hz boundary like the alert/sentinel/respawn code (updateGuard runs at 60Hz). (#100)
-    const romTick = (tickCounter & 1) === 0;
-    if (guard.asleep) {
-      animateZzz(guard);                                                    // AnimZzzSign (cosmetic, 60Hz)
-      if (alertMode) guardWake(guard);                                      // GuardWakeUp on alarm
-      else if (listenShotsChkTouch(guard)) {
-        // GuardSleeping -> ListenShotsChkTouch: a touch OR the noise of an exploding (unsuppressed)
-        // shot wakes the guard and raises the alarm. Plain gun-fire noise still comes via
-        // chkAlertTrigger (which sets the alarm, waking him through the AlertMode branch above).
-        guardWake(guard); raiseAlarm(currentRoom, false, null, guard);
-      } else if (guard.sentinel) {
-        // Room 140's sleepers are SENTINELS: SentinelLogic (sentinel.asm) has no sleep timer, it only
-        // runs ListenShotsChkTouch, so they never wake by themselves (snoringsymbol.asm says the same).
-        return;                                    // he keeps his own facing (no GuardSleeping pose)
-      } else if (romTick && --guard.sleepTimer <= 0) { guardWake(guard); setText(34, 2); }  // GuardSleeping: SleepingTime elapsed -> GuardWakeUp: TEXT 34 "OVERSLEPT" (only the natural wake says it; alarm/noise/touch wakes don't)
-      if (guard.asleep) { guard.dir = 'down'; return; }                     // still asleep: no patrol/LOS
-    } else if (romTick && --guard.awakeTimer <= 0) {                        // ChkSleepyGuard: AwakeTime elapsed -> doze off
-      guard.asleep = true; guard.sleepTimer = SLEEPY_SLEEP_TICKS; guard.zzzFrame = 0; guard.zzzTimer = 0;
-      setText(33, 2);                                                       // ChkSleepyGuard: TEXT 33 "I'M SLEEPY" via SetTextUnskippable
-      guard.dir = 'down'; return;
-    }
-  }
+  if (guard.punched) { if (chkKillPunching(guard)) killGuard(guard); else endStep(guard); return; }
 
   // Room-16 switch guard (GuardSwitchLogic): its own patrol/alarm/power-the-floor/guard-the-switch
   // state machine — it doesn't use the generic chase.
@@ -6400,6 +6276,7 @@ function updateGuardOne(guard) {
   // Room-104 lorry shooter (LorryShooterLogic): its own hide/show/pop-out shooting machine.
   if (guard.lorryShooter) { lorryShooterLogic(guard); return; }
 
+  // GuardLogic looks for Snake before anything else, also while he is asleep: an alarm turns him into a chaser.
   // Lorry guards (rooms 5/7, GuardLorryLogic): the emerge/patrol/return cycle — until it's OUT and
   // the alarm transforms it into a chaser (then it falls through to the generic alert branch).
   if (guard.lorry && guard.state !== 'alert') { lorryGuardLogic(guard); return; }
@@ -6408,29 +6285,38 @@ function updateGuardOne(guard) {
   // alarm up, until it self-transforms into a chaser (then the generic alert branch takes over).
   if (guard.shooter && guard.state !== 'alert') { shooterLogic(guard); return; }
 
+  // Room-150 suppressor guards (GuardSilencerLogic): the bespoke move-then-shoot cross-fire +
+  // ChkChasePlayer transform-to-alert when Snake enters their lane.
+  // They have no eye for Snake elsewhere, nor for the alarm.
+  if (guard.silencer && guard.state !== 'alert') { silencerLogic(guard); return; }
+
   if (devForceAlert && guard.state !== 'alert') raiseAlarm(currentRoom);
+
+  // SentinelLogic with SleepyGuardFlag (InitSentinel: room 140): these sentinels do not look, they only hear and feel. The
+  // others hear nothing, and those of room 69 (desert) neither look nor hear: DesertSecurityLogic does it for them. Who hears it while the alarm is on already, starts to chase one iteration later.
+  if (guard.sentinel && currentRoom === 140 && guard.state !== 'alert' && listenShotsChkTouch(guard)) {
+    if (!alertMode) guardSetAlarm(guard);
+    return;
+  }
 
   // An alarm raised anywhere pulls this guard into the chase; LOS discovery raises the global alarm AND
   // alerts THIS guard (the seer), so the guard that actually spotted Snake is the one that reacts. (#110)
-  if (alertMode && guard.state !== 'alert') transformAlertGuard(guard);
-  else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom, false, null, guard); transformAlertGuard(guard); }
+  // TransformAlertGuard ends his logic for this iteration.
+  if (alertMode && guard.state !== 'alert') { transformAlertGuard(guard); return; }
+  if (guard.state !== 'alert' && !guard.asleep && !(guard.sentinel && (currentRoom === 140 || currentRoom === 69)) && guardSeesSnake(guard)) { guardSetAlarm(guard); return; }
 
   if (guard.state === 'alert') {
     guardAlertLogic(guard);                 // GuardAlertLogic state machine (chase / shoot / avoid)
     return;
   }
 
-  // Room-150 suppressor guards (GuardSilencerLogic): the bespoke move-then-shoot cross-fire +
-  // ChkChasePlayer transform-to-alert when Snake enters their lane.
-  if (guard.silencer) { silencerLogic(guard); return; }
-
   // Sentinel (SentinelLogic): stands still cycling its LOOK DIRECTION through its list
   // every SENTINEL_WAIT iterations — the LOS checks above already use guard.dir, so only
   // the facing rotates. The alarm path transforms it into a normal chaser (handled above).
   if (guard.sentinel) {
     guard.stepping = false;
-    if (listenShotsChkTouch(guard)) { raiseAlarm(currentRoom, false, null, guard); return; }   // SentinelLogic: noise/touch
-    if ((tickCounter & 1) === 0 && --guard.sentinelWait <= 0) {
+    if (guard.asleep) animateZzz(guard);
+    if (--guard.sentinelWait <= 0) {
       guard.sentinelWait = sentinelRndWait();
       const dirs = guard.sentinelDirs && guard.sentinelDirs.length ? guard.sentinelDirs : [0, 3, 1, 2];
       guard.sentinelIdx = (guard.sentinelIdx + 1) % dirs.length;
@@ -6439,72 +6325,66 @@ function updateGuardOne(guard) {
     return;
   }
 
-  // Patrol toward the current waypoint. `stepping` records whether the guard actually moved this
-  // tick — a paused/standing guard shows the dedicated standing frame (GuardPatrolTurn/Wait).
-  guard.stepping = false;
-  if (guard.path.length < 2) return;
-  // GuardPatrolTurn (status 1) / GuardPatrolWait (status 2): the two-phase stop-and-look. The guard
-  // stands (no step); LOS still runs above on guard.dir, so the turned facing in phase 2 can detect.
-  if (guard.lookPhase > 0) {
-    guard.walkPhase = 0; guard.animTimer = 0;
-    if ((tickCounter & 1) !== 0) return;                     // advance the 0x10 look timer at ~30Hz only (#100)
-    if (--guard.waitTimer > 0) return;                       // hold the current facing for 0x10
-    if (guard.lookPhase === 1) {                             // GuardPatrolTurn: turn ±90° and look again
-      guard.lookSaved = guard.dir;                           // PreviousDirection
-      guard.dir = PATROL_TURN[guard.dir] || guard.dir;
-      guard.waitTimer = GUARD_LOOK_TICKS; guard.lookPhase = 2;
+  guardPatrolLogic(guard);
+}
+
+// ---- The patrol (GuardLogic, logic/actors/guard.asm). lookPhase is GuardStatus 0-2, `asleep` 3, `waking` 4. ----
+function guardPatrolLogic(g) {
+  g.stepping = false;
+  if (g.asleep) {                                          // GuardSleeping
+    if (listenShotsChkTouch(g)) guardSetAlarm(g);
+    else if (--g.sleepTimer <= 0) { g.asleep = false; g.awakeTimer = SLEEPY_AWAKE_TICKS; g.waking = true; }
+    return;
+  }
+  if (g.waking) { g.waking = false; setText(34, 2); }      // GuardWakeUp: TEXT 34 "OVERSLEPT"; he walks on at once
+  else if (g.lookPhase === 1) {                            // GuardPatrolTurn: turn 90 degrees one way or the other
+    if (--g.waitTimer > 0) return;
+    g.lookSaved = g.dir;
+    g.dir = ROM_DIR_NAMES[(ROM_DIR_NAMES.indexOf(g.dir) ^ 2) | ((rndByte() >> 2) & 1)];
+    g.lookSprite = null; g.waitTimer = GUARD_LOOK_TICKS; g.lookPhase = 2;
+    return;
+  } else if (g.lookPhase === 2) {                          // GuardPatrolWait: the old direction again
+    if (--g.waitTimer > 0) return;
+    g.dir = g.lookSaved || g.dir; g.lookPhase = 0;
+  } else {                                                 // GuardPatrolLogic2
+    if (g.sleepy && --g.awakeTimer <= 0) {                 // ChkSleepyGuard: TEXT 33 "I'M SLEEPY"
+      g.asleep = true; g.sleepTimer = SLEEPY_SLEEP_TICKS; g.zzzFrame = 0; g.zzzTimer = 0;
+      setText(33, 2);
       return;
     }
-    // GuardPatrolWait: restore facing + resume. It sets Moving, so MoveActor steps in this same iteration.
-    guard.dir = guard.lookSaved || guard.dir; guard.lookPhase = 0;
+    if ((g.anim & 7) === 0) g.walkPhase ^= 1;              // Anim2FramesActor
+    if (g.path.length > 1 && reachedPoint(g)) {
+      nextPathPoint(g);
+      if (!(g.lorry && g.target === 1) && (rndByte() & 1)) {  // ChkWaitGuardLorry: not on the way to his second point
+                                      // ChkWaitPathPoint: stop here
+        g.lookPhase = 1; g.waitTimer = GUARD_LOOK_TICKS;
+        g.lookSprite = (rndByte() & 6) + ROM_DIR_NAMES.indexOf(g.dir);   // any of ten poses; he still SEES along Direction
+        return;
+      }
+    }
   }
-  let t = guard.path[guard.target];
-  let dx = t[0] - guard.x, dy = t[1] - guard.y;
-  // On a ROM leg (one axis) the guard keeps its direction until ChkReachPoint (guard.asm:75) says so, once per
-  // iteration: left/up when the integer position reaches the point, but right/down only when it is PAST it
-  // (`sub / ret nc`). UpdateActorPath then puts him back on the point and MoveActor takes the first step of the
-  // next leg in the same iteration.
-  if (guard.legTo !== guard.target) {
-    if ((tickCounter & 1) !== 0) { guard.stepping = true; return; }   // set off on an iteration, not halfway one
-    guard.legTo = guard.target;
-    guard.straight = dx === 0 || dy === 0;
-    if (guard.straight) guard.dir = setDirToPoint(guard.x, guard.y, t[0], t[1]);
-  }
-  const reached = !guard.straight ? Math.abs(dx) + Math.abs(dy) <= guard.speed
-    : (tickCounter & 1) === 0 && (guard.dir === 'right' ? Math.floor(guard.x) > t[0] : guard.dir === 'down' ? Math.floor(guard.y) > t[1]
-                                : guard.dir === 'left' ? Math.floor(guard.x) <= t[0] : Math.floor(guard.y) <= t[1]);
-  if (reached) {
-    guard.x = t[0]; guard.y = t[1];
-    guard.target = (guard.target + 1) % guard.path.length;
-    // SetDirToPoint: face the NEW destination, so the look (if any) holds that facing first.
-    t = guard.path[guard.target]; dx = t[0] - guard.x; dy = t[1] - guard.y;
-    guard.legTo = guard.target; guard.straight = dx === 0 || dy === 0;
-    guard.dir = setDirToPoint(guard.x, guard.y, t[0], t[1]);
-    // ChkWaitPathPoint (`ld a,r; rra; ret nc`): ~50% chance to NOT stop and keep walking; else stop+look.
-    if (Math.random() < 0.5) { guard.lookPhase = 1; guard.waitTimer = GUARD_LOOK_TICKS; return; }
-  }
-  // ROM guards NEVER move diagonally — GuardsInfo scripts walk one axis at a time. The
-  // waypoint homing must do the same: COMMIT to the current axis until it's exhausted,
-  // then turn. (Recomputing the max axis every tick flip-flopped when |dx|~|dy|,
-  // staircasing into a visual diagonal.)
-  const ax = Math.abs(dx), ay = Math.abs(dy);
-  const horiz = guard.dir === 'left' || guard.dir === 'right';
-  const stepDir = guard.straight ? guard.dir
-                : (horiz && ax > 0) || ay === 0 ? (dx < 0 ? 'left' : 'right')
-                                                : (dy < 0 ? 'up' : 'down');
-  guard.dir = stepDir;
-  // never overshoot the axis (a fractional-speed remainder would re-trigger the flip)
-  const step = guard.straight ? guard.speed : Math.min(guard.speed, (stepDir === 'left' || stepDir === 'right') ? ax : ay);
-  const nx = guard.x + DELTA[stepDir].dx * step, ny = guard.y + DELTA[stepDir].dy * step;
-  // Patrol is collision-checked too (same probes as Snake), so a guard can never cross a solid the
-  // player can't — even if it ended up off its path (e.g. after the alarm calmed down). If the step is
-  // blocked, aim at the next waypoint instead of beelining through the wall.
-  // (The last pixel past the point is exempt: the ROM's patrol has no collision test.)
-  const toGo = DELTA[stepDir].dx * dx + DELTA[stepDir].dy * dy;
-  if (toGo > guard.speed && guardBlocked(nx, ny, stepDir)) { guard.target = (guard.target + 1) % guard.path.length; return; }
-  guard.x = nx; guard.y = ny;
-  guard.stepping = true;
-  if (++guard.animTimer >= GUARD_WALK_TICKS) { guard.animTimer = 0; guard.walkPhase ^= 1; }
+  moveActor(g);
+  g.stepping = g.vx !== 0 || g.vy !== 0;
+}
+// SetWalkSpeed: 1 pixel per iteration (SetWalkSpeedFast, 2, is setDirFast).
+function setDirSlow(g, dir) { g.dir = dir; g.vx = DELTA[dir].dx; g.vy = DELTA[dir].dy; }
+const moveActor = (g) => { g.x += g.vx; g.y += g.vy; };
+// SetDirToPoint (Banks0123.asm:6965): the direction, and the speed on each axis.
+function headForPoint(g) {
+  const [x, y] = g.path[g.target], sign = (from, to) => Math.sign(to - Math.floor(from));
+  g.dir = setDirToPoint(Math.floor(g.x), Math.floor(g.y), x, y);
+  g.vx = sign(g.x, x) * g.speed; g.vy = sign(g.y, y) * g.speed;
+}
+// ChkReachPoint (guard.asm:75): left/up when the integer position reaches the point, right/down only when it is PAST it.
+function reachedPoint(g) {
+  const [x, y] = g.path[g.target], gx = Math.floor(g.x) & 255, gy = Math.floor(g.y) & 255;
+  return g.dir === 'right' ? x < gx : g.dir === 'left' ? x >= gx : g.dir === 'down' ? y < gy : y >= gy;
+}
+// UpdateActorPath: put him on the point and turn to the next one.
+function nextPathPoint(g) {
+  [g.x, g.y] = g.path[g.target];
+  g.target = (g.target + 1) % g.path.length;
+  headForPoint(g);
 }
 
 // ---- Alert AI, ported from guardalert.asm (GuardAlertLogic state machine) -------------------
@@ -6516,34 +6396,37 @@ function updateGuardOne(guard) {
 // red-alert-only behaviour (ChkNearPlayer), out of scope here.
 
 // SetSentinelLookDir (Banks0123.asm:7227): SENTINEL_WAIT = R, a 7-bit random count; 0 wraps to 256.
-const sentinelRndWait = () => (rndByte() & 0x7F) || 256;
-// GuardWakeUp: leave the sleep state and reset the awake span. The "OVERSLEPT" text (TEXT 34) is
-// part of the ROM's GuardWakeUp status, which is only reached on the natural SleepingTime-elapsed
-// wake — so it's emitted at that call site, not here (alarm/noise/touch wakes share this helper but
-// must stay silent).
-function guardWake(g) { g.asleep = false; g.awakeTimer = SLEEPY_AWAKE_TICKS; }
+const sentinelRndWait = () => rndByte() || 256;
 // AnimZzzSign: advance the floating "Zzz" frame on the ROM cadence.
-function animateZzz(g) {
+function animateZzz(g) {                                    // SnoringSymbolLogic
   if (++g.zzzTimer >= ZZZ_ANIM_TICKS) { g.zzzTimer = 0; g.zzzFrame = (g.zzzFrame + 1) % ZZZ_FRAMES.length; }
 }
 
 const OPPOSITE = { up: 'down', down: 'up', left: 'right', right: 'left' };
-const rndByte = () => Math.floor(Math.random() * 256);                  // stands in for `ld a,r`
+// `ld a,r`: the refresh register, 7 bits. Every random choice of the original comes from it, so use it with the
+// ROM's own masks (and its `xor` with ANIM_CNT or TickCounter) instead of a number of our own.
+function rndByte() { return Math.floor(Math.random() * 128); }
+let nextRoomTick = 0;                                    // 1 while ChkExitRoom's next room is set up: that is the next iteration's work
+const romTicks = () => (tickCounter >> 1) + nextRoomTick;                 // TickCounter: one per iteration
 // SetGuardRndCounter: rnd&0xF + base — base 0x0A for the faster RED-ALERT guard, else 0x14.
-const guardWalkCounter = (g) => (rndByte() & 0x0F) + (g && g.redalert ? 0x0A : 0x14);
-// True if the guard can move one fast step in `dir` (ChkTileCollision, shape 0).
-// A chaser may walk out of the room (leftRoom then removes him). CoordToBuffTile works on bytes: past the left or right
-// edge he looks at the other side of the same row; above and below the map the buffer is empty.
-function chaserBlocked(x, y, dir) {
-  if (blocked(x, y, dir, true, GUARD_PROBES)) return true;
+const guardWalkCounter = (g) => ((rndByte() ^ g.anim) & 0x0F) + (g.redalert ? 0x0A : 0x14);
+// ChkTileCollision, shape 0, where he stands now (not a step ahead, as for Snake). CoordToBuffTile works on bytes:
+// past the left or right edge he looks at the other side of the same row; above and below the map the buffer is empty.
+// `probes` picks the shape (B).
+function tileCollision(x, y, dir, probes) {
   const c = assets.collision, map = liveSolid();
-  return !!map && GUARD_PROBES[dir].some(([oy, ox]) => {
-    const tx = (Math.round(x + ox) & 0xff) >> 3, ty = Math.round(y + oy) >> 3;
-    return ty >= 0 && ty < c.height && map[ty * c.width + tx] !== 0;
+  x = Math.floor(x); y = Math.floor(y);
+  return !!map && probes[dir].some(([oy, ox]) => {
+    const tx = ((x + ox) & 0xff) >> 3, ty = ((y + oy) & 0xff) >> 3;
+    return ty >= c.height || map[ty * c.width + tx] !== 0;      // the buffer goes on with tile 0, a solid one
   });
 }
-const guardCanGo = (g, dir) => !chaserBlocked(g.x + DELTA[dir].dx * GUARD_CHASE_SPEED,
-                                             g.y + DELTA[dir].dy * GUARD_CHASE_SPEED, dir);
+const chaserBlocked = (x, y, dir) => tileCollision(x, y, dir, GUARD_PROBES);
+const guardCanGo = (g, dir) => !chaserBlocked(g.x, g.y, dir);
+// SetWalkSpeedFast: the new direction, at 2 pixels per iteration.
+function setDirFast(g, dir) {
+  g.dir = dir; g.vx = DELTA[dir].dx * GUARD_CHASE_SPEED; g.vy = DELTA[dir].dy * GUARD_CHASE_SPEED;
+}
 
 function dirToPlayer(g) {                                              // GetDirToPlayer: far axis + near axis
   const dx = snake.x - g.x, dy = snake.y - g.y;
@@ -6568,13 +6451,13 @@ function chkGuardWater(g) {
 // (ACTOR.Wait = 0x0A; the port aliases it onto the chase counter — documented interpretation).
 function moveAwayExit(g) {
   g.status = 'walk';
-  g.dir = OPPOSITE[g.dir];
-  g.moving = true;
-  g.counter = 0x0A;
+  setDirFast(g, OPPOSITE[g.dir]);
+  g.counter = 0x0A;                                        // ACTOR.Wait is ALERT_GUARD.Counter (offset 12h)
 }
 
 // Status 0 — chase: keep the current heading for `counter` frames, then (or on hitting a wall) re-aim.
 function guardWalk(g) {
+  g.face = null;                                           // AnimateGuard: the sprite follows Direction again
   if (guardCanGo(g, g.dir) && --g.counter > 0) return;   // keep walking the same way
   if (guardNearPlayer(g)) { guardSetWalkAway(g); return; }   // GuardWalk2 -> ChkNearPlayer (red alert)
   guardChasePlayer(g);
@@ -6583,9 +6466,9 @@ function guardWalk(g) {
 // GuardChasePlayer2: commit to `dir`, then ~1/4 keep walking / ~3/4 stop and shoot. Shared by the
 // chase (toward Snake) and the walk-away (opposite of Snake), exactly as the ROM reuses it.
 function guardChasePlayer2(g, dir) {
-  g.dir = dir; g.moving = true;
-  const b = 0x0F + (rndByte() & 7);                       // ROM shoot roll: 0x0F..0x16
-  if ((b & 3) === 0) { g.status = 'walk'; g.counter = guardWalkCounter(g); }   // ~1/4: keep walking
+  setDirFast(g, dir);
+  const b = 0x0F + ((rndByte() ^ g.anim) & 7);                       // ROM shoot roll: 0x0F..0x16
+  if ((b & 3) === 0) g.counter = guardWalkCounter(g);     // ~1/4: keep walking; Status stays (also 3, GuardWalkAwayShot)
   else guardShoot(g, b);                                  // ~3/4: stop and shoot for `b` frames
 }
 
@@ -6595,18 +6478,17 @@ function guardChasePlayer(g) {
   if (guardCanGo(g, far)) { guardChasePlayer2(g, far); return; }
   g.status = 'avoid';                                     // primary blocked: detour on the other axis
   g.walkAwayDir = far;                                    // remember the goal direction
-  g.dir = near; g.moving = true; g.counter = guardWalkCounter(g);
+  setDirFast(g, near); g.counter = guardWalkCounter(g);
 }
 
-// SetGuardWalkAway: head in the OPPOSITE-of-Snake direction (red-alert stand-off). If that's clear
-// it reuses the chase-move (and may shoot while retreating); if blocked it detours on the other
-// axis in the dedicated walk-away status.
+// SetGuardWalkAway: a red-alert guard keeps his distance. GetOppositePlayer returns the opposite of the NEAR axis in A
+// and of the far axis in B, so he first tries to step aside, and only then to go straight back.
 function guardSetWalkAway(g) {
   const { far, near } = dirToPlayer(g);
-  const away = OPPOSITE[far];
+  const away = OPPOSITE[near];
   if (guardCanGo(g, away)) { guardChasePlayer2(g, away); return; }
-  g.status = 'walkaway'; g.walkAwayDir = away; g.dir = OPPOSITE[near];
-  g.moving = true; g.counter = guardWalkCounter(g);
+  g.status = 'walkaway'; g.walkAwayDir = away; setDirFast(g, OPPOSITE[far]);
+  g.counter = guardWalkCounter(g);
 }
 
 function guardShoot(g, waitFrames) {
@@ -6619,7 +6501,7 @@ function guardShoot(g, waitFrames) {
 // Status 1 — wait after a shot: face Snake, hold, then resume the chase. A RED-ALERT guard fires
 // AGAIN the moment it resumes (GuardWaitShot's AddEnemyShot tail).
 function guardWaitShot(g) {
-  g.dir = dirToPlayer(g).far;                            // GuardLookDirection2: face the player
+  g.face = dirToPlayer(g).far;                           // GuardLookDirection2: only the SPRITE; Direction stays
   if (--g.counter > 0) return;
   g.counter = guardWalkCounter(g);
   g.status = 'walk';
@@ -6629,11 +6511,10 @@ function guardWaitShot(g) {
 
 // Status 2 — avoid obstacle: follow the wall until the frozen goal direction reopens.
 function guardAvoidObstacle(g) {
-  if (guardCanGo(g, g.walkAwayDir)) { g.dir = g.walkAwayDir; guardResumeChase(g); return; }
+  if (guardCanGo(g, g.walkAwayDir)) { guardResumeChase(g, g.walkAwayDir); return; }
   if (guardCanGo(g, g.dir)) return;                      // keep sliding along the wall
   const back = OPPOSITE[g.walkAwayDir];
-  if (guardCanGo(g, back)) { g.dir = back; guardResumeChase(g); return; }
-  g.dir = OPPOSITE[g.dir]; guardResumeChase(g);          // dead end: turn around
+  guardResumeChase(g, guardCanGo(g, back) ? back : OPPOSITE[g.dir]);   // dead end: turn around
 }
 
 // Status 3 — GuardWalkAwayShot: keep retreating for `counter` frames, then shoot; if still too
@@ -6645,9 +6526,9 @@ function guardWalkAwayShot(g) {
   guardShoot(g, 0x14);                                           // far enough: shoot
 }
 
-function guardResumeChase(g) {
+function guardResumeChase(g, dir) {                       // ContinueThisWay
   g.status = 'walk';
-  g.moving = true;
+  setDirFast(g, dir);
   g.counter = guardWalkCounter(g);
 }
 
@@ -6656,35 +6537,20 @@ function guardResumeChase(g) {
 function guardWaitChkAlert(g) {
   if (--g.alertWait > 0) return;
   g.status = 'walk';
-  g.moving = true;
-  if (!alertMode) raiseAlarm(currentRoom);              // GuardWaitChkAlert -> SetAlertMode
+  if (!alertMode) { const red = redAlertFlag; raiseAlarm(currentRoom, false, alertRespawnTimer); redAlertFlag = red; }   // SetAlertMode: the timer stays
 }
 
-// One alert tick: run the current status, then apply movement/animation (the generic actor
-// mover moves by the fast speed while Moving=1, as the ROM does outside the status routine).
+// GuardAlertLogic, then MoveActor: he moves by his speed, whatever is in front of him. A wall only makes him choose again.
 function guardAlertLogic(g) {
-  // The ROM's GuardAlertLogic runs once per game ITERATION (~30Hz), and its shot/wait/walk counters
-  // (0x0F..0x16, 0x14, ...) are iteration counts. updateGuard() runs every 60Hz frame, so gate the
-  // DECISION/SHOOT state machine to the iteration boundary — otherwise the counters tick twice as
-  // fast and guards re-aim and fire ~2x too quick (issue #21). MOVEMENT stays at 60Hz below so chase
-  // speed still equals Snake (GUARD_CHASE_SPEED is the per-frame step, like the player's).
-  if ((tickCounter & 1) === 0) {
-    chkGuardWater(g);                        // ChkGuardWater: turn away from door/lorry/chasm exits
-    if (g.status === 'waitshot') guardWaitShot(g);
-    else if (g.status === 'avoid') guardAvoidObstacle(g);
-    else if (g.status === 'walkaway') guardWalkAwayShot(g);
-    else if (g.status === 'waitalert') guardWaitChkAlert(g);
-    else guardWalk(g);
-  }
-
-  if (g.moving && guardCanGo(g, g.dir)) {
-    g.x += DELTA[g.dir].dx * GUARD_CHASE_SPEED;
-    g.y += DELTA[g.dir].dy * GUARD_CHASE_SPEED;
-    g.stepping = true;
-    if (++g.animTimer >= GUARD_CHASE_WALK_TICKS) { g.animTimer = 0; g.walkPhase ^= 1; }
-  } else {
-    g.animTimer = 0; g.walkPhase = 0; g.stepping = false;   // standing (e.g. shooting) shows the standing frame
-  }
+  chkGuardWater(g);                        // ChkGuardWater: turn away from door/lorry/chasm exits
+  if (g.status === 'waitshot') guardWaitShot(g);
+  else if (g.status === 'avoid') guardAvoidObstacle(g);
+  else if (g.status === 'walkaway') guardWalkAwayShot(g);
+  else if (g.status === 'waitalert') guardWaitChkAlert(g);
+  else guardWalk(g);
+  if (g.moving) moveActor(g);
+  g.stepping = g.moving;
+  g.walkPhase = (g.anim >> 2) & 1;         // AnimateGuard: bit 2 of ANIM_CNT
 }
 
 // ---- The ROM's aimed-shot math (CalcShot2 + CalcQuadrantDegree + CalShootSpeed,
@@ -6724,8 +6590,8 @@ function calcShot(srcX, srcY, shotSpeed) {
   const rdx = Math.floor(snake.x) - Math.floor(srcX);
   const sy = rdy < 0 ? -1 : 1, sx = rdx < 0 ? -1 : 1;        // ShotDirectionV / H
   const deg = QUADRANT_DEGREES[((Math.abs(rdy) >> 5) & 7) * 8 + ((Math.abs(rdx) >> 5) & 7)];
-  return { vy: sy * shotSpeed * SIN_TABLE[deg] / 8192,
-           vx: sx * shotSpeed * SIN_TABLE[0x3F - deg] / 8192 };
+  const speed = (sin) => Math.floor(shotSpeed * sin / 32) / 256;     // CalShootSpeed: 8.8, cut off
+  return { vy: sy * speed(SIN_TABLE[deg]), vx: sx * speed(SIN_TABLE[0x3F - deg]) };
 }
 
 // Spawn a bullet from the guard's torso aimed at Snake (InitShotToPlayer: CalcShot2
@@ -6738,11 +6604,8 @@ function calcShot(srcX, srcY, shotSpeed) {
 // (Named fireGuardBullet — a same-named player fireBullet was silently SHADOWING this
 // since the weapons slice, killing every aimed guard shot. Found via the Hind D port.)
 function fireGuardBullet(g, tiles = true) {
-  if (bullets.length >= GUARD_MAX_BULLETS) return;
-  const ox = g.x, oy = g.y - 16;                         // from the torso
-  const v = calcShot(ox, oy, 0x90);
-  bullets.push({ x: ox, y: oy, vx: v.vx / 2, vy: v.vy / 2, tiles, srcId: tiles ? ID_GUARD_BULLET : ID_BULLET });
-  playShot();
+  const x = Math.floor(g.x), y = (Math.floor(g.y) - 16) & 0xFF, v = calcShot(x, y, 0x90);                         // from the torso
+  if (addBullet({ x, y, vx: v.vx / 2, vy: v.vy / 2, tiles, srcId: tiles ? ID_GUARD_BULLET : ID_BULLET })) playShot();
 }
 
 // Advance bullets; remove any that leave the room. A bullet touching Snake damages him (if he
@@ -6754,32 +6617,23 @@ function fireGuardBullet(g, tiles = true) {
 function updateBullets() {
   if ((tickCounter & 1) !== 0) return;        // MoveActor: once per ROM iteration (vx/vy are per tick, hence x2)
   const c = assets.collision;
+  const wall = (x, y, down) => {              // BulletLogic2: a solid tile that is no railing
+    const row = ((y & 0xFF) >> 3) + down;     // a guard at the top shoots from Y 254
+    const i = row * c.width + (x >> 3), t = c.tiles[i];
+    if (row >= c.height) return true;         // below the map: tile 0, a solid one
+    return t !== RAILING_LEFT && t !== RAILING_RIGHT && !!liveSolid()[i];
+  };
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
+    if (!here(b)) continue;
     if (b.sgAge != null) {                    // ShotGunnerShot (shotgunner.asm:209-234): it expands as it flies, and
       b.sgAge += 2;                           // ChkTileCollision (DIR_DOWN, size 2, or 1 from Wait 21 on) removes it, before the move
-      if (blockedShape(b.x, b.y, 'down', true, b.sgAge >= 42 ? PROBES_SHAPE1 : PROBES_SHAPE2)) { bullets.splice(i, 1); continue; }
+      if (tileCollision(b.x, b.y, 'down', b.sgAge >= 42 ? PROBES_SHAPE1 : PROBES_SHAPE2)) { bullets.splice(i, 1); continue; }
     }
+    if (b.tiles && c && wall(b.x, b.y, 0) && wall(b.x, b.y, 2)) { bullets.splice(i, 1); continue; }   // BulletLogic, before the move
     b.x += b.vx * 2; b.y += b.vy * 2;
-    if (b.x < 7 || b.x >= 255 || b.y < 0 || b.y >= 193) { bullets.splice(i, 1); continue; }   // ChkActorExitRoom
-    if (b.tiles && c) {
-      const tx = b.x >> 3, ty = b.y >> 3;
-      const t1 = c.tiles[ty * c.width + tx];
-      if (t1 !== RAILING_LEFT && t1 !== RAILING_RIGHT && liveSolid()[ty * c.width + tx]) {
-        const t2 = c.tiles[(ty + 2) * c.width + tx];
-        if (t2 !== RAILING_LEFT && t2 !== RAILING_RIGHT && liveSolid()[(ty + 2) * c.width + tx]) {
-          bullets.splice(i, 1); continue;
-        }
-      }
-    }
-    // ChkTouchEnemy -> ChkArea with the bullet's OWN ActorsShapeTouch box (data/shapes.asm), not
-    // a hand-sized body box: |Y+offY-PlayerY| < distY and |X+offX-PlayerX| < distX. TouchPlayer
-    // then damages (DamageDelayTimer permitting). Nothing in the ROM dismisses an enemy bullet on
-    // touch (no TOUCH_INFO bit-7 consumer for 0x2B/0x2F/0x3A-0x3E), so it flies on THROUGH Snake.
-    const sh = bulletTouchShape(b.srcId);
-    if (Math.abs(Math.floor(b.y) + sh.offY - snake.y) < sh.distY && Math.abs(Math.floor(b.x) + sh.offX - snake.x) < sh.distX)
-      damage(b.dmg || BULLET_DAMAGE, b.srcId);
-    if (!bullets.length) return;              // that killed him: SetDead (enterDead) has cleared every bullet
+    // ChkActorExitRoom. Nothing in the ROM dismisses an enemy bullet when it hits: it flies on THROUGH Snake.
+    if (b.x < 7 || b.x >= 255 || b.y < 0 || b.y >= 193) bullets.splice(i, 1);
   }
 }
 
@@ -6796,10 +6650,6 @@ let bossMusicSrc = null;
 const MGK_LIFE = 0x14;                        // idxActorLife[ID_MACH_GUN_KID-1] = 20
 const MGK_BULLET_DMG = 8;                     // ActorTouchDamage[ID_SHOT_M_GUN_KID-1]
 const MGK_EXPL_SHAPE = boxOf(ACTOR_SHAPE_EXPL, ID_MACH_GUN_KID);
-// MGK body contact: InitMachGunKid leaves COLLISION_CFG=3, so his body deals
-// ActorTouchDamage[ID_MACH_GUN_KID]=4. Touch shape 0x1A = (-4,8,0,0x0C). (#42)
-const MGK_TOUCH_DMG = actorTouchDmg(ID_MACH_GUN_KID);
-const MGK_TOUCH_SHAPE = touchShape(ID_MACH_GUN_KID);
 
 function buildBoss(n) {
   stopBossMusic();
@@ -6833,7 +6683,7 @@ function stopBossMusic() {
 // One boss iteration, dispatched by kind.
 function bossTick() {
   const b = boss;
-  if (!b) return;
+  if (!b || !here(b)) return;
   if (b.life <= 0) {                          // KillActor -> DismissActor7/8: the dead latch
     if (b.kind === 'mgk') mgkDead = true; else sgDead = true;
     playBuf(assets.guardDeadBuf);             // enemy-dead SFX 0x16
@@ -6847,9 +6697,6 @@ function bossTick() {
 }
 function mgkTick(b) {
   b.anim++;
-  if (Math.abs(b.y + MGK_TOUCH_SHAPE.offY - snake.y) < MGK_TOUCH_SHAPE.distY &&
-      Math.abs(b.x + MGK_TOUCH_SHAPE.offX - snake.x) < MGK_TOUCH_SHAPE.distX)
-    damage(MGK_TOUCH_DMG);                       // ChkTouchEnemy: MGK body contact (no armor)
   switch (b.status) {
     case 0:                                   // MachGunKidIntro
       if (--b.timer > 0) return;
@@ -6859,7 +6706,7 @@ function mgkTick(b) {
       return;
     case 1: {                                 // MG_ThinkMovement
       if (--b.wait <= 0) {
-        b.vx = Math.random() < 0.5 ? -4 : 4;  // ld a,r — random direction
+        b.vx = ((rndByte() ^ b.anim) & 1) ? -4 : 4;  // ld a,r — random direction
         b.sprite = 'walk'; b.wait = 8; b.status = 2;
         return;
       }
@@ -6884,8 +6731,8 @@ function mgkTick(b) {
       // ID_SHOT_M_GUN_KID: speedX = (d*0x40 - 0x80)/256 px/iteration, speedY = 5 —
       // halved to our per-tick bullet units (the guard-bullet convention).
       // AddEnemyShot2: from 16px above his feet.
-      bullets.push({ x: b.x, y: b.y - 16, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID });
-      playBuf(assets.bulletShotBuf);          // SFX 5 "Bullet shot"
+      if (addBullet({ x: b.x, y: b.y - 16, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID }))
+        playBuf(assets.bulletShotBuf);        // SFX 5 "Bullet shot"
       return;
     }
     case 4:                                   // MG_MoveToHide
@@ -6906,7 +6753,6 @@ let sgDead = false, sgSpeechDone = false;     // ShotGunnerStat bits
 let sgSheet = null, sgMeta = null;
 const SG_LIFE = 0x14;                         // idxActorLife[ID_SHOT_GUNNER-1] = 20
 const SG_SHOT_DMG = 8;                        // ActorTouchDamage[ID_SGUNNER_SHOT-1]
-const SG_TOUCH_DMG = 4;                       // ActorTouchDamage[ID_SHOT_GUNNER-1]
 
 function sgTick(b) {
   b.anim++;
@@ -6928,10 +6774,6 @@ function sgTick(b) {
     }
     case 2: {                                 // SGunnerShotLogic: stand and shoot
       if (--b.wait <= 0) { sgStartRoll(b); return; }                // SGunnerThinkDir
-      // standing touch (the rolls disable collisions entirely)
-      if (Math.abs(b.y + GUARD_TOUCH_SHAPE.offY - snake.y) < GUARD_TOUCH_SHAPE.distY &&
-          Math.abs(b.x + GUARD_TOUCH_SHAPE.offX - snake.x) < GUARD_TOUCH_SHAPE.distX)
-        damage(SG_TOUCH_DMG);
       if (snake.y >= 166 && snake.x >= 170) return;                 // safe behind the boxes
       if ((b.anim & 0x0F) !== 0) return;                            // shoot every 16th iteration
       // InitShotGunnerShot (shotgunner.asm:188-199) calls the SAME `CalcShot2` with `a = 90h` as
@@ -6941,9 +6783,8 @@ function sgTick(b) {
       // fireGuardBullet. (Was `dx/len * 2.5` — a hand-tuned magnitude on a smoothly-aimed
       // vector: both the speed and the aim were wrong. #133.)
       const v = calcShot(b.x, b.y - 16, 0x90);
-      bullets.push({ x: b.x, y: b.y - 16, vx: v.vx / 2, vy: v.vy / 2,
-                     dmg: SG_SHOT_DMG, sgAge: 0, srcId: ID_SGUNNER_SHOT });
-      playBuf(assets.shotgunBuf);                                   // SFX 0x0F
+      if (addBullet({ x: b.x, y: b.y - 16, vx: v.vx / 2, vy: v.vy / 2, dmg: SG_SHOT_DMG, sgAge: 0, srcId: ID_SGUNNER_SHOT }))
+        playBuf(assets.shotgunBuf);                                 // SFX 0x0F
       return;
     }
   }
@@ -6994,11 +6835,13 @@ function drawBoss() {
 // Patrols X 0x50..0xD0 (pausing to look north at 0x50/0x98/0xD0); on sighting Snake — or on any
 // alarm — runs left to the switch (X<0x25), powers the electric floor (ID_POWER_SWITCH at
 // 0x24/0x70 + SFX click), then steps right and guards it, firing through-wall ID_BULLET shots.
-function swGoToSwitch(g) { g.swStatus = 2; g.dir = 'left'; g.moving = true; }
+function swGoToSwitch(g) { g.swStatus = 2; g.dir = 'left'; g.vx = -3; g.vy = 0; g.moving = true; g.face = null; }
 function swAlarm(g) {
-  raiseAlarm(currentRoom);
-  setAlertSign(g, false);                               // GuardSwAlarm: `ld h,0` = always the normal sign
-  g.swStatus = 6; g.swWait = 0x0F; g.dir = snake.x < g.x ? 'left' : 'right';
+  if (alertMode) return;
+  raiseAlarm(currentRoom, false, 0);
+  // GuardSwAlarm: `ld h,0` = always the normal sign. DrawAlertSign throws its own return address away (`pop hl`), so the
+  // rest of GuardSwAlarm (status 6: stand still for 0Fh iterations) never runs: he goes to the switch in the next iteration.
+  setAlertSign(g, false);
 }
 // GuardSwChkBox: the cardboard box hides Snake from the switch guard only while STILL — a MOVING box
 // still alarms (matches GuardSwChkBox testing PlayerSpeedX/Y).
@@ -7014,51 +6857,46 @@ function swChkPlayer(g) {
   return swChkSeeY();
 }
 function switchGuardLogic(g) {
-  if ((tickCounter & 1) !== 0) return;                  // ROM iteration rate
-  g.stepping = false;
   switch (g.swStatus) {
     case 0:                                             // GuardSwPatrol
-      if (alertMode) { swGoToSwitch(g); return; }
-      if (swChkSeeY()) { swAlarm(g); return; }          // GuardSwChkSeeY: lower-half tripwire (#94)
-      g.stepping = true;
-      g.x += g.dir === 'right' ? 1 : -1;
-      if (g.x <= 0x50) { g.x = 0x50; g.dir = 'right'; }
-      else if (g.x === 0x98 || g.x >= 0xD0) {           // GuardSwPatrol2: stop + look north
-        if (g.x > 0xD0) g.x = 0xD0;
-        g.swTravelDir = g.dir;                          // GuardSwLookNorth resumes the SAME travel dir (#95)
-        g.swStatus = 1; g.swWait = 0x1E; g.dir = 'up'; g.stepping = false; return;
-      }
-      return;
+      if (alertMode) { swGoToSwitch(g); break; }
+      g.face = null;
+      if (swChkSeeY()) swAlarm(g);                      // GuardSwChkSeeY: lower-half tripwire (#94)
+      if (g.x === 0x50) setDirSlow(g, 'right');
+      else if (g.x === 0x98 || g.x === 0xD0) { g.swStatus = 1; g.moving = false; g.swWait = 0x1E; g.face = 'up'; }   // GuardSwPatrol2
+      break;
     case 1:                                             // GuardSwLookNorth
-      if (alertMode) { swGoToSwitch(g); return; }
-      if (--g.swWait > 0) { if (swChkPlayer(g)) swAlarm(g); return; }   // GuardSwChkPlayer while looking (#94)
-      // wait expired: resume — only the right limit (0xD0) turns left; elsewhere keep the travel dir (#95)
-      g.swStatus = 0; g.dir = g.x >= 0xD0 ? 'left' : (g.swTravelDir || 'right');
-      return;
+      if (alertMode) { swGoToSwitch(g); break; }
+      if (--g.swWait > 0) { if (swChkPlayer(g)) swAlarm(g); break; }   // GuardSwChkPlayer while looking (#94)
+      g.swStatus = 0; g.moving = true; g.face = null;   // only the right limit (0xD0) turns left; elsewhere he goes on (#95)
+      if (g.x === 0xD0) setDirSlow(g, 'left');
+      break;
     case 2:                                             // GuardSwGoToSw
-      g.stepping = true; g.dir = 'left'; g.x -= 3;
-      if (g.x < 0x25) {
-        g.x = 0x25; g.swStatus = 3; g.swWait = 0x0A; g.dir = 'up';
-        playBuf(assets.clickBuf);                        // SFX 0x15
-        startPowerSwitch(0x24, 0x70);                    // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
-      }
-      return;
+      if (g.x >= 0x25) break;
+      g.swStatus = 3; g.moving = false; g.swWait = 0x0A; g.face = 'up';
+      playBuf(assets.clickBuf);                         // SFX 0x15
+      startPowerSwitch(0x24, 0x70);                     // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
+      break;
     case 3:                                             // GuardSwWait
-      if (--g.swWait <= 0) { g.swStatus = 4; g.swWait = 0x10; g.dir = 'right'; }
-      return;
+      if (--g.swWait <= 0) { g.swStatus = 4; g.moving = true; g.swWait = 0x10; g.face = null; setDirSlow(g, 'right'); }
+      break;
     case 4:                                             // GuardSwRight: step off the switch
-      g.stepping = true; g.x += 1;
-      if (--g.swWait <= 0) { g.swStatus = 5; g.swWait = 1; g.dir = 'right'; }
-      return;
+      if (--g.swWait <= 0) { g.swStatus = 5; g.moving = false; g.swWait = 1; g.face = 'right'; }
+      break;
     case 5:                                             // GuardSwShot
-      if (snake.y < 0x80) return;                       // `ld a,(PlayerY); rla; ret nc`: fire only when PlayerY>=0x80 (#69)
-      g.dir = snake.x < g.x ? 'left' : 'right';
+      if (snake.y < 0x80) break;                        // `ld a,(PlayerY); rla; ret nc`: fire only when PlayerY>=0x80 (#69)
+      g.face = dirToPlayer(g).far;
       if (--g.swWait <= 0) { g.swWait = 0x10; fireGuardBullet(g, false); }   // ID_BULLET (through walls)
-      return;
-    case 6:                                             // GuardSwWaitSwitch
-      if (--g.swWait <= 0) swGoToSwitch(g);
-      return;
+      break;
   }
+  endStep(g);
+}
+// MoveActor, and the walk frames of AnimateGuard.
+function endStep(g) {
+  // A patrolling guard has no `moving`: he stands still only while he looks around or sleeps.
+  if (g.moving || (g.state === 'patrol' && !g.lookPhase && !g.asleep && !g.sentinel && !g.shooter && !g.isSwitch && !g.lorry && !g.lorryShooter && !g.silencer)) moveActor(g);
+  g.stepping = g.moving && (g.vx !== 0 || g.vy !== 0);
+  g.walkPhase = (g.anim >> 2) & 1;
 }
 
 // ---- Room-150 suppressor guards (GuardSilencerLogic, logic/actors/guardsupressor.asm) --------
@@ -7066,73 +6904,62 @@ function switchGuardLogic(g) {
 // UP/DOWN and fire HORIZONTAL — a cross-fire. Idle -> move -> shoot -> turn -> walk back, on a
 // random cadence. ChkChasePlayer: Snake entering the guard's lane (within 0x21 on the
 // perpendicular axis) transforms the guard into a normal alert chaser.
-// GuardSilencIdle/GuardSilencTurn both `jp SetWalkSpeedFast` -> DirectionSpeeds2 = ±2px/iteration. (#96)
-const SIL_MOVE = { up: [0, -2], down: [0, 2], left: [-2, 0], right: [2, 0] };
 function silencerLogic(g) {
-  if ((tickCounter & 1) !== 0) return;                  // ROM iteration rate
-  const horiz = (g.y & 0x80) === 0;                     // bit7 Y: upper move L/R, lower U/D
+  const horiz = g.silHoriz;                             // DirMovement: bit 7 of the Y he starts at. Upper move L/R, lower U/D
   if (horiz ? Math.abs(snake.y - g.y) < 0x21 : Math.abs(snake.x - g.x) < 0x21) { transformAlertGuard(g, ID_GUARD_SILENCER); return; }
-  g.stepping = false;
-  const rnd = (n) => 1 + ((Math.random() * n) | 0);
-  const move = () => { const [dx, dy] = SIL_MOVE[g.dir]; g.x += dx; g.y += dy; g.stepping = true; };
-  switch (g.silState) {
+  const r = rndByte() ^ g.anim, stop = () => { g.vx = 0; g.vy = 0; g.face = horiz ? 'down' : g.x & 0x80 ? 'left' : 'right'; };
+  if (--g.silWait <= 0) switch (g.silState) {
     case 0:                                             // GuardSilencIdle: a direction in the axis
-      if (--g.silWait > 0) return;
-      g.silState = 1; g.silWait = 0x0E;
-      g.dir = horiz ? (Math.random() < 0.5 ? 'left' : 'right') : (Math.random() < 0.5 ? 'up' : 'down');
-      return;
+      g.silState = 1; g.silWait = 0x0E; g.face = null;
+      setDirFast(g, ROM_DIR_NAMES[(r & 1) + (horiz ? 2 : 0)]);
+      break;
     case 1:                                             // GuardSilencMovShot: move, then fire across
-      move();
-      if (--g.silWait > 0) return;
-      g.silState = 2; g.silWait = rnd(8);
-      fireAxisBullet(g, horiz ? (snake.y < g.y ? 'up' : 'down') : (snake.x < g.x ? 'left' : 'right'));
-      return;
+      g.silState = 2; g.silWait = (r & 7) + 1;
+      stop();
+      fireAxisBullet(g, horiz ? 'up' : 'left');         // ID_BULLET_VERT / HORIZ: the half of the room decides which way
+      break;
     case 2:                                             // GuardSilencTurn: wait, then reverse
-      if (--g.silWait > 0) return;
-      g.silState = 3; g.silWait = 0x0E; g.dir = bbOpposite(g.dir);
-      return;
+      g.silState = 3; g.silWait = 0x0E; g.face = null;
+      setDirFast(g, OPPOSITE[g.dir]);
+      break;
     case 3:                                             // GuardSilencWalk: walk back
-      move();
-      if (--g.silWait > 0) return;
-      g.silState = 0; g.silWait = rnd(16);
-      return;
+      g.silState = 0; g.silWait = (r & 0x0F) + 1;
+      stop();
+      break;
   }
+  endStep(g);
 }
 
 // LorryShooterLogic (lorryshooter.asm; room 104 desert ambush): a guard hidden in a parked lorry
 // that, on a random timer, either shoots an aimed bullet FROM INSIDE (staying hidden), SHOWS itself
 // for a beat and shoots, or WALKS OUT (down), shoots, waits, and walks back IN. The aimed shot is
 // ID_BULLET (CalcShot2 toward the player) — our fireGuardBullet. Hidden = no draw, no collisions.
-const lorryRndWait = () => 1 + (rndByte() & 0x0F);     // LorrySetRndWait: rnd&0xF + 1 (1..16)
 function lorryShooterLogic(g) {
-  if ((tickCounter & 1) !== 0) return;                  // ROM iteration rate
-  switch (g.lorryStat) {
-    case 0:                                             // LorryShooterThink
-      if (--g.lorryWait > 0) return;
-      { const r = rndByte() & 3;                        // GetRandom3 (0..3)
-        if (r < 1) { fireGuardBullet(g, false); g.lorryWait = 0x100; return; }   // shot from INSIDE (Wait wraps -> long lull)
-        if (r === 1) { g.lorryStat = 1; g.lorryWait = 0x1E; g.lorryHidden = false; g.dir = 'down'; fireGuardBullet(g, false); return; }
-        g.lorryStat = 2; g.lorrySpeedY = 2; g.lorryWait = 0x0A; g.lorryHidden = false; g.dir = 'down'; }   // exit the lorry
-      return;
+  const rndWait = () => ((rndByte() ^ g.anim) & 0x0F) + 1;   // LorrySetRndWait
+  if (g.lorryWait === 0) g.lorryWait = 256;
+  if (--g.lorryWait <= 0) switch (g.lorryStat) {
+    case 0: {                                           // LorryShooterThink
+      const r = (rndByte() ^ g.anim) & 3;               // GetRandom3 (0..3)
+      if (r < 1) { fireGuardBullet(g, false); break; }  // shot from INSIDE (Wait stays 0 -> a long lull)
+      g.lorryHidden = false;                            // LorShooterSetCol
+      if (r === 1) { g.lorryStat = 1; g.lorryWait = 0x1E; fireGuardBullet(g, false); break; }
+      g.lorryStat = 2; g.vy = 2; g.moving = true; g.lorryWait = 0x0A;   // exit the lorry
+      break;
+    }
     case 1:                                             // LorryShooterWait (after showing)
-      if (--g.lorryWait > 0) return;
-      g.lorryStat = 0; g.lorryHidden = true; g.lorryWait = lorryRndWait();
-      return;
+      g.lorryStat = 0; g.lorryHidden = true; g.lorryWait = rndWait();
+      break;
     case 2:                                             // LorryShooterWalkOut: walk down, then shoot
-      g.stepping = true; g.y += g.lorrySpeedY;
-      if (--g.lorryWait > 0) return;
-      g.lorryStat = 3; g.lorrySpeedY = 0; g.lorryWait = 0x19; g.dir = dirToPlayer(g).far; fireGuardBullet(g, false);
-      return;
+      g.lorryStat = 3; g.vy = 0; g.lorryWait = 0x19; g.dir = dirToPlayer(g).far; fireGuardBullet(g, false);
+      break;
     case 3:                                             // LorryShooterWaitOut
-      if (--g.lorryWait > 0) return;
-      g.lorryStat = 4; g.lorrySpeedY = -2; g.dir = 'up'; g.lorryWait = 0x0A;
-      return;
+      g.lorryStat = 4; g.vy = -2; g.dir = 'up'; g.lorryWait = 0x0A;
+      break;
     case 4:                                             // LorryShooterWalkIn: walk up, then hide
-      g.stepping = true; g.y += g.lorrySpeedY;
-      if (--g.lorryWait > 0) return;
-      g.lorryStat = 0; g.lorrySpeedY = 0; g.dir = 'down'; g.lorryHidden = true; g.lorryWait = lorryRndWait();
-      return;
+      g.lorryStat = 0; g.vy = 0; g.dir = 'down'; g.lorryHidden = true; g.lorryWait = rndWait();
+      break;
   }
+  endStep(g);
 }
 
 // GuardLorryLogic (guardlorry.asm; rooms 5/7): a guard parked inside a lorry that, on the emerge
@@ -7140,52 +6967,41 @@ function lorryShooterLogic(g) {
 // in (clearing the flag) and re-arms. While OUT (patrolling) the alarm transforms it into a chaser
 // (GuardLorryWalk -> TransformAlertGuard). lorryStat: 0 in-lorry, 1 emerging, 2 patrolling, 3 entering.
 function lorryGuardLogic(g) {
-  // Cases 0/1/3 are ROM-iteration timers (the 0x64 wait + the 0x200 = 2px/iteration emerge & enter),
-  // so they run on the 30Hz gate. The PATROL (case 2) is the ROM's normal GuardLogic
-  // (guardlorry.asm GuardLorryWalk -> GuardLogic), so it must run at the same 60Hz rate as every
-  // other guard (updateGuard runs each tick). Gating the patrol too made it walk at HALF a normal
-  // slow guard's speed.
-  if (g.lorryStat !== 2 && (tickCounter & 1) !== 0) return;   // 30Hz for the timers/emerge/enter only
   switch (g.lorryStat) {
     case 0:                                             // in the lorry, waiting (status 0)
       g.lorryHidden = true; g.stepping = false;
       if (--g.lorryWait > 0) return;
       setGuardExitedLorry(g.lorryIdx, true);            // SetGuardExitsLorry
       g.lorryStat = 1; g.lorryWait = 8; g.lorryHidden = false; g.dir = 'down';
-      return;
+      g.vx = 0; g.vy = 2;
+      break;
     case 1:                                             // GuardExitingLorry: walk down out
-      g.stepping = true; g.y += 2;                       // SetActorSpeed Y 0x200 (2px/iteration)
-      if (--g.lorryWait > 0) return;
-      g.lorryStat = 2; g.target = 0; g.lorryVisited = 0;   // GetPathPoint_: first destination is point 0
-      return;
-    case 2:                                             // GuardLorryWalk: patrol the path once
-      if (alertMode) { transformAlertGuard(g); return; }          // out + alarm -> TransformAlertGuard
-      if (g.path.length < 2) { g.lorryStat = 3; g.lorryWait = 8; g.dir = 'up'; return; }
-      {
-        const t = g.path[g.target], dx = t[0] - g.x, dy = t[1] - g.y;
-        if (Math.abs(dx) + Math.abs(dy) <= g.speed) {    // reached this waypoint
-          g.x = t[0]; g.y = t[1];
-          if (++g.lorryVisited >= g.path.length) { g.lorryStat = 3; g.lorryWait = 8; g.dir = 'up'; return; }
-          g.target = (g.target + 1) % g.path.length;
-          return;
-        }
-        const horiz = g.dir === 'left' || g.dir === 'right';
-        const stepDir = (horiz && Math.abs(dx) > 0) || dy === 0 ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
-        g.dir = stepDir;
-        const step = Math.min(g.speed, (stepDir === 'left' || stepDir === 'right') ? Math.abs(dx) : Math.abs(dy));
-        const nx = g.x + DELTA[stepDir].dx * step, ny = g.y + DELTA[stepDir].dy * step;
-        if (guardBlocked(nx, ny, stepDir)) { g.target = (g.target + 1) % g.path.length; return; }
-        g.x = nx; g.y = ny; g.stepping = true;
-        if (++g.animTimer >= GUARD_WALK_TICKS) { g.animTimer = 0; g.walkPhase ^= 1; }
+      if (--g.lorryWait <= 0) {
+        g.lorryStat = 2; g.target = 0; g.lorryPoint = 0; g.lorryVisited = -1;   // idxPathPoint2, PathPointsCnt
+        g.lookPhase = 0; headForPoint(g);               // GetPathPoint_: first destination is point 0
       }
-      return;
+      break;
+    case 2: {                                           // GuardLorryWalk: GuardLogic, until he has been everywhere once
+      if (!alertMode && guardSeesSnake(g)) raiseAlarm(currentRoom, false, null, g);
+      if (alertMode) { transformAlertGuard(g); return; }          // out + alarm -> TransformAlertGuard
+      guardPatrolLogic(g);
+      if (g.target === g.lorryPoint) return;
+      g.lorryPoint = g.target;
+      if (++g.lorryVisited < g.path.length) return;
+      // GuardLorryWalkEnd: from the point he has just reached; this step already goes up
+      [g.x, g.y] = g.path[(g.target + g.path.length - 1) % g.path.length];
+      g.lookPhase = 0; g.lookSprite = null; g.dir = 'up'; g.vx = 0; g.vy = -2;
+      g.lorryStat = 3; g.lorryWait = 8;
+      break;
+    }
     case 3:                                             // GuardEnterLorry: walk up into the lorry
-      g.stepping = true; g.y -= 2;
-      if (--g.lorryWait > 0) return;
+      if (--g.lorryWait > 0) break;
       setGuardExitedLorry(g.lorryIdx, false);           // GuardEnterLorry2: back inside
-      g.lorryStat = 0; g.lorryHidden = true; g.lorryWait = 0x64; g.y = g.lorryHomeY; g.dir = 'down';
+      g.lorryStat = 0; g.lorryHidden = true; g.lorryWait = rndByte() | 0x80; g.dir = 'down'; g.vy = 0;   // 64h only in the demo
       return;
   }
+  moveActor(g);
+  g.stepping = true;
 }
 function setGuardExitedLorry(idx, val) {                  // Guard1/2/3ExitedLorry (idx 0/1/2)
   if (idx >= 0 && idx < 3) guardExitedLorry[idx] = val;
@@ -7195,37 +7011,41 @@ function setGuardExitedLorry(idx, val) {                  // Guard1/2/3ExitedLor
 // fire VERTICAL bullets (ID_BULLET_VERT, our fireAxisBullet), then walks back to its start —
 // transforming into a normal alert chaser after 3 cycles (TransformTimer) or when the player closes
 // in vertically (|PlayerY - Y| < 0x11). The strafe is the fast 2px walk; it looks up/down by half.
-const shRandWait = () => 1 + (rndByte() & 0x3F);         // SetRandomWait: r&0x3F + 1
+const shRandWait = (g) => ((rndByte() ^ g.anim) & 0x3F) + 1;    // SetRandomWait
+// InitShooter: where he stands and which way he steps out depends on the room and on where Snake comes in.
+function initShooter(g) {
+  const low = snake.y >= 0x80;                           // `ld a,(PlayerY); rla`
+  g.shNextDir = null;                                    // NextDirection 0: left or right at random
+  if (currentRoom === 206) { if (low) g.y = 0x38; }
+  else if (currentRoom === 90) { if (!low) g.y = 0x90; }
+  else if (currentRoom === 91) g.shNextDir = g.x === 0x78 ? 'right' : 'left';
+  else { if (!low) g.y = 0xA8; g.shNextDir = g.x === 0x98 ? 'left' : 'right'; }
+  g.dir = (g.y & 0x80) ? 'up' : 'down'; g.shStartX = g.x; g.shWait = shRandWait(g);
+}
 function shooterLogic(g) {
-  if ((tickCounter & 1) !== 0) return;                   // ROM iteration rate
   if (Math.abs(snake.y - g.y) < 0x11) { transformAlertGuard(g, ID_GUARD_ALERT); return; }   // player vertically close -> chase
+  const look = () => { g.face = (g.y & 0x80) ? 'up' : 'down'; };
   switch (g.shStat) {
     case 0:                                              // ShooterWait
-      if (--g.shWait > 0) return;
+      if (--g.shWait > 0) break;
       if (--g.shTransform <= 0) { transformAlertGuard(g, ID_GUARD_ALERT); return; }          // after 3 cycles -> alert guard
-      g.shStat = 1; g.moving = true; g.shWait = 0x0A;
-      g.shWalkDir = Math.random() < 0.5 ? 'left' : 'right'; g.dir = g.shWalkDir;
-      return;
+      g.shStat = 1; g.moving = true; g.shWait = 0x0A; g.face = null;
+      setDirFast(g, g.shNextDir || (((rndByte() ^ g.anim) & 1) ? 'right' : 'left'));
+      break;
     case 1:                                              // ShooterWalk: strafe sideways
-      g.stepping = true; g.x += g.shWalkDir === 'left' ? -2 : 2;    // SetWalkSpeedFast
-      if (--g.shWait > 0) return;
-      g.shStat = 2; g.moving = false; g.shWait = shRandWait(); g.shShotCnt = 0;
-      g.dir = (g.y & 0x80) ? 'up' : 'down';              // look up/down by the screen half
-      return;
+      if (--g.shWait > 0) break;
+      g.shStat = 2; g.moving = false; g.shWait = shRandWait(g); look();
+      break;
     case 2:                                              // ShooterShot: fire vertical bullets, then return
-      if (--g.shWait <= 0) { g.shStat = 3; g.moving = true; return; }   // ShooterTurnBack
-      if ((g.shShotCnt++ & 0x0F) === 0) fireAxisBullet(g, g.dir);       // shoot every 0x10 iterations
-      return;
-    case 3: {                                            // ShooterHide: walk back to the start X
-      const back = OPPOSITE[g.shWalkDir]; g.dir = back; g.stepping = true;
-      g.x += back === 'left' ? -2 : 2;
-      if (Math.abs(g.x - g.shStartX) < 2) {
-        g.x = g.shStartX; g.shStat = 0; g.moving = false;
-        g.dir = (g.y & 0x80) ? 'up' : 'down'; g.shWait = shRandWait();
-      }
-      return;
-    }
+      if (--g.shWait <= 0) { g.shStat = 3; g.moving = true; g.face = null; setDirFast(g, OPPOSITE[g.dir]); }   // ShooterTurnBack
+      else if ((g.anim & 0x0F) === 0) fireAxisBullet(g, 'up');           // shoot every 0x10 iterations
+      break;
+    case 3:                                              // ShooterHide: walk back to the start X
+      if (g.x !== g.shStartX) break;
+      g.shStat = 0; g.moving = false; look(); g.shWait = shRandWait(g);
+      break;
   }
+  endStep(g);
 }
 
 function killGuard(g = guard) {
@@ -7247,24 +7067,21 @@ function killGuard(g = guard) {
 // A punch lands on the guard if he sits in Snake's directional punch area (ChkArea), and
 // he isn't still inside the post-punch re-hit lockout. Each hit freezes (stuns) him; the
 // third kills him. Faithful to ChkPunchEnemy + ChkKillPunching.
-function tryPunchGuard() {
+function chkPunchEnemy(g, id) {
+  if (!PUNCHABLE.has(id)) return false;
   const area = PUNCH_AREA[snake.dir];
-  // ChkTouchEnemies goes through all 16 actors: everybody within reach is hit.
-  let hit = false;
-  for (const g of [...guards, ...elevGuards, fakeMadnar]) {
-    if (!g || !PUNCHABLE.has(g.id) || g.lorryHidden || g.life <= 0) continue;   // hidden in the lorry: COLLISION_CFG 0
-    if (Math.abs(g.x + area.xoff - snake.x) >= PUNCH_RADIUS) continue;   // out of X range
-    if (Math.abs(g.y + area.yoff - snake.y) >= PUNCH_RADIUS) continue;   // out of Y range
-    if (g.stunnedCnt >= GUARD_REPUNCH_LOCK) continue;                    // can't punch too fast
-    if (!hit) playPunch();                // SFX 8 "punch guard" (ChkPunchEnemy4) — only on contact (#55)
-    hit = true;
-    if (++g.punchesCnt >= GUARD_PUNCHES_TO_KILL) {
-      chkDropItem(g);                                                    // ChkKillPunching -> ChkDropItem (punch kills only)
-      if (guards.includes(g)) killGuard(g); else g.life = 0;             // the others die in their own logic
-    } else {
-      g.stunnedCnt = GUARD_STUN_TICKS;                                   // freeze; recovers at 0
-    }
-  }
+  if (apart(g.y, area.yoff, snake.y) >= PUNCH_RADIUS || apart(g.x, area.xoff, snake.x) >= PUNCH_RADIUS) return false;
+  if (g.stunnedCnt >= GUARD_REPUNCH_LOCK) return false;                  // can't punch too fast
+  g.stunnedCnt = 0; g.punched = true;                                    // TOUCH_INFO bit 6: he feels it in the next iteration
+  playPunch();                                                           // SFX 8 "punch guard" (#55)
+  return true;
+}
+// ChkKillPunching (RunEnemyLogic): true = that was the third punch.
+function chkKillPunching(g) {
+  g.punched = false;
+  if (++g.punchesCnt >= GUARD_PUNCHES_TO_KILL) { chkDropItem(g); return true; }
+  g.stunnedCnt = GUARD_STUN_TICKS;                                       // freeze; recovers at 0
+  return false;
 }
 
 // Start the ROM's Alert music (looping) on detection; falls back to a two-tone sting if
@@ -7406,16 +7223,6 @@ function updateAreaMusic() {
 }
 
 // ---- Snake damage, death + restart -----------------------------------------
-// Enemy-bullet touch boxes: ActorsShapeTouch[ID-1] (data/shapes.asm) -> ImpactAreasInfo row
-// (offY, distY, offX, distX), tested by ChkArea against PlayerX/PlayerY (Snake's feet anchor).
-// ChkTouchEnemy2 leaves value+1 in A and GetShapeInfo takes 1 off again, so the value IS the 0-based row:
-// 0x2F guard bullet and 0x3A-0x3E (horiz/vert/MGK/aimed/tank) -> row 9 = (10h,0Ch,0,8): the bullet flies
-// at chest height, 16px above the feet; 0x2B shotgunner blast -> row 0Fh = (14h,10h,0,10h).
-const BULLET_SHAPE_9  = touchShape(ID_GUARD_BULLET);
-const BULLET_SHAPE_0F = touchShape(ID_SGUNNER_SHOT);
-function bulletTouchShape(srcId) {
-  return srcId === ID_SGUNNER_SHOT ? BULLET_SHAPE_0F : BULLET_SHAPE_9;
-}
 
 // Apply n damage unless Snake is in his post-hit i-frames (DamageDelayTimer). Life clamps at 0
 // (DecrementLife_B); reaching 0 triggers the dead state (SetDead), else a hit blip + the i-frame
@@ -7438,15 +7245,57 @@ function damage(n, srcId) {
 // the discovery paths: ChkSeePlayer2 for awake guards, ListenShotsChkTouch for sleeping ones) and
 // damages Snake by ActorTouchDamage — damage() already models the DamageDelayTimer i-frames and
 // the damage SFX. No alert-state gate: patrol, alert, and sleeping guards all hurt on contact.
-function chkTouchGuard() {
-  for (const g of [...guards, ...elevGuards]) {
-    g.touched = false;                                         // ChkTouchEnemy clears bit 7 each scan
-    if (g.lorryHidden) continue;                               // hidden in the lorry: COLLISION_CFG 0
-    if (g.stunnedCnt > 0) continue;                            // stunned: no touch, no damage
-    if (Math.abs(g.y + GUARD_TOUCH_SHAPE.offY - snake.y) >= GUARD_TOUCH_SHAPE.distY) continue;
-    if (Math.abs(g.x + GUARD_TOUCH_SHAPE.offX - snake.x) >= GUARD_TOUCH_SHAPE.distX) continue;
-    g.touched = true;                                          // TOUCH_INFO bit 7
-    damage(g.touchDmg);                                        // TouchPlayer: ActorTouchDamage (body contact, no armor)
+const MIDBOSS_ID = { tank: ID_TANK, dozer: ID_BULLDOZER, arnold: ID_ARNOLD, ft: ID_FIRE_TROOPER };
+// Every actor with bit 0 of COLLISION_CFG set, with his ID, in the order of EnemyList.
+function touchables() {
+  const out = [], add = (o, id) => out.push([o, id]);
+  for (const g of [...guards, ...elevGuards]) { g.touched = false; if (!g.lorryHidden) add(g, g.id || ID_GUARD_SLOW); }
+  for (const c of cameras) { c.touched = false; if (!c.laser && c.dying == null && c.status !== 2) add(c, ID_CAMERA); }
+  for (const m of mines) if (!(m.exploding > 0)) add(m, ID_LAND_MINE);
+  for (const b of barrels) add(b, ID_ROLLING_BARREL);
+  for (const d of dogs) add(d, d.basement ? ID_DOG_BASEMENT : ID_DOG);
+  for (const s of scorpions) add(s, ID_SCORPION);
+  for (const b of bullets) add(b, b.srcId || ID_GUARD_BULLET);
+  for (const b of boomerangs) add(b, ID_BOOMERANG);
+  for (const l of laserShots) add(l, ID_LASER_SHOT);
+  for (const p of prisoners) add(p, ID_PRISONER1);
+  for (const s of tankShells) add(s, s.explode != null ? 0x41 : s.timer != null ? ID_TANK_SHELL_AIR : ID_TANK_SHELL_BOSS);
+  for (const p of pitfalls) add(p, ID_PITFALL);
+  for (const b of midBosses) if (b.dying == null) add(b, MIDBOSS_ID[b.kind]);
+  for (const f of ftFlames) if (!f.hidden) add(f, ID_FLAME);
+  for (const b of roofBridges) add(b, ID_BRIDGE);
+  if (powerSwitch) add(powerSwitch, ID_POWER_SWITCH);
+  if (duck) add(duck, ID_COWARD_DUCK);
+  if (bigBoss) add(bigBoss, ID_BIG_BOSS);
+  if (fakeMadnar) add(fakeMadnar, ID_FAKE_MADNAR);
+  if (boss && !boss.inv) add(boss, boss.kind === 'sg' ? ID_SHOTGUNNER : ID_MACH_GUN_KID);     // InitShotGunner: his rolls disable it
+  return out.sort((a, b) => (a[0].slot || 0) - (b[0].slot || 0));
+}
+// The positions are 8.8 fixed point: ChkArea compares the high bytes.
+// In bytes: a tank at Y 21 has its box at 21 - 24 = 253, out of reach of a Snake at the top of the room.
+const apart = (o, off, p) => Math.abs(((Math.floor(o) + off) & 0xFF) - Math.floor(p));
+const inBox = (o, s) => apart(o.y, s.offY, snake.y) < s.distY && apart(o.x, s.offX, snake.x) < s.distX;
+function chkTouchEnemies() {
+  chkTouchLasers();                                            // ID_LASER
+  for (const [o, id] of touchables()) {
+    o.touched = false; o.punched = false;                      // `and 1Fh`: the marks of the previous iteration
+    if (id === ID_PITFALL) {                                   // ChkPitfall / ChkTriggerPitfall
+      const half = o.state === 'closed' ? 40 : o.size >> 1;
+      if (Math.abs(snake.y - o.y) >= half || Math.abs(snake.x - o.x) >= half) continue;
+      if (o.state === 'closed') { o.touched = true; continue; }
+      snake.life = 0; enterDead(); return;                     // DecrementLife_B: no delay, no damage sound
+    }
+    if (id === ID_LASER_SHOT) { chkLaserShot(o); if (gameState === 'dead') return; continue; }
+    if (punchNow && chkPunchEnemy(o, id)) continue;
+    if (!inBox(o, touchShape(id))) continue;
+    if (o.stunnedCnt > 0) continue;                            // a stunned guard registers no touch at all
+    o.touched = true;                                          // TOUCH_INFO bit 7
+    if (id === ID_BRIDGE) continue;                            // SetOnBridge
+    if (id === ID_LAND_MINE) o.life = 0;
+    if (id === ID_SCORPION) { if (!poisoned) { poisoned = true; playHit(); } continue; }     // the sting: no direct damage
+    if (id === ID_PRISONER1 || id === ID_FAKE_MADNAR) continue;                              // TouchPlayer: harmless
+    damage(o.dmg != null ? o.dmg : actorTouchDmg(id), id);
+    if (gameState === 'dead') return;                          // SetDead has cleared the lists
   }
 }
 
@@ -7455,8 +7304,7 @@ function enterDead() {
   gameState = 'dead';
   snake.controlMod = CONTROL_DEAD; snake.anim = ANIM_DEAD;   // control mode 3 / death animation
   deadTimer = DEAD_TICKS;
-  bullets.length = 0;
-  playerShots.length = 0;
+  targetSprite = false; playerShots.length = 0;             // SprShootsAtt; whatever else is in the room stays where it is
   stopAlert();
   stopAreaMusic();                    // SetDead: the death tune replaces the music
   // SetDead (logic/hud.asm:128-151) queues music 0x44 on the ONE music channel, so it replaces
@@ -7650,8 +7498,12 @@ function drawGuardOne(g) {
   // the walk; a frozen/stunned guard stands. A sleeping guard holds a static down pose
   // (GuardSleeping) with an animated "Zzz" sign.
   const moving = !g.asleep && g.stunnedCnt === 0 && g.stepping;
-  const dir = g.asleep && !g.sentinel ? 'down' : g.dir;   // GuardSleeping's SpriteId 2; a sentinel keeps his
-  const state = moving ? (g.walkPhase ? 'walk2' : 'walk1') : 'idle';
+  let dir = g.asleep && !g.sentinel ? 'down' : g.face || g.dir;   // GuardSleeping's SpriteId 2; a sentinel keeps his
+  let state = moving ? (g.walkPhase ? 'walk2' : 'walk1') : 'idle';
+  if (g.lookSprite != null) {                              // ChkWaitPathPoint: idxSprites 0-7 = the walk pairs, 8-11 = standing
+    const n = g.lookSprite;
+    dir = ROM_DIR_NAMES[n < 8 ? n >> 1 : n - 8]; state = n < 8 ? 'walk' + (1 + (n & 1)) : 'idle';
+  }
   const f = a.frames[dir + '-' + state] || a.frames[dir + '-idle'];
   if (!f) { drawGuardFallback(g); return; }
   const fw = a.frameWidth, fh = a.frameHeight;
@@ -7744,7 +7596,14 @@ const activeShotsOf = (t) => playerShots.filter((s) => (s.type || HAND_GUN) === 
 // GetEmptyShotDat (weaponuse.asm:52-73): the 6 shot structures are FIXED SLOTS and spawning takes
 // the FIRST empty one. Our playerShots array compacts on removal, so each shot carries the slot it
 // holds; only allocation and the slot-0 queries below depend on it. Returns -1 when the pool is full.
-function allocShotSlot() {
+// ReserveShotSpr: the shots share 6 sprites (NumSprShot of the weapon). The last of the six is GrenaTargetAtt: once the
+// grenade launcher has been in Snake's hands in this room it holds the target (or 0E1h, hidden: not free either).
+const NUM_SPR_SHOT = [0, 1, 1, 2, 4, 4, 2, 4];
+let targetSprite = false;
+function allocShotSlot(id) {
+  let left = targetSprite ? 5 : 6;
+  for (const p of playerShots) left -= NUM_SPR_SHOT[p.type || HAND_GUN];
+  if (NUM_SPR_SHOT[id] > left) return -1;
   for (let s = 0; s < PLAYER_SHOT_MAX; s++)
     if (!playerShots.some((p) => p.slot === s)) return s;
   return -1;
@@ -7778,10 +7637,10 @@ function chkWeaponShot() {
 function takeAmmo(id, consumable) {
   const ammo = weapons.get(id) || 0;
   if (ammo <= 0) { if (id <= SUB_MACHINE_GUN) playClick(); return -1; }  // click only for guns
-  const slot = allocShotSlot();
+  const slot = allocShotSlot(id);
   if (slot < 0) return -1;
   weapons.set(id, ammo - 1);                          // DecItemUnits
-  if (consumable && ammo - 1 <= 0) weapons.delete(id);   // use type 1: removed when empty
+  if (consumable && ammo - 1 <= 0) { weapons.delete(id); selectedWeapon = 0; weaponInUse = id; }   // use type 1: out of the inventory, and no weapon selected
   return slot;
 }
 
@@ -7889,7 +7748,7 @@ function fireMissile() {
 // just can't damage anything. (#61)
 function shotCanDamage(b) {
   if (b.slot == null) return true;                 // room actors / synthetic shots aren't pooled
-  return b.slot < (selectedWeapon ? WEAPON_SHOT_SLOTS[selectedWeapon] : 0);
+  return b.slot < (WEAPON_SHOT_SLOTS[selectedWeapon || weaponInUse] || 0);
 }
 function shotTargetsAll(b, explosion) {
   const out = [];
@@ -7907,8 +7766,7 @@ function shotTargetsAll(b, explosion) {
     const shape = explosion ? (t.explShape ||
                                (t === boss && boss.kind === 'mgk' ? MGK_EXPL_SHAPE : EXPL_SHAPE))
                             : (t.shotShape || GUARD_SHAPE);
-    if (Math.abs(t.y + shape.offY - b.y) < shape.distY &&
-        Math.abs(t.x + shape.offX - b.x) < shape.distX) out.push(t);
+    if (apart(t.y, shape.offY, b.y) < shape.distY && apart(t.x, shape.offX, b.x) < shape.distX) out.push(t);
   }
   return out;
 }
@@ -7919,6 +7777,9 @@ function shotTargetsAll(b, explosion) {
 // ChkHitEnemies does not stop at the first enemy: everybody the shot touches in this iteration is hurt, and only then
 // the shot is gone. Returns whether it hit anything (an actor that takes no damage counts: the shot stops there).
 function hurtTargets(b, type, explosion) {
+  // ChkEneHitByShot wipes the mark of the shot before it, hit or no hit: Arnold is not pushed back when another bullet is
+  // still on its way in a later place.
+  if (shotCanDamage(b)) for (const a of midBosses) if (!a.shotsOff) a.hitBy = 0;
   const hit = shotTargetsAll(b, explosion);
   for (const t of hit) { t.life = Math.max(0, t.life - weaponDamage(t, type)); t.hitBy = type; }
   return hit.length > 0;
@@ -7935,15 +7796,9 @@ function explodeShot(b, medium) {
   playBuf(b.type === PLASTIC_BOMB || b.type === LAND_MINE ? assets.bombExplosionBuf  // SFX 0x1C
                                                           : assets.explosionBuf);    // SFX 0x1A
   if (gameState === 'play') chkAlertTrigger();         // explosions are loud
-  if (b.type === GRENADE_LAUNCHER || b.type === PLASTIC_BOMB) {
-    // ChkHitEnemies: the 1-frame blast window damages EVERY enemy whose body overlaps the box,
-    // not just the first (the grenade/plastic bomb are the game's two real AoE weapons — #30).
-    hurtTargets(b, b.type, true);
-  }
-  if (b.type === PLASTIC_BOMB) {
-    chkBombWalls(b);                                   // ChkBasementWall
-    chkMetalGearBomb(b);                               // the 16-bomb leg order (room 118)
-  }
+  // hitEnemies: the blast damages EVERY enemy whose body overlaps the box (the grenade and the bomb, #30).
+  if (b.type === GRENADE_LAUNCHER) b.blast = true;
+  if (b.type === PLASTIC_BOMB) chkBombWalls(b);        // ChkBasementWall
 }
 
 // ChkBasementWall (logic/doors/opendoor.asm:332-348, the LOCK-16 dispatch entry): an
@@ -7961,12 +7816,29 @@ function chkBombWalls(b) {
 }
 
 // PlayerShotsLogic (weaponuse.asm:169) — per-type shot ticks in the shared pool.
-function updatePlayerShots() {
+function updatePlayerShots() { movePlayerShots(); hitEnemies(); }      // for the tests; playIteration moves the enemies in between
+// ChkPlayerShots (damagetoenemy.asm): the shots with KILL_BY_CONTACT, after all actors have moved.
+function hitEnemies() {
+  for (const b of [...playerShots].sort((p, q) => (p.slot || 0) - (q.slot || 0))) {
+    const i = playerShots.indexOf(b), type = b.type || HAND_GUN;
+    if (type === PLASTIC_BOMB) {               // KILL_BY_CONTACT from the end of the fuse up to and including PBombExplode: it hits twice
+      if (!b.blast) continue;
+      hurtTargets(b, type, true);
+      if (b.status === 1) chkMetalGearBomb(b); // `dec a / jr nz,NoDamage`: only the first of the two counts for Metal Gear
+    } else if (type === GRENADE_LAUNCHER) {
+      if (b.blast) { b.blast = false; hurtTargets(b, type, true); }        // one iteration only
+    } else if (b.status === 2) continue;
+    else if (hurtTargets(b, type, type === LAND_MINE)) {
+      if (type <= SUB_MACHINE_GUN) playerShots.splice(i, 1);               // RemoveShot
+      else b.status = 1;                       // rocket, missile, mine: they explode in the next iteration
+    }
+  }
+}
+function movePlayerShots() {
   const c = assets.collision;
   const solidAt = (x, y) => {
-    const tx = x >> 3, ty = y >> 3;
-    const tnum = (c && c.tiles) ? c.tiles[ty * c.width + tx] : 0;
-    if (tnum === RAILING_LEFT || tnum === RAILING_RIGHT) return false;   // railings don't stop shots
+    const tx = (x & 0xFF) >> 3, ty = (y & 0xFF) >> 3;
+    if (c && ty >= c.height) return true;              // RoomTileBuffer is 0 below the 24 rows, and tile 0 is solid
     return !!(c && liveSolid()[ty * c.width + tx]);
   };
   const offscreen = (b) => b.x < 9 || b.x >= 248 || b.y < 0 || b.y >= 184;  // ChkShotBoundaries
@@ -7991,9 +7863,11 @@ function updatePlayerShots() {
 
     // The explosion animation (Small/MedExplosionLogic): frames at timer >= 0xA / >= 5 / else.
     if (b.status === 2) {
+      b.blast = false;
       if (--b.timer <= 0) playerShots.splice(i, 1);
       continue;
     }
+    if (b.status === 1) { explodeShot(b, type !== LAND_MINE); continue; }   // RocketExplode / MissileExplode / PBombExplode / MineExplode
 
     switch (type) {
       case HAND_GUN:
@@ -8002,8 +7876,7 @@ function updatePlayerShots() {
         if (b.yAlt != null) b.yAlt += b.vy;            // (ChkShotCollision + ChkShotCollisionA)
         const wall = b.yAlt != null ? (shotHits(b, b.y) && shotHits(b, b.yAlt))
                                     : solidAt(b.x, b.y);   // synthetic probes: point test
-        if (--b.range <= 0 || offscreen(b) || wall) { playerShots.splice(i, 1); break; }
-        if (hurtTargets(b, type, false)) playerShots.splice(i, 1);
+        if (--b.range <= 0 || offscreen(b) || wall) playerShots.splice(i, 1);
         break;
       }
       case GRENADE_LAUNCHER: {                         // MoveGrenade: the visual parabola
@@ -8015,24 +7888,19 @@ function updatePlayerShots() {
       }
       case ROCKET_LAUNCHER:
       case MISSILE: {                                  // RocketMove / ControlMissile
+        if (type === MISSILE && missileDirTrigger) steerMissile(missileDirTrigger);     // in the iteration of the launch too
         b.x += b.vx; b.y += b.vy; b.yAlt += b.vy;
-        // ChkEneHitByShot is an INDEPENDENT pass from the wall-collision move, so a missile steered
-        // into a wall-embedded target (the room-37/110 power switch, set in the wall tiles) hits it
-        // BEFORE detonating on the surrounding wall. Check the target first. (The switch was
-        // unreachable — the missile always blew up on the wall around it — issue #26.)
-        if (hurtTargets(b, type, false)) { explodeShot(b, true); break; }   // kills by contact -> damage + explode
-        if (shotHits(b, b.y) && shotHits(b, b.yAlt)) { explodeShot(b, true); break; }
+        // The wall ends the flight, but the missile still hits what is there in this iteration (hitEnemies): that is how it
+        // reaches the power switch in the wall of rooms 37 and 110. (#26)
+        if (shotHits(b, b.y) && shotHits(b, b.yAlt)) { b.status = 1; break; }
         if (offscreen(b)) { playerShots.splice(i, 1); break; }
         break;
       }
       case PLASTIC_BOMB: {                             // PBombTimer -> PBombExplode
-        if (--b.timer <= 0) explodeShot(b, true);
+        if (--b.timer <= 0) { b.status = 1; b.blast = true; }
         break;
       }
-      case LAND_MINE: {                                // MineDummy: armed until contact
-        if (hurtTargets(b, type, true)) explodeShot(b, false);   // any actor, a prisoner too
-        break;
-      }
+      // LAND_MINE: MineDummy, armed until contact (any actor, a prisoner too)
     }
   }
 }
@@ -8143,6 +8011,8 @@ function update() {
   // 3 frames instead of 2, from the end of his speech until he is gone (measured in a video of the original).
   if (lagTicks > 0) { lagTicks--; return; }
   tickCounter = (tickCounter + 1) & 0xff;   // TickCounter — bit 0 drives the red damage flash
+  // ControlsTrigger lasts one iteration: a button pressed while the game stands still does nothing afterwards.
+  if (gameState !== 'play') { fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null; }
   if (gameState === 'title') { titleTick(); return; }      // the boot sequence (GameStatus 0/1)
   if (gameState === 'menu') { menuTick(); return; }   // equipment menu open (GameMode 2/3): play paused
   if (gameState === 'text') { updateTextBox(); return; }   // GAME_MODE_TEXT_BOX: play is paused
@@ -8155,11 +8025,16 @@ function update() {
     // GS_DemoPlay (Banks0123.asm:10212) runs DemoControler every iteration, whatever the GameMode: the recorded
     // controls go on while the door opens.
     if (demoActive && (tickCounter & 1) === 0) { demoControlTick(); if (!demoActive) return; }
-    updateDoors();
+    if ((tickCounter & 1) === 0) updateDoors();
     if (!activeDoors.some((d) => d.opening && d.playerOpening)) gameState = 'play';   // SetDoorOpen -> resume
     return;
   }
-  if (gameState === 'capture') { captureTick(); return; }    // GameMode 0xB: the capture scene
+  if (gameState === 'capture') {                             // CaptureSceneLogic, then EnemiesLogic: the others go on
+    captureTick();
+    if (gameState !== 'play' && (tickCounter & 1) === 0) enemiesLogic();      // not when he is in the cell
+    return;
+  }    // GameMode 0xB: the capture scene
+  if (gameState === 'madnarlate') { madnarLateTick(); return; }
   if (gameState === 'lorry') { lorryTick(); return; }        // GameMode 5: the moving lorry
   if (gameState === 'ending') { endingTick(); return; }      // EndingLogic: the escape cinematic
   // GS_GameOver: its own GameStatus (PlayModeLogic does NOT run — no incoming-call cycle here). Wait
@@ -8174,27 +8049,33 @@ function update() {
   // values — so the tick is gated to every other 60Hz frame, not halved per-tick.
   if (gameState === 'intro') { if ((tickCounter & 1) === 0) introTick(); return; }
   if ((tickCounter & 1) === 0 && midBosses.some((b) => b.kind === 'ft' && b.dying == null)) lagTicks = 1;
-  chkIncomingCall();   // PlayModeLogic (Banks0123.asm:12162) runs the call cycle BEFORE the dead
-                       // dispatch — it keeps ticking while Snake dies, pauses in menus/text.
-  // Attract demo (GS_DemoPlay): replay the recorded controls at the ROM iteration rate before the
-  // control dispatch reads them; demoControlTick may end the demo (0xFF) -> back to the title.
-  if (demoActive && (tickCounter & 1) === 0) { demoControlTick(); if (!demoActive) return; }
-  // Dead = control mode 3 (Dead/DeadLogic): input is inert; count down, then restart the slice.
   if (gameState === 'dead') {
     if (demoActive) { endDemo(); return; }       // Snake died mid-demo -> abort to the title
     if (--deadTimer <= 0) enterGameOver();        // DeadLogicEnd -> GS_GameOver (the GAME OVER screen)
+    if ((tickCounter & 1) === 0) chkIncomingCall();
     return;
   }
+  // The game runs at 30 iterations a second: InterruptTick does the work of one iteration in two frames. So all of
+  // PlayModeLogic runs on the first frame of the two, and the second frame only draws (see inBetween).
+  if ((tickCounter & 1) !== 0) return;
+  playIteration();
+}
 
-  chkEraseAlertSign();    // EnemiesLogic (:12613) runs it before the actors
-  flushRoomEntryInit();   // SetupEnemyRoom, now that Snake sits at the room's entry point (#113)
-  updateDoors();   // advance door open animations + refresh the enter latch
-  // DamageDelayTimer: PlayModeLogic decrements it once per ROM ITERATION (Banks0123.asm:12154), not per
-  // 60Hz tick, so the 20h after a hit last 64 ticks (audit-gap-analysis.md, failure mode 5).
-  if (snake.invulnTimer > 0 && (tickCounter & 1) === 0) snake.invulnTimer--;
-
+// PlayModeLogic (Banks0123.asm:12148), in its own order.
+function playIteration() {
+  markPositions();
+  chkAlarmEnd();
+  if (snake.invulnTimer > 0) snake.invulnTimer--;      // DamageDelayTimer
+  chkIncomingCall();
+  // Attract demo (GS_DemoPlay): the recorded controls. The demo may end here (0FFh) -> back to the title.
+  if (demoActive) { demoControlTick(); if (!demoActive) return; }
+  destructTick();       // DecNukeTimer (the self-destruct countdown)
+  if (gameState !== 'play') return;
+  flushRoomEntryInit(); // SetupEnemyRoom, now that Snake sits at the room's entry point (#113)
+  pendingExit = null; punchNow = false;
+  if (selectedWeapon === GRENADE_LAUNCHER && currentRoom !== 204) targetSprite = true;      // SetGrenaTargetSpr
+  const room = currentRoom;
   // PlayerControlLogic: dispatch on the player's control mode (Banks0123.asm; CONTROL_* Enums.asm).
-  // NORMAL (walk) and PUNCH are implemented here; ladder/water/box modes plug in as later branches.
   if (mgBlast != null) punchQueued = false;                 // Metal Gear is exploding: no player control
   else switch (snake.controlMod) {
     case CONTROL_PUNCH:        punchControl(); break;     // PunchLogic
@@ -8205,20 +8086,62 @@ function update() {
     case CONTROL_LADDER_CLIMB: laddersClimb(); break;     // LaddersClimb
     default:                   normalControl(); break;    // NormalCtrl
   }
-
-  chkWeaponShot();      // ChkWeaponShot runs in the play loop (fires/places the selected weapon)
-  chkGasRooms();        // ChkGasRooms runs in CommonLogic (gas drains without the mask)
+  ladderDirTrigger = null; punchQueued = false;      // ControlsTrigger lasts one iteration. (#52/#64)
+  if (currentRoom !== room || (gameState !== 'play' && gameState !== 'dead')) { fireQueued = false; takePendingCheckpoint(); return; }
+  chkWeaponShot();      // ChkWeaponShot (fires/places the selected weapon)
+  movePlayerShots();    // PlayerShotsLogic
+  missileDirTrigger = null;
+  enemiesLogic();
+  // CommonLogic (logic/common.asm)
+  if (gameState === 'dead') return;
+  hitEnemies();         // ChkPlayerShots
+  chkTouchEnemies();
+  chkOnBridge();        // ChkOnBridge: the fall
+  if (currentRoom !== room) return;
+  chkElectricFloor();
+  chkGasRooms();        // the gas drains without the mask
+  if (gameState === 'dead') return;                    // that killed him
+  chkDoors();
+  if (currentRoom !== room) return;
+  // A door opened by walking/punching into it pauses the world while it erases (GAME_MODE_OPEN_DOOR). (#105)
+  if (gameState === 'play' && activeDoors.some((d) => d.opening && d.playerOpening)) gameState = 'opendoor';
+  chkTakeItems();
+  if (gameState === 'play') chkCaptured();        // the capture trigger follows the item checks
+  // Poison: every 40h iterations. The caller's `ld b,1` is lost: DecrementLife_4 starts with `ld b,4`.
+  if (poisoned && (tickCounter & 0x7F) === 0) {
+    snake.life = Math.max(0, snake.life - 4);
+    if (snake.life === 0) { enterDead(); return; }
+  }
+  // GAME_MODE_NEXT_ROOM: the other room is there in the next iteration.
+  if (pendingExit && gameState === 'play') { const [dir, to] = pendingExit; pendingExit = null; nextRoomTick = 1; transition(dir, to); nextRoomTick = 0; }
+  takePendingCheckpoint();   // snapshot once the entry position has settled (StoreGameStat)
+}
+// EnemiesLogic (Banks0123.asm:12612): the 16 places of EnemyList in order. Whoever gets a later place than the actor that
+// added him, acts in the same iteration already; whoever gets an earlier one, in the next.
+// DrawAlertSign ends with one `pop hl` too many. After GuardElevSetAlert, which was jumped to, that is the way back to
+// EnemiesLogicLoop: the enemies in the later places miss this iteration.
+let skipPlaces = false;
+function enemiesLogic() {
+  chkEraseAlertSign();
+  respawnTick();        // ChkRespawnEnemy (alert reinforcements)
+  try {
+    skipPlaces = false;
+    for (placeNow = 0; placeNow < 16 && !skipPlaces; placeNow++) runPlace();
+  } finally { placeNow = -1; }
+}
+function runPlace() {
+  for (const e of extraActors) if (REMOVED_LATER.has(e.id) && e.slot === placeNow) e.gone = true;
+  updateGuard();        // the guards; before elevReliefTick, whose guards become normal ones in their own place
+  bridgeTick();         // BridgeLogic
+  mineTick();
+  mgBlastTick();        // Metal Gear's destruction (room 118)
   scorpionTick();       // ScorpionLogic (the desert rooms)
-  mineTick();           // InitMines contact (the buried mine fields)
   shellSpawnerTick();   // SpawnTankShell (the desert barrage)
   desertSecurityTick(); // DesertSecurityLogic (room 69 uniform door)
   elevReliefTick();     // SpawnGuardElev (room 3 relieve ceremony)
   gasCloudTick();       // GasLogic (ambience)
   barrelTick();         // RollingBarrelLogic
   powerSwitchTick();    // the destructible switch gates the electric floor
-  chkElectricFloor();   // ChkElectricFloor (CommonLogic)
-  respawnTick();        // ChkRespawnEnemy (alert reinforcements)
-  bridgeTick();         // BridgeLogic + ChkOnBridge (the roof walkways + the fall)
   jetpackTick();        // the jetpack guards (descend/takeoff/hover/snipe)
   dogTick();            // DogLogic (room 207)
   duckTick();           // CowardDuckLogic (room 193)
@@ -8227,56 +8150,37 @@ function update() {
   hindDTick();          // Hind D (room 50)
   bigBossTick();        // Big Boss (room 119)
   fakeMadnarTick();     // the room-189 trap
-  destructTick();       // DecNukeTimer (the self-destruct countdown)
-  mgBlastTick();        // Metal Gear's destruction (room 118); DecNukeTimer runs before the enemies
-  // Poison (GS_Playing, Banks0123.asm:12197-12206): `TickCounter & 3Fh == 0` -> DecrementLife 1,
-  // i.e. 1 life every 0x40 ITERATIONS = 128 ticks here, hence mask 0x7F. Poison lives in the SAME
-  // PlayModeLogic loop as the i-frame timer, at exactly 2x its interval (0x40 to 0x20 iterations).
-  // #29 once kept that ratio by halving this one; the wrong half was the i-frame timer. (0.11.13)
-  if (poisoned && (tickCounter & 0x7F) === 0) {
-    snake.life = Math.max(0, snake.life - 1);
-    if (snake.life === 0) { enterDead(); return; }
+  cameraTick();         // CameraLogic / LaserCameraLogic + the live laser shots
+  movingLasersTick();   // DrawMovingLasers (room 72's cycling patterns)
+  bossTick();           // MachGunKidLogic (room 20)
+  pitfallTick();        // PitfallLogic + ChkSayHelpMe (room 166's traps)
+  updatePrisoner();     // PrisonerLogic
+  updateBullets();
+}
+
+// The original draws an iteration once, for two frames; here Snake and the guards are drawn half-way on the first of
+// them, so they glide. Only the drawing does this: their position is the ROM's.
+let pendingExit = null;             // ChkExitRoom: [direction, room], carried out at the end of the iteration
+let marks = [];
+function markPositions() { marks = [snake, ...guards].map((o) => ({ o, x0: o.x, y0: o.y, x1: null, y1: null })); }
+function inBetween(drawIt) {
+  if (gameState !== 'play' || (tickCounter & 1) !== 0) { drawIt(); return; }
+  const back = [];
+  for (const m of marks) {
+    if (m.x1 === null) { m.x1 = m.o.x; m.y1 = m.o.y; }
+    const { o, x0, y0, x1, y1 } = m;
+    if (o.x !== x1 || o.y !== y1 || Math.abs(x1 - x0) > 4 || Math.abs(y1 - y0) > 4) continue;
+    if (x0 !== x1 || y0 !== y1) { back.push(m); o.x = (x0 + x1) / 2; o.y = (y0 + y1) / 2; }
   }
-  chkTakeItems();       // ChkTakeItems runs in the player phase (logic/common.asm) after the move
-  chkCaptured();        // the capture trigger follows the item checks (CommonLogic :26)
-  if (gameState !== 'play') return;   // captured this frame: the scene takes over
-  // ChkDoors (CommonLogic) covers the punch-opened locks once per ROM iteration (10 / 15): gating to
-  // even ticks keeps the wall-life cost at 8 per punch now that PUNCH lasts 16 ticks.
-  if ((tickCounter & 1) === 0) chkPunchOpenDoors();
-  // A door opened by walking/punching into it pauses the world while it erases (GAME_MODE_OPEN_DOOR). (#105)
-  if (activeDoors.some((d) => d.opening && d.playerOpening)) { gameState = 'opendoor'; return; }
-  chkTouchLasers();     // ChkTouchEnemies covers the laser beams (ID_LASER) every frame
-  if ((tickCounter & 1) !== 0) {      // the actor phase runs on ROM iterations
-    cameraTick();       // CameraLogic / LaserCameraLogic + the live laser shots
-    movingLasersTick(); // DrawMovingLasers (room 72's cycling patterns)
-    bossTick();         // MachGunKidLogic (room 20)
-    pitfallTick();      // PitfallLogic + ChkSayHelpMe (room 166's traps)
-  }
-  chkTouchGuard();      // ChkTouchEnemies runs in the player phase: sets the touched flag + damage
-  chkAlarmEnd();        // PlayModeLogic calls ChkAlarmEnd first: clear the alarm when its conditions are met
-  updateGuard();        // guard patrols / detects / chases after Snake's move this tick (reads touched)
-  updatePrisoner();     // prisoner idles / rescues on touch / dies to gunfire (PrisonerLogic)
-  updateBullets();      // advance guard bullets (may damage Snake)
-  // PlayerShotsLogic runs in ROM ITERATIONS (~30Hz; the shot speeds ±5/±6, the fuses 0x18/
-  // 0x30 and the explosion frames are literal per-iteration values — ticking them at 60Hz
-  // doubled every projectile's speed and halved every fuse; user-reported on the rockets
-  // and missiles).
-  if ((tickCounter & 1) === 0) updatePlayerShots();
-  takePendingCheckpoint();   // snapshot once the entry position has settled (StoreGameStat)
-  // ControlsTrigger is rebuilt from the input EDGE every iteration, so an unconsumed trigger does
-  // not survive into the next one. Clearing here keeps these latches true one-frame edges —
-  // otherwise a stale 'up' from seconds ago would mount the next ladder you walked onto. (#52/#64)
-  missileDirTrigger = null;
-  ladderDirTrigger = null;
+  try { drawIt(); } finally { for (const m of back) { m.o.x = m.x1; m.o.y = m.y1; } }
 }
 
 // PunchLogic (control mode 1): hold the punch frame, then return to walk. Presses are ignored
 // mid-punch. (Behaviour unchanged from the previous inline punch-lockout branch.)
 function punchControl() {
-  if (punchQueued) tryPunchGuard();    // ChkTouchEnemy reads the button itself: a new press tests the reach again
-  punchQueued = false;
-  fireQueued = false;                  // can't fire mid-punch
-  if (--snake.punchTimer <= 0) { snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL; }
+  const pressed = punchQueued; punchQueued = false;                 // firing goes on as usual: ChkWeaponShot does not look at the control mode
+  if (--snake.punchTimer <= 0) { snake.state = 'idle'; snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; }
+  else if (pressed) punchNow = true;   // ChkTouchEnemy reads the button and the pose itself: a new press tests the reach again
 }
 
 // ChkWater (NormalCtrl): in a water room, the tile under Snake sets shallow (anim 2) / deep
@@ -8308,6 +8212,9 @@ function chkWater() {
   // Deep water without the oxygen tank drains life (SetInWaterMode3 -> DecrementLife_C): lose
   // DEEP_WATER_DRAIN every DEEP_WATER_DELAY frames, gated by the shared damage-delay (invuln)
   // timer — which also makes Snake blink (drawn red while hurting).
+  // SetSprDeepWater changes the sprite every fourth iteration, so at first he still shows, and is seen, as he was.
+  if (kind !== 'deep') { snake.underWater = false; snake.deepWait = snake.state === 'walk' ? snake.animTimer : 0; }
+  else if (++snake.deepWait >= 4) { snake.deepWait = 0; snake.underWater = true; }
   deepWaterDraining = snake.anim === ANIM_DEEP_WATER && !hasScubaTank();
   if (deepWaterDraining && snake.invulnTimer === 0) {
     snake.invulnTimer = DEEP_WATER_DELAY;
@@ -8337,21 +8244,21 @@ function normalControl() {
   // The test is on the shot's ID, so it also holds during the explosion.
   if (playerShots.some((s) => s.type === MISSILE)) {
     // ControlMissile (missile.asm:112-132) reads ControlsTrigger — the missile re-aims only on a
-    // FRESH direction press, not on the held direction. (#64)
-    const dir = missileDirTrigger; missileDirTrigger = null;
-    if (dir) steerMissile(dir);
+    // FRESH direction press, not on the held direction (movePlayerShots). (#64)
     punchQueued = false;                            // `ret z` before AnimatePlayer: the sprite stays as it is
     return;
   }
   chkWater();   // set the water animation from the tile under Snake (NormalCtrl calls ChkWater)
+  if (gameState === 'dead') return;                 // he has drowned: `cp CONTROL_DEAD / jp z,AnimatePlayer`
   const wind = chkRoofAirFlow();
   if (wind && snake.controlMod === CONTROL_AIRFLOW) return;
   // Cardboard box (NormalCtrl): on land (not in water), show the box when it is the selected item,
   // else normal walk. Water keeps its animation (set by chkWater); punch overrides below; death is
   // handled separately. Box movement is identical to walking — it is only a sprite/flag.
-  if (snake.anim !== ANIM_WATER && snake.anim !== ANIM_DEEP_WATER) {
-    snake.anim = (selectedItem === SELECTED_BOX) ? ANIM_BOX : ANIM_NORMAL;
-  }
+  // The box is set or taken off at the end of the iteration, so chkPunch still sees the pose of the iteration before.
+  const showBox = () => {
+    if (snake.anim !== ANIM_WATER && snake.anim !== ANIM_DEEP_WATER) snake.anim = (selectedItem === SELECTED_BOX) ? ANIM_BOX : ANIM_NORMAL;
+  };
   if (punchQueued) {
     punchQueued = false;           // ControlsTrigger is per-frame: the press is consumed either way
     // chkPunch (Banks0123.asm:8939): can't punch in water, deep water, or inside the box
@@ -8373,7 +8280,7 @@ function normalControl() {
       const pd = DELTA[snake.dir];
       if (blocked(snake.x + pd.dx * 2, snake.y + pd.dy * 2, snake.dir, true))
         playBuf(assets.punchWallBuf);            // SFX 9 "punch wall" (#108)
-      tryPunchGuard();
+      punchNow = true;                 // ChkTouchEnemies looks at the button and at the punching pose
       return;
     }
   }
@@ -8381,37 +8288,35 @@ function normalControl() {
   const dir = currentDir();
   if (dir) {
     snake.dir = dir;
-    const { dx, dy } = DELTA[dir];
-    const nx = snake.x + dx * SPEED;
-    const ny = snake.y + (wind ? 0 : dy * SPEED);   // UpdatePlayerSpd: no Y speed while he braces against the wind
-
-    // Pushing into a closed door opens it — but only if its lock allows (ChkOpenDoor). The step is
-    // blocked by the door's footprint either way (a locked door stays shut).
-    const closed = closedDoorBlocking(nx, ny, dir);
-    if (closed) {
-      if (canOpenDoor(closed)) { openDoor(closed); closed.playerOpening = true; }   // ChkDoors2 -> GAME_MODE_OPEN_DOOR (#105)
-    } else {
-      // Can Snake leave through this edge here? Needs a connected neighbor and an
-      // open boundary tile (doorway) at his position.
-      const exit = neighbor(dir);
-      const canCross = exit != null && edgeDoorOpen(dir, snake.x, snake.y);
-
-      if (!blocked(nx, ny, dir, canCross)) {
-        if (canCross && crossesEdge(dir, nx, ny)) {   // ChkExitRoom edge reached -> change room
-          transition(dir, exit);        // hard cut to the neighbor room
-        } else {
-          snake.x = Math.max(0, Math.min(VIEW_W - 1, nx));
-          snake.y = Math.max(0, Math.min(VIEW_H - 1, ny));
-          maybeEnterDoor();             // walked into an open door -> its destination
-        }
-      }
-    }
+    // UpdatePlayerSpd: no Y speed while he braces against the wind
+    snake.stopped = !movePlayer(DELTA[dir].dx * SPEED, wind ? 0 : DELTA[dir].dy * SPEED);
+    if (!snake.stopped) chkExitRoom();
     // Walk animation advances whether or not a wall blocks the step.
     snake.state = 'walk';
     stepWalkAnim();
   } else {
     snake.state = 'idle';
     stopWalkAnim();
+  }
+  showBox();
+}
+// ChkPlayerColl: he takes the whole step or none of it.
+function movePlayer(dx, dy) {
+  if (blocked(snake.x + dx, snake.y + dy, snake.dir)) return false;
+  snake.x += dx; snake.y += dy;
+  return true;
+}
+// ChkExitRoom: X first, then Y.
+function chkExitRoom() {
+  for (const dir of ['left', 'right', 'up', 'down']) {
+    if (!crossesEdge(dir, snake.x, snake.y)) continue;
+    const to = neighbor(dir);
+    if (to != null) pendingExit = [dir, to];
+    else {                              // no room there: only a gap in the data can bring him here
+      snake.x = Math.max(EXIT_LEFT_X, Math.min(EXIT_RIGHT_X - 1, snake.x));
+      snake.y = Math.max(EXIT_UP_Y, Math.min(EXIT_DOWN_Y - 1, snake.y));
+    }
+    return;
   }
 }
 
@@ -8429,8 +8334,7 @@ function laddersWalk() {
   const dir = currentDir();
   if (dir === 'left' || dir === 'right') {
     snake.dir = dir;
-    const nx = snake.x + DELTA[dir].dx * SPEED;
-    if (!blocked(nx, snake.y, dir)) snake.x = Math.max(0, Math.min(VIEW_W - 1, nx));
+    if (movePlayer(DELTA[dir].dx * SPEED, 0)) chkExitRoom();
     snake.state = 'walk';
     stepWalkAnim();
   } else {
@@ -8461,7 +8365,7 @@ function laddersClimb() {
   const dir = currentDir();
   if (dir === 'up' || dir === 'down') {
     snake.dir = dir;
-    snake.y += DELTA[dir].dy * LADDER_CLIMB_SPEED;
+    movePlayer(0, DELTA[dir].dy * LADDER_CLIMB_SPEED);
     snake.state = 'walk';
     stepWalkAnim();
   } else {
@@ -9589,7 +9493,7 @@ function loop(now) {
   const t0 = devPerf ? performance.now() : 0;
   while (acc >= TICK_MS) { update(); acc -= TICK_MS; ticks++; }
   const t1 = devPerf ? performance.now() : 0;
-  draw();
+  inBetween(draw);
   drawRoomHud();                                   // ?showroom / F2
   if (devPerf) { perfSample(now, t1 - t0, performance.now() - t1, ticks); drawPerfHud(); }
   requestAnimationFrame(loop);

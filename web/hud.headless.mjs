@@ -264,7 +264,7 @@ const test = `
       snake.x = 0x80; snake.y = 0x80; snake.life = 40; snake.invulnTimer = 0; selectedItem = 0;
       bullets.length = 0;
       bullets.push({ x: 0x80 + dx, y: 0x80 + dy, vx: 0, vy: 0, tiles: false, dmg: 4, srcId });
-      updateBullets();
+      updateBullets(); chkTouchEnemies();
       return snake.life < 40;
     };
     // Row 9 = (10h,0Ch,0,8): the box reaches from 27 to 5 px above the feet. A video of the original shows guards

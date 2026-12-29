@@ -1319,6 +1319,8 @@ internal static class Program
         // backs in room 5, ids 101/109/113 = 0x8A/0x8B); anything else starts closed.
         byte[] doorLogic = data.Asm.Bytes("IdDoorsLogic");
         int LockOf(int id) => (id - 1 >= 0 && id - 1 < doorLogic.Length) ? (doorLogic[id - 1] & 0x1F) : 0;
+        // Bits 7-6 = 01b: SetDoorOpen does not note it in DoorOpenArray, so it is closed again in the next visit (lifts, cells...).
+        bool AgainOf(int id) => id - 1 >= 0 && id - 1 < doorLogic.Length && (doorLogic[id - 1] & 0xC0) == 0x40;
         bool OpenOf(int id) => id - 1 >= 0 && id - 1 < doorLogic.Length && (doorLogic[id - 1] & 0xC0) == 0x80;
 
         var usedTypes = new SortedSet<int>();
@@ -1348,6 +1350,7 @@ internal static class Program
                 sb.Append("{\"id\":").Append(d.Id).Append(",\"type\":").Append(d.Type)
                   .Append(",\"lock\":").Append(LockOf(d.Id));
                 if (OpenOf(d.Id)) sb.Append(",\"open\":true");
+                if (AgainOf(d.Id)) sb.Append(",\"closes\":true");
                 sb.Append(",\"x\":").Append(d.X).Append(",\"y\":").Append(d.Y)
                   .Append(",\"dest\":").Append(d.Dest)
                   .Append(",\"pal\":").Append(data.PaletteId(room)).Append('}');   // IdsRoomPal: picks door-gfx byPal

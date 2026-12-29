@@ -41,7 +41,8 @@ export function portGameMode(g) {
     case 'binoculars': return 8;
     case 'dead': case 'gameover': return 9;
     case 'text': return 0x0A;
-    case 'captured': return 0x0B;
+    case 'capture': return 0x0B;
+    case 'madnarlate': return 0x0C;
     default: return -1;           // a port state with no GameMode equivalent (title, ending...)
   }
 }

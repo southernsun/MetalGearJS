@@ -33,7 +33,8 @@ export function autoSyncFrame(rom) {
 
 // Load the real game.js in a vm sandbox whose fetch() reads web/ from disk, so the REAL
 // loadAssets() runs: real collision, doors, actors, texts — nothing hand-wired.
-export async function loadPort() {
+const fileCache = new Map();
+export async function loadPort({ random } = {}) {
   // A do-nothing 2D context: the trace never draws, but some setup paths touch pixel data.
   const ctx2d = new Proxy({ getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(0), width: w, height: h }),
                             measureText: () => ({ width: 0 }) },
@@ -42,7 +43,7 @@ export async function loadPort() {
                       style: {}, blur() {}, width: 0, height: 0, textContent: '' });
   const sandbox = {
     console: { log() {}, warn() {}, error: console.error },
-    Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, Promise, isNaN, parseInt, parseFloat,
+    Math: random ? Object.create(Math, { random: { value: random, writable: true } }) : Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, Promise, isNaN, parseInt, parseFloat,
     Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Float32Array, setTimeout, clearTimeout,
     requestAnimationFrame: () => 0,
     document: { getElementById: () => el(), createElement: () => el(), addEventListener() {}, hidden: false, body: el() },
@@ -52,8 +53,9 @@ export async function loadPort() {
     performance: { now: () => 0 },
     fetch: (src) => Promise.resolve().then(() => {
       const f = path.join(webDir, String(src).split('?')[0]);
-      if (!fs.existsSync(f)) return { ok: false, status: 404, json: async () => null };
-      const text = fs.readFileSync(f, 'utf8');
+      if (!fileCache.has(f)) fileCache.set(f, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
+      const text = fileCache.get(f);
+      if (text == null) return { ok: false, status: 404, json: async () => null };
       return { ok: true, status: 200, json: async () => JSON.parse(text), text: async () => text };
     }),
     Image: class { constructor() { this.width = 0; this.height = 0; }

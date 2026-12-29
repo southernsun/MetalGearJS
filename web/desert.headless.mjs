@@ -85,7 +85,7 @@ const test = `
   // --- the sting: POISON, no direct damage (ChkScorpion skips TouchPlayer) ---
   buildScorpions(208); const s3=scorpions[0]; s3.x=100; s3.y=100; s3.status=2; s3.wait=99;
   snake.x=104; snake.y=104; snake.life=24; poisoned=false;
-  tickCounter=0; iter(1);
+  chkTouchEnemies();
   __check('a sting poisons without direct damage', poisoned===true && snake.life===24);
 
   // --- the drain: 1 life every 0x40 ticks in the play loop (#29) ---
@@ -93,7 +93,7 @@ const test = `
   doorsData={}; activeDoors=[]; itemsData={}; buildRoomItems(0);
   snake.life=24; snake.invulnTimer=0; poisoned=true; gameState='play';
   tickCounter=0; for (let i=0;i<0x100;i++) update();   // fires at tick 64/128/192/0 -> 4 drains
-  __check('#29 poison drains 2 life over 0x100 ticks (1 per 0x40 iterations = 0x80 ticks)', snake.life===22, 'life='+snake.life);
+  __check('#29 poison drains 8 life over 0x100 ticks: 4 (the ld b,1 is lost) per 0x40 iterations = 0x80 ticks', snake.life===16, 'life='+snake.life);
 
   // #97: entering room 69 issues an unconditional StopAlert so the uniform/"Come in" door flow can run
   alertMode=true; redAlertFlag=true; roomAlert=42; previousRoom=10; buildDesertSecurity(69);
@@ -122,7 +122,7 @@ const test = `
 
   // --- lock 12 (ChkDesertDoorBuild2) + lock 13 (ChkCompassDoor) ---
   snake.anim = ANIM_NORMAL;
-  const door12 = { lock:12, type:2 }, door13 = { lock:13, type:1 };
+  const door12 = { lock:12, type:2, rect:{x:0,y:0,w:256,h:192} }, door13 = { lock:13, type:1, rect:{x:0,y:0,w:256,h:192} };
   currentRoom=73; snake.dir='down';
   __check('lock 12 from inside room 73: walking south opens', canOpenDoor(door12)===true);
   snake.dir='up';

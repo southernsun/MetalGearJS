@@ -36,7 +36,7 @@ const test = `
   rooms.set(173, { img:null, collision:C() }); rooms.set(104, { img:null, collision:C() });
   rooms.set(5, { img:null, collision:C() });
   manifest={start:173};
-  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+1)&0xff; fn(); tickCounter=(tickCounter+1)&0xff; fn(); } };
+  const iter2 = (fn, n) => { for (let i=0;i<(n||1);i++) { tickCounter=(tickCounter+2)&0xfe; fn(); chkTouchEnemies(); } };   // one ROM iteration: EnemiesLogic, then ChkTouchEnemies
 
   // ==== The ride ====
   lorryTextDone=false;
@@ -65,13 +65,13 @@ const test = `
     'n='+guards.length);
   const sh=guards[0]; snake.x=sh.x; snake.y=sh.y+0x40;
   // LorryShooterWalkOut (status 2): walks down a step, then stops, faces the player and shoots.
-  sh.lorryStat=2; sh.lorrySpeedY=2; sh.lorryWait=1; sh.lorryHidden=false; bullets.length=0; const y0=sh.y;
-  iter2(()=>lorryShooterLogic(sh),1);
+  sh.lorryStat=2; sh.vy=2; sh.moving=true; sh.lorryWait=2; sh.lorryHidden=false; bullets.length=0; const y0=sh.y;
+  iter2(()=>lorryShooterLogic(sh),2);
   __check('LorryShooterWalkOut: moves down, then stops and shoots', sh.y>y0 && sh.lorryStat===3 && bullets.length>0,
     'y0='+y0+' y='+sh.y+' st='+sh.lorryStat);
   // WaitOut (3) -> WalkIn (4, heads up)
   sh.lorryWait=1; iter2(()=>lorryShooterLogic(sh),1);
-  __check('LorryShooterWaitOut -> WalkIn (heads back up at -2)', sh.lorryStat===4 && sh.lorrySpeedY===-2);
+  __check('LorryShooterWaitOut -> WalkIn (heads back up at -2)', sh.lorryStat===4 && sh.vy===-2);
   // WalkIn (4) -> hidden think (0)
   sh.lorryWait=1; iter2(()=>lorryShooterLogic(sh),1);
   __check('LorryShooterWalkIn ends HIDDEN in the think state', sh.lorryStat===0 && sh.lorryHidden===true);

@@ -178,7 +178,7 @@ const test = `
     radioLedCnt === 12 && introStatus === 7 && textBox && textBox.id === 2
       && textReturnState === 'intro' && introRadio === true);
   let dguard = 0;
-  while (textBox && dguard++ < 10) { textBox.grow = 99; dismissText(); }
+  while (textBox && dguard++ < 10) { textBox.grow = 99; textBox.hold = 0; dismissText(); }
   until(() => introStatus === 8, 4);
   __check('the briefing closes: ExitRadio, the swim right begins (cnt 0x28)',
     gameState === 'intro' && introRadio === false && introStatus === 8);

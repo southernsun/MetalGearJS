@@ -43,7 +43,7 @@ const test = `;(function () {
   };
   const hold = (d) => { held.clear(); dirRecency.length = 0; if (d) { held.add('dir:' + d); pushRecency(d); } };
   const step = () => { tickCounter = (tickCounter + 1) & 0xFF; };
-  const ticksWhile = (cond, f, max = 2000) => { let n = 0; while (cond() && n < max) { step(); f(); n++; } return n; };
+  const ticksWhile = (cond, f, max = 2000) => { let n = 0; while (cond() && n < max) { step(); if ((tickCounter & 1) === 0) f(); n++; } return n; };
 
   // #3 the sleepy guard says so
   enter(138); { const g = guards[0]; g.awakeTimer = 1; step(); step(); updateGuardOne(g);
@@ -59,7 +59,7 @@ const test = `;(function () {
 
   // #8 the lorry guard patrols at normal guard speed (GuardLorryWalk -> GuardLogic), every tick
   enter(5); { const g = guards.find((q) => q.lorry); ticksWhile(() => g.lorryStat !== 2, () => updateGuardOne(g));
-    let moved = 0; for (let i = 0; i < 20; i++) { const x = g.x, y = g.y; step(); updateGuardOne(g); moved += Math.abs(g.x - x) + Math.abs(g.y - y); }
+    let moved = 0; for (let i = 0; i < 20; i++) { const x = g.x, y = g.y; step(); if ((tickCounter & 1) === 0) updateGuardOne(g); moved += Math.abs(g.x - x) + Math.abs(g.y - y); }
     C('#8 lorry guard walks 0.5 px per tick on patrol', g.lorryStat === 2 && Math.abs(moved - 10) < 1.01, 'moved=' + moved); }
 
   // #11/#18 first facing = spawn towards path point 0 (GetPathPoint -> SetDirToPoint)
@@ -68,7 +68,7 @@ const test = `;(function () {
 
   // #13 a text cannot swallow the death countdown
   enter(128); enterDead(); setText(33, 2);
-  { const n = ticksWhile(() => gameState === 'dead', update, 400);
+  { let n = 0; while (gameState === 'dead' && n < 400) { update(); n++; }
     C('#13 dying always reaches GAME OVER, even if a text is triggered', gameState === 'gameover' && n <= 128, gameState + ' ' + n); }
 
   // #15/#149 Zzz: placed from the ROM offset tables relative to the guard sprite, one frame per 16 iterations
@@ -79,7 +79,7 @@ const test = `;(function () {
     // sign = guard actor + (0, -23h) + SprOffsets19 (-8,-16); guard sprite = guard actor + SprOffsets1 (-27,-8)
     C('#149 the Zzz is 8 px left of and 16 px above the guard sprite', !!d && !!b && d[6] - b[6] === -16 - -8 && d[7] - b[7] === -0x23 - 8 - -27, d && b && [d[6] - b[6], d[7] - b[7]].join());
     const f = g.zzzFrame; g.zzzTimer = 0; let n = 0; while (g.zzzFrame === f && n < 99) { animateZzz(g); n++; }
-    C('#15 a Zzz frame lasts 16 iterations = 32 ticks', n === 32, 'n=' + n); }
+    C('#15 a Zzz frame lasts 16 iterations', n === 16, 'n=' + n); }
 
   // Actor sprites sit at the ROM's shared offsets (idxSprOffsets, actorspriteattr.asm:549), not at a guessed anchor
   { const G = __A('guard.json'), P = __A('prisoner.json'), M = __A('mgk.json'), S = __A('sgunner.json'), B = __A('bigboss.json');
@@ -110,21 +110,21 @@ const test = `;(function () {
       g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', alertSign.y === 0);
       enter(4); alertSign = null; raiseAlarm(4, false, 0x5A); C('gunfire raises the alarm without a !', alertMode && !alertSign); } }
   // Touching a camera: GuardSetAlarm draws the ! and takes the room's alert level, with the red alert music
-  { enter(14); alertSign = null; const c = { x: 100, y: 100, dir: 1, life: 1, status: 0, wait: 99, moving: false }; cameras = [c];
-    snake.x = 100; snake.y = 100; snake.invulnTimer = 9; tickCounter = 0; cameraTick();
+  { enter(14); alertSign = null; const c = { x: 100, y: 100, dir: 1, life: 1, status: 0, wait: 99, moving: false, walk: { x: 100, y: 100 } }; cameras = [c];
+    snake.x = 100; snake.y = 100; snake.invulnTimer = 9; tickCounter = 0; chkTouchEnemies(); cameraTick(); cameraTick();
     C('touching a camera: ! beside it, red music, the room decides red or not', alertSign && alertSign.x === 104 && alertSign.y === 72 && c.status === 2 && redAlertMusic && redAlertFlag === redAlertBit(14), JSON.stringify(alertSign)); cameras = []; alertSign = null; }
   // Walk start, measured frame by frame in a video of the original and in SetSprIdle/SetSprWalk2
   { enter(1); guards.length = 0; selectedWeapon = 0; snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL; snake.x = 56; snake.y = 176; snake.dir = 'up'; normalControl();
-    held.add('dir:up'); dirRecency.push('up'); const keys = []; for (let i = 0; i < 46; i++) { normalControl(); keys.push(playerSpriteKey()); }
+    held.add('dir:up'); dirRecency.push('up'); const keys = []; for (let i = 0; i < 23; i++) { normalControl(); keys.push(playerSpriteKey()); }
     const run = (k, a, b) => keys.slice(a, b).every((q) => q === 'up-' + k);
-    C('Snake keeps the standing frame for 8 ticks, then 12 per walk frame', run('idle', 0, 8) && run('walk1', 8, 20) && run('walk2', 20, 32) && run('walk1', 32, 44), keys.join());
+    C('Snake keeps the standing frame for 4 iterations (8 ticks), then 6 (12) per walk frame', run('idle', 0, 4) && run('walk1', 4, 10) && run('walk2', 10, 16) && run('walk1', 16, 22), keys.join());
     { const a = snake.anim, p = snake.walkPhase; snake.anim = ANIM_LADDER; const k = [2, 0, 1].map((v) => { snake.walkPhase = v; return playerSpriteKey(); }); snake.anim = a; snake.walkPhase = p;
       C('ladder: the first step already changes the climbing frame', k.join() === 'ladder-1,ladder-2,ladder-1', k.join()); }
     held.clear(); dirRecency.length = 0; normalControl(); C('...and stops on the standing frame', playerSpriteKey() === 'up-idle'); }
   // Path points (ChkReachPoint): in a video of the original, room 2's guard shows X 71 72 73 73 74 at the point X = 72
-  { enter(4); guards.length = 0; const walk = (path, x, y, dir, n) => { const g = makeGuard({ x, y, dir, speed: 0.5, path }); g.target = 1; guards.push(g); guard = g;
-      snake.x = 20; snake.y = 180; const r = Math.random; Math.random = () => 0.9; const out = [];
-      for (let i = 0; i < n * 2; i++) { tickCounter = i; updateGuardOne(g); if (i & 1) out.push(g.x + ',' + g.y); if (!g.stepping) out.push('stood'); } Math.random = r; guards.length = 0; return out.join(' '); };
+  { enter(4); guards.length = 0; const walk = (path, x, y, dir, n) => { const g = makeGuard({ x, y, dir, path }); g.target = 1; headForPoint(g); guards.push(g); guard = g;
+      snake.x = 20; snake.y = 180; const r = Math.random; Math.random = () => 0.1; const out = [];
+      for (let i = 0; i < n; i++) { tickCounter = i * 2; updateGuardOne(g); out.push(g.x + ',' + g.y); if (!g.stepping) out.push('stood'); } Math.random = r; guards.length = 0; return out.join(' '); };
     const a = walk([[69, 48], [72, 48], [80, 48]], 69, 48, 'right', 6), b = walk([[75, 48], [72, 48], [72, 40]], 75, 48, 'left', 5);
     C('a guard walking right turns one pixel past the point, back on it, without standing', a === '70,48 71,48 72,48 73,48 73,48 74,48', a);
     C('a guard walking left turns on the point itself', b === '74,48 73,48 72,48 72,47 72,46', b); }
@@ -145,7 +145,7 @@ const test = `;(function () {
     enterDoor = (d) => { entered = [d.dest, snake.x]; };
     for (const r of Object.keys(E).map(Number)) for (const y of [0x34, 0x74, 0xB4]) {
       enter(r); entered = null; snake.controlMod = CONTROL_ELEVATOR; snake.x = 104; snake.y = y;
-      hold('right'); for (let i = 0; i < 160 && !entered; i++) { step(); elevatorControl(); }
+      hold('right'); for (let i = 0; i < 160 && !entered; i++) { step(); if ((tickCounter & 1) === 0) { elevatorControl(); chkDoors(); } }
       const floor = E[r].floors.find((f) => f.playerY === y && f.room);
       if (floor) { exits++; if (!entered || entered[0] !== floor.room || entered[1] !== 232) bad.push([r, y, entered]); }
       else if (entered) bad.push([r, y, entered]);
@@ -199,22 +199,22 @@ const test = `;(function () {
   // #57 / #58 / stun
   enter(4); { const g = guards[0]; tickCounter = 1; raiseAlarm(4, false, null, g); enterAlert(g); const n = ticksWhile(() => alertSign, () => chkEraseAlertSign());
     C('#57 the ! sign lasts 10h iterations = 32 ticks', n >= 31 && n <= 32, 'n=' + n); }
-  enter(4); { const g = guards[0]; let last = g.walkPhase, at = []; for (let i = 1; i <= 70; i++) { step(); updateGuardOne(g); if (g.walkPhase !== last) { at.push(i); last = g.walkPhase; } }
+  enter(4); { const g = guards[0]; let last = g.walkPhase, at = []; for (let i = 1; i <= 70; i++) { step(); if ((tickCounter & 1) === 0) updateGuardOne(g); if (g.walkPhase !== last) { at.push(i); last = g.walkPhase; } }
     C('#58 a patrol guard swaps walk frames every 8 iterations = 16 ticks', at.length >= 3 && at[1] - at[0] === 16 && at[2] - at[1] === 16, at.join()); }
   enter(4); { const g = guards[0], y0 = g.y; g.stunnedCnt = GUARD_STUN_TICKS; let top = y0;
     const n = ticksWhile(() => g.stunnedCnt > 0, () => { updateGuardOne(g); top = Math.min(top, g.y); });
     C('a punched guard is stunned for 40h iterations = 128 ticks, bouncing up 8 px and back', n >= 127 && n <= 128 && top === y0 - 8 && g.y === y0, n + ' ' + (y0 - top)); }
   enter(4); { snake.x = 0x60; snake.y = 0x60; guards.length = 0; guard = null; assets.collision = { width: 32, height: 24, solid: new Array(768).fill(0), tiles: new Array(768).fill(0) };
-    hold('right'); let last = snake.walkPhase, at = []; for (let i = 1; i <= 50; i++) { step(); normalControl(); if (snake.walkPhase !== last) { at.push(i); last = snake.walkPhase; } }
+    hold('right'); let last = snake.walkPhase, at = []; for (let i = 1; i <= 50; i++) { step(); if ((tickCounter & 1) === 0) normalControl(); if (snake.walkPhase !== last) { at.push(i); last = snake.walkPhase; } }
     C('Snake swaps walk frames every 6 iterations = 12 ticks (SetSprWalk2)', at[1] - at[0] === 12 && at[2] - at[1] === 12, at.join()); }
 
   // #22 only reinforcement kills spend the budget
   enter(4); { numRespawnGuards = 3; killGuard(guards[0]); const a = numRespawnGuards;
     guards[0].id = ID_GUARD_ALERT; killGuard(guards[0]); C('#22 a patrol guard costs nothing, a reinforcement 1', a === 3 && numRespawnGuards === 2, a + ',' + numRespawnGuards); numRespawnGuards = 0; }
 
-  // #23 a camera waits R>>1 (0-127, at least 1)
-  { const waits = [0, 0.004, 0.999].map((r) => { Math.random = () => r; const c = { moving: true, pt: 0, path: [{ x: 5, y: 5 }, { x: 9, y: 5 }], x: 5, y: 5 }; camPatrol(c); return c.wait; });
-    Math.random = () => 0.5; C('#23 camera wait is 1..127', waits.join() === '1,1,127', waits.join()); }
+  // #23 a camera waits R>>1; R counts to 127 (bit 7 never changes), so 1..63
+  { const waits = [0, 0.004, 0.999].map((r) => { Math.random = () => r; const c = { moving: true, path: [{ x: 5, y: 5 }, { x: 9, y: 5 }], x: 5, y: 5 }; c.walk = camWalker(c); camPatrol(c); return c.wait; });
+    Math.random = () => 0.5; C('#23 camera wait is 1..63', waits.join() === '1,1,63', waits.join()); }
 
   // #33 / #48 per-actor tables (idxActorLife, ActorTouchDamage)
   enter(150); C('#33 the four suppressor guards have life 4 and touch damage 4', guards.length === 4 && guards.every((g) => g.life === 4 && g.touchDmg === 4), guards.map((g) => g.life + '/' + g.touchDmg).join());
@@ -270,7 +270,7 @@ const test = `;(function () {
       enter(room); guards.length = 0; guard = null; const c = assets.collision;
       const solid = () => c.solid[(snake.y >> 3) * 32 + (snake.x >> 3)] !== 0;
       snake.x = x; snake.y = y; if (y < 0 || solid() || !freeAt(x, y)) continue;
-      hold(d); for (let i = 0; i < 60 && currentRoom === room && gameState === 'play'; i++) { step(); normalControl(); if (solid()) { bad += d + '@' + snake.x + ',' + snake.y + ' '; break; } }
+      hold(d); for (let i = 0; i < 60 && currentRoom === room && gameState === 'play'; i++) { step(); if ((tickCounter & 1) === 0) normalControl(); if (solid()) { bad += d + '@' + snake.x + ',' + snake.y + ' '; break; } }
       if (Math.abs(snake.x - x) + Math.abs(snake.y - y) < 60) bumps++;
     }
     C('#138 room ' + room + ': the lorry bodies stop Snake', !bad && bumps > 0, bad || bumps + ' approaches stopped');

@@ -60,6 +60,19 @@ const test = `
   updateGuard();
   __check('kill on the next logic tick (RunEnemyLogic)', guard===null);
 
+  // --- #157: ChkHitEnemies goes on after the first hit, and these actors stop shots too ---
+  { const shoot=(type,x,y)=>{ playerShots.length=0; playerShots.push({type,x,y,yAlt:y,vx:0,vy:0,range:10,status:0,timer:9,dir:'up'}); updatePlayerShots(); return playerShots[0]; };
+    for (const type of [HAND_GUN, ROCKET_LAUNCHER, LAND_MINE]) { reset(); guards=[makeGuard({x:120,y:100}),makeGuard({x:124,y:102}),makeGuard({x:60,y:100})]; const s=shoot(type,120,88);
+      __check('#157 weapon '+type+' hurts both guards it touches', guards[0].life===0 && guards[1].life===0 && guards[2].life===2 && (type===HAND_GUN ? !s : s.status===2), guards.map((g)=>g.life).join()); }
+    reset(); guards=[]; barrels=[{x:100,y:40,vx:0,dir:0,anim:0,life:2,dmgTable:NO_WEAPON_DMG,...shotBoxes(ID_ROLLING_BARREL)}];
+    const b=[shoot(HAND_GUN,100,112), shoot(ROCKET_LAUNCHER,100,112).status, shoot(HAND_GUN,117,112)!==undefined, barrels[0].life];
+    __check('#157 a rolling barrel stops bullets, sets off rockets and takes no damage', !b[0] && b[1]===2 && b[2] && b[3]===2, JSON.stringify(b)); barrels=[];
+    mgAlive=true; const m=[shoot(HAND_GUN,128,60), shoot(HAND_GUN,161,60)!==undefined]; mgAlive=false; __check('#157 Metal Gear stops bullets, and only while it stands', !m[0] && m[1] && shoot(HAND_GUN,128,60)!==undefined && metalGear.life===2);
+    fakeMadnar={x:100,y:100,status:2,timer:16,anim:0,stunnedCnt:0,id:ID_FAKE_MADNAR,life:2,...shotBoxes(ID_FAKE_MADNAR)}; shoot(HAND_GUN,100,90); tickCounter=0; fakeMadnarTick(); __check('#157 the fake Madnar can be shot', fakeMadnar===null);
+    const p={x:100,y:100,life:2}; prisoners=[p]; __check('#157 a prisoner sets off a land mine', shoot(LAND_MINE,100,100).status===2 && p.life===0); prisoners=[]; playerShots.length=0;
+    reset(); guards=[]; powerSwitch={x:100,y:100,life:2}; powerSwitchOff=null; snake.x=100; snake.y=100; snake.life=20; snake.invulnTimer=0; tickCounter=0; powerSwitchTick();
+    __check('#158 touching the floor switch: damage delay, no life lost', snake.life===20 && snake.invulnTimer===INVULN_TICKS); powerSwitch=null; snake.invulnTimer=0; }
+
   // --- strict < boundaries (ChkEnemyHitByShot2/3) ---
   reset(); probe(128, 84); updatePlayerShots(); // |120-128| = 8 -> not < 8
   __check('X edge 8px is a miss (strict <)', guard.life===2 && playerShots.length===1);

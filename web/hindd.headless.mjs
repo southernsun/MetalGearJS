@@ -60,7 +60,7 @@ const test = `
   // the explosive box is its own ActorShapeExpl 5 (-0x20,0x10,0,0x10): a grenade
   // bursting under the cockpit hits; one at Snake's feet far below does not
   __check('a grenade burst in the shape-5 box hits the craft',
-    shotTarget({x:0x80, y:0x58-0x18}, true)===hindD && shotTarget({x:0x80, y:0xB0}, true)!==hindD);
+    shotTargetsAll({x:0x80, y:0x58-0x18}, true).includes(hindD) && !shotTargetsAll({x:0x80, y:0xB0}, true).includes(hindD));
   // weapondamage.asm ID 0x26: only the grenade launcher (5) — bullets/rockets do 0
   __check('only the grenade launcher damages it (5/hit; 20 grenades for 0x64)',
     weaponDamage(hindD, 3)===5 && weaponDamage(hindD, 1)===0 && weaponDamage(hindD, 4)===0);

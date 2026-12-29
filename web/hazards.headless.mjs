@@ -256,8 +256,8 @@ const test = `
   guardsData={}; buildGuardRaw(31); actorsData=null; buildGuardRaw(31); actorsData=JSON.parse(__actors);
   cameraTick();
   // Touch = GuardSetAlarm (chkdiscover.asm:50): the room's own alert level, here room 31 = not red, no timer.
-  __check('touching the camera body zaps 0x10 and raises the alarm at the room alert level',
-    snake.life===24-0x10 && alertMode===true && redAlertFlag===redAlertBit(31) && alertRespawnTimer===(redAlertBit(31)?0x1E:0) && cameras[0].status===2);
+  __check('touching the camera body costs no life and raises the alarm at the room alert level',
+    snake.life===24 && snake.invulnTimer>0 && alertMode===true && redAlertFlag===redAlertBit(31) && alertRespawnTimer===(redAlertBit(31)?0x1E:0) && cameras[0].status===2);
   alertMode=false; redAlertFlag=false; alertRespawnTimer=0; cameras[0].status=0; cameras[0].wait=99; alertSign=null;
   { const cs=camSees; camSees=()=>true; snake.x=20; snake.y=150; cameraTick(); camSees=cs; }
   __check('the camera sighting forces RED, flashes, arms the reinforcements (0x28) and shows no "!"',

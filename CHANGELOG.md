@@ -19,6 +19,19 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.8 — 2026-12-29
+
+### Fixed
+- **One shot hurts every enemy it touches** at that moment, not just the first. (#157)
+- **Rolling barrels and Metal Gear stop your shots**; rockets and missiles explode on them. Land mines also go off when a
+  prisoner touches them. The guards at the elevator and the fake Dr. Madnar can be shot. (#157)
+- **The bombs at Metal Gear's legs** must lie a little closer, as in the original. (#157)
+- **Cameras:** touching one sets off the alarm but no longer costs life. Once the alarm is on they stay still until you leave
+  the room, and shots pass them. Shots also pass laser cameras. (#160)
+- **Touching the floor switch** gives the hit sound, without costing life. (#158)
+
+---
+
 ## 0.13.7 — 2026-12-29
 
 ### Fixed

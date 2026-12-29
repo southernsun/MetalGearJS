@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.7';
+const APP_VERSION = '0.13.8';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -1466,7 +1466,7 @@ function makeElevGuard(x, y, posted, destX) {
   const g = { x, y, dir: posted ? 'down' : 'left', status: posted ? ELEV_IDLE : ELEV_WALK,
     wait: 0, moving: !posted, destX: posted ? x : (destX != null ? destX : 0x50), lookTimer: 0x1E,
     spawnedSecond: false, animTimer: 0, walkPhase: 0, stepping: false, asleep: false,
-    id: ID_GUARD_ELEVATOR, life: actorLife(ID_GUARD_ELEVATOR), touchDmg: actorTouchDmg(ID_GUARD_ELEVATOR),
+    id: ID_GUARD_ELEVATOR, life: actorLife(ID_GUARD_ELEVATOR), ...shotBoxes(ID_GUARD_ELEVATOR), touchDmg: actorTouchDmg(ID_GUARD_ELEVATOR),
     punchesCnt: 0, stunnedCnt: 0, state: 'idle', anim: 0 };
   if (!posted && g.destX !== 0x90) g.wait = 0x40;          // InitGuardRelieve: time to spawn #2
   return g;
@@ -1612,7 +1612,8 @@ function buildBarrels(n) {
   const a = actorsData && actorsData[n];
   // dir mirrors ACTOR.Direction, which SetupEnemyRoom leaves ZERO for a fresh barrel — see the
   // acceleration quirk in barrelTick. Only a wall bounce ever writes it.
-  barrels = ((a && a.barrels) || []).map((b) => ({ x: b.x, y: b.y, vx: 0, dir: 0, anim: 0 }));
+  barrels = ((a && a.barrels) || []).map((b) => ({ x: b.x, y: b.y, vx: 0, dir: 0, anim: 0,
+    life: 2, dmgTable: NO_WEAPON_DMG, ...shotBoxes(ID_ROLLING_BARREL) }));   // they stop shots
 }
 // InitRollingBarrel reads PlayerX to pick the start direction, and the ROM runs it AFTER the player
 // has been placed: the room-change routine is LocatePlayerEntry (Banks0123.asm:11863) THEN
@@ -1734,6 +1735,11 @@ function chkElectricFloor() {
   }
 }
 function powerSwitchTick() {
+  // TouchPlayer: the switch does 0 damage, but the hit sound and the damage delay come all the same.
+  if (powerSwitch && (tickCounter & 1) === 0) {
+    const s = touchShape(ID_POWER_SWITCH);
+    if (Math.abs(powerSwitch.y + s.offY - snake.y) < s.distY && Math.abs(powerSwitch.x + s.offX - snake.x) < s.distX) damage(0);
+  }
   if (powerSwitch && powerSwitch.life <= 0) {      // shot dead: the floor dies with it
     // ErasePowerSw (Banks0123.asm:13603-13645): mark it destroyed, remember where it stood as
     // PowerSwitchY = ACTOR.Y - 8 / PowerSwitchX = ACTOR.X - 4, SetRoomPal (the floor colour stops
@@ -2899,6 +2905,10 @@ function drawBossExplosion(x, y, cnt) {
 const MG_BOMB_ORDER = [2, 2, 1, 2, 1, 2, 2, 1, 1, 2, 1, 1, 2, 1, 2, 2];  // stored last..first
 let mgAlive = false, mgDestroyed = false, mgBombBuffer = [];
 let mgImg = null, mgBgImg = null;
+// Weapons do nothing to these two (ID_METAL_GEAR and ID_ROLLING_BARREL, weapondamage.asm), but shots stop at them.
+const NO_WEAPON_DMG = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
+const ID_METAL_GEAR = 0x11, ID_ROLLING_BARREL = 0x0F;
+const metalGear = { x: 0x80, y: 0x80, life: 2, dmgTable: NO_WEAPON_DMG, ...shotBoxes(ID_METAL_GEAR) };   // ActorsRoom118
 let bigBoss = null, bigBossDead = false, bigBossSpeechDone = false;
 function buildMetalGear(n) {
   mgAlive = n === 118 && !mgDestroyed;
@@ -2908,7 +2918,7 @@ function buildMetalGear(n) {
 // Called from explodeShot for plastic bombs in room 118.
 function chkMetalGearBomb(b) {
   if (!mgAlive || currentRoom !== 118) return;
-  if (Math.abs(b.y - 0x70) > 0x18 || Math.abs(b.x - 0x80) > 0x28) return;   // not at the legs
+  if (!shotTargetsAll(b, true).includes(metalGear)) return;   // ActorShapeExpl row 0Bh: x 80h ± 20h, y 70h ± 10h
   mgBombBuffer.unshift(b.x <= 0x80 ? 1 : 2);       // Left=1 / Right=2, newest first
   mgBombBuffer = mgBombBuffer.slice(0, 16);
   if (mgBombBuffer.length === 16 && mgBombBuffer.every((v, i) => v === MG_BOMB_ORDER[i]))
@@ -5095,18 +5105,19 @@ function cameraTick() {
       continue;
     }
     if (c.laser) { laserCameraTick(c); continue; }    // LaserCameraLogic has NO alert freeze
+    // TouchPlayer: contact does ActorTouchDamage[ID_CAMERA-1] = 0, so only the hit sound and the damage delay.
+    const touched = c.status !== 2 && Math.abs(snake.y - c.y) < 8 && Math.abs(snake.x - c.x) < 12;
+    if (touched) damage(actorTouchDmg(ID_CAMERA));
     if (c.status === 1) {                             // CamAlertAnim: 0x20 iterations of red
       if (--c.flashCnt <= 0) c.status = 2;            // then frozen (RenderCamera)
       continue;
     }
     if (c.status === 2) continue;
-    if (alertMode) continue;                          // CamameraMove: no movement in alert
+    if (alertMode) { c.status = 2; continue; }        // CamameraMove -> RenderCamera: a picture until the room is left
     camPatrol(c);
-    // TOUCHING the camera body (shape-8 box, ActorTouchDamage[ID_CAMERA-1] = 0x10) zaps
-    // Snake AND raises the alarm (ChkSeePlayer's TOUCH_INFO bit-7 branch) — the near-wall
+    // TOUCHING the camera body (shape-8 box) also raises the alarm (ChkSeePlayer's TOUCH_INFO bit-7 branch) — the near-wall
     // "blind spot" of the lens never applies to contact (user-reported).
-    if (Math.abs(snake.y - c.y) < 8 && Math.abs(snake.x - c.x) < 12) {
-      if (snake.invulnTimer === 0) damage(0x10);
+    if (touched) {
       if (!swBoxOk()) continue;                            // ChkSeePlayer returns first for a still cardboard box
       // Touch goes straight to GuardSetAlarm (chkdiscover.asm:50): the "!" beside the camera, the ROOM's alert
       // level and respawn timer. Only the lens path below forces red + 28h. The music is red either way.
@@ -7805,12 +7816,13 @@ function shotCanDamage(b) {
 function shotTargetsAll(b, explosion) {
   const out = [];
   if (!shotCanDamage(b)) return out;
-  for (const t of [...guards, ...prisoners, boss, ...scorpions, powerSwitch, ...cameras,
-                   ...jetpacks, ...dogs, duck, ...midBosses, ...ftFlames, hindD, bigBoss]) {
+  for (const t of [...guards, ...elevGuards, ...prisoners, boss, ...scorpions, powerSwitch, ...cameras, ...jetpacks, ...dogs,
+                   duck, ...midBosses, ...ftFlames, hindD, bigBoss, fakeMadnar, ...barrels, mgAlive ? metalGear : null]) {
     if (!t) continue;
     if (t.hidden) continue;                    // a flame that was pulled in: COLLISION_CFG 0
     if (t.dying != null) continue;             // already exploding — KillActor cleared COLLISION_CFG
     if (t === boss && boss.inv) continue;     // the Shotgunner's rolls disable collisions
+    if (cameras.includes(t) && (t.laser || t.status === 2)) continue;   // InitCameraLaser / RenderCamera: COLLISION_CFG 0
     if (t.shotsOff || t.lorryHidden) continue; // COLLISION_CFG bit1 off (Arnold's bounce / hidden lorry shooter)
     // explosions use the actor's ActorShapeExpl box when it has its own (e.g. the Hind
     // D's shape 5); bullets use ActorShapeProject (shotShape).
@@ -7826,7 +7838,13 @@ function shotTargetsAll(b, explosion) {
 // EnemyList slots, so a single shot can hit multiple overlapping actors. A bullet is removed
 // after its hit (small ActorShapeProject box → effectively one), but the grenade/plastic-bomb
 // blast box is large and damages ALL enemies inside it — see explodeShot (#30).
-function shotTarget(b, explosion) { return shotTargetsAll(b, explosion)[0] || null; }
+// ChkHitEnemies does not stop at the first enemy: everybody the shot touches in this iteration is hurt, and only then
+// the shot is gone. Returns whether it hit anything (an actor that takes no damage counts: the shot stops there).
+function hurtTargets(b, type, explosion) {
+  const hit = shotTargetsAll(b, explosion);
+  for (const t of hit) { t.life = Math.max(0, t.life - weaponDamage(t, type)); t.hitBy = type; }
+  return hit.length > 0;
+}
 
 // The explode transition. ONLY the grenade and the plastic bomb open the ROM's
 // one-iteration blast window (GrenadeExplode/PBombTimer set KILL_BY_CONTACT=1 around the
@@ -7842,9 +7860,7 @@ function explodeShot(b, medium) {
   if (b.type === GRENADE_LAUNCHER || b.type === PLASTIC_BOMB) {
     // ChkHitEnemies: the 1-frame blast window damages EVERY enemy whose body overlaps the box,
     // not just the first (the grenade/plastic bomb are the game's two real AoE weapons — #30).
-    for (const t of shotTargetsAll(b, true)) {
-      t.life = Math.max(0, t.life - weaponDamage(t, b.type)); t.hitBy = b.type;
-    }
+    hurtTargets(b, b.type, true);
   }
   if (b.type === PLASTIC_BOMB) {
     chkBombWalls(b);                                   // ChkBasementWall
@@ -7909,8 +7925,7 @@ function updatePlayerShots() {
         const wall = b.yAlt != null ? (shotHits(b, b.y) && shotHits(b, b.yAlt))
                                     : solidAt(b.x, b.y);   // synthetic probes: point test
         if (--b.range <= 0 || offscreen(b) || wall) { playerShots.splice(i, 1); break; }
-        const t = shotTarget(b, false);
-        if (t) { t.life = Math.max(0, t.life - weaponDamage(t, type)); t.hitBy = type; playerShots.splice(i, 1); }
+        if (hurtTargets(b, type, false)) playerShots.splice(i, 1);
         break;
       }
       case GRENADE_LAUNCHER: {                         // MoveGrenade: the visual parabola
@@ -7927,8 +7942,7 @@ function updatePlayerShots() {
         // into a wall-embedded target (the room-37/110 power switch, set in the wall tiles) hits it
         // BEFORE detonating on the surrounding wall. Check the target first. (The switch was
         // unreachable — the missile always blew up on the wall around it — issue #26.)
-        const t = shotTarget(b, false);          // kills by contact -> damage + explode
-        if (t) { t.life = Math.max(0, t.life - weaponDamage(t, type)); t.hitBy = type; explodeShot(b, true); break; }
+        if (hurtTargets(b, type, false)) { explodeShot(b, true); break; }   // kills by contact -> damage + explode
         if (shotHits(b, b.y) && shotHits(b, b.yAlt)) { explodeShot(b, true); break; }
         if (offscreen(b)) { playerShots.splice(i, 1); break; }
         break;
@@ -7938,12 +7952,7 @@ function updatePlayerShots() {
         break;
       }
       case LAND_MINE: {                                // MineDummy: armed until contact
-        const t = shotTarget(b, true);
-        if (t && !prisoners.includes(t)) {             // an enemy steps on it (never a prisoner)
-          t.life = Math.max(0, t.life - weaponDamage(t, type));
-          t.hitBy = type;
-          explodeShot(b, false);
-        }
+        if (hurtTargets(b, type, true)) explodeShot(b, false);   // any actor, a prisoner too
         break;
       }
     }

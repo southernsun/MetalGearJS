@@ -148,6 +148,12 @@ const test = `
   __check('#135 mid-explosion the camera is still listed', cameras.includes(dc) && dc.dying === 4);
   for (let i = 0; i < 0x10; i++) cameraTick();
   __check('#135 DismissActor at 0x10: the camera is REMOVED', !cameras.includes(dc));
+  // #160: touching costs no life; frozen cameras are a picture
+  { setRoom(31); stopAlarm(); const c = cameras[0]; gameState = 'play'; snake.life = 30; snake.invulnTimer = 0; selectedItem = 0; snake.x = c.x; snake.y = c.y; cameraTick();
+    __check('#160 touching a camera: alarm and damage delay, no life lost', alertMode && snake.life === 30 && snake.invulnTimer === INVULN_TICKS && actorTouchDmg(ID_CAMERA) === 0, 'life=' + snake.life);
+    setRoom(31); stopAlarm(); const d = cameras[0]; snake.x = 250; snake.y = 180; alertMode = true; cameraTick(); alertMode = false; const x = d.x, y = d.y; for (let i = 0; i < 300; i++) cameraTick();
+    __check('#160 a camera frozen by the alarm stays still afterwards and lets shots through', d.status === 2 && d.x === x && d.y === y && !shotTargetsAll({ x, y, type: HAND_GUN }, false).includes(d));
+    stopAlarm(); }
   // a laser camera takes 0 from every weapon -- only Metal Gear's death kills it
   setRoom(111);
   const lcam = cameras[0];
@@ -156,8 +162,8 @@ const test = `
   selectedWeapon = ROCKET_LAUNCHER; playerShots.length = 0;
   playerShots.push({ x: lcam.x, y: lcam.y, vx: 0, vy: 0, range: 5, type: ROCKET_LAUNCHER, slot: 0 });
   updatePlayerShots(); cameraTick();
-  __check('#135 a rocket leaves a laser camera untouched',
-    cameras.includes(lcam) && lcam.life === 2 && lcam.dying == null);
+  __check('#135 / #160 a rocket flies past a laser camera (COLLISION_CFG 0)',
+    playerShots.length === 1 && playerShots[0].status !== 2 && cameras.includes(lcam) && lcam.life === 2 && lcam.dying == null);
   playerShots.length = 0; selectedWeapon = 0;
   setRoom(31);
 

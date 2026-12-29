@@ -384,6 +384,11 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   in front of it (`PunchEnemies`, `ChkDropItem`). All tests used one guard, always of the type for which the port was right.
   Check: `items`, one case per type and three guards at once.
 - **Jump back at the end of an alarm (#159).** Port-invented, with a test (#110) that demanded it. `StopAlert` was never read next to it.
+- **Shots (#157, #158).** Each new target was added to a hand-made list in `shotTargetsAll`; nothing compared that list with
+  the hit box tables, where every id with a box is a target. Check: `shots`, two guards in one shot, and one case per actor
+  that had been left out.
+- **Cameras (#160).** A comment cited `ActorTouchDamage[ID_CAMERA-1] = 0x10`; that is the next entry (land mine), the table says 0.
+  The number was typed in by hand while `actorTouchDmg(id)` existed. Check: `lasers` reads the table and touches a real camera.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

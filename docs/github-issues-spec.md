@@ -1333,3 +1333,19 @@ Issue #168.
 | `ChkKillPunching` | takes the place of the actor's logic, `MoveActor` still follows |
 | `AddEnemy5` | a sprite at Y 0E0h counts as free, also the tank's upper six at Y 16 |
 | `PlayerShotsLogic` | the status byte of a shot stays behind until the room changes |
+
+# Batch 16 (2026-12-29): before and after the game (0.14.3)
+
+Issue #169.
+
+| Area | What the original does |
+| --- | --- |
+| `ClearGameVars` | empties everything before a new game and before each demo |
+| `GameDataAreas` | a checkpoint also holds `Poisoned`, `EquipRemoved`, `DestructionTimerOn`, `PrisonWall1Life`, `PrisonWall2Life`, `RadioFreq`, `PreviousRoom`, `BigBossStat`, `DesertGuardsTextF`; stored in `InitRoom2` |
+| `DemoControler` | runs in every iteration, whatever the game mode: a new room, an opening door, a dead Snake |
+| `DemoTutorial` | 4 x 256 + 128 iterations end the radio demo |
+| `InitGuardLorry` | without player control the guard waits 64h iterations, not a random number |
+| `InitArnold` | looks at card 7's byte in `ItemsTaken` |
+| `SetMaxAmmount`, `SetMaxRations` | raise the limits only |
+| `AddCardToEquip3` | marks each card as taken |
+| `EndingLogic` | a closed text leads on in the same iteration; seven fade steps |

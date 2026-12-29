@@ -180,12 +180,26 @@ const test = `
   __check('...and rolls back post-checkpoint door/rocket flags',
     doorBuild2Open === false && openBigBossDoor === false && jeniRocket === true && jeniOpenDoor === false);
   equipBagTaken = false; mgkSpeechDone = false; jeniRocket = false;
+  // #169 whatever is stored has to come back: change every value of a snapshot, restore it, store it again.
+  { const s0 = serializeProgress(), skip = new Set(['room', 'x', 'y', 'dir', 'anim', 'controlMod', 'elev', 'checkpoint', 'class']), s1 = {};
+    for (const [k, v] of Object.entries(s0)) s1[k] = skip.has(k) ? v : typeof v === 'boolean' ? !v : typeof v === 'number' ? v + 1 : ['weapons', 'items'].includes(k) ? [[7, 3]] : k === 'exitedLorry' ? v.map((x) => !x) : Array.isArray(v) ? [3] : v;
+    restoreVars(s1); const s2 = serializeProgress(), lost = Object.keys(s1).filter((k) => k !== 'previousRoom' && JSON.stringify(s1[k]) !== JSON.stringify(s2[k]));
+    __check('#169 every value of a checkpoint is put back', lost.length === 0, lost.join()); restoreVars(s0); }
+  // #169 the checkpoint is stored when the room is set up (InitRoom2), not after the first step in it
+  pendingCheckpoint = true; checkpointSnapshot = null; roomEntryInitPending = true; snake.x = 77; flushRoomEntryInit();
+  __check('#169 the checkpoint holds the place where he came in', !pendingCheckpoint && checkpointSnapshot.x === 77);
 })();
 `;
 
 vm.createContext(sandbox);
 try { vm.runInContext(src + test, sandbox, { filename: 'game.js+test' }); }
 catch (e) { console.error('HARNESS ERROR:', e); process.exit(2); }
+
+// #169 a flag that is stored but never set by the game itself (card7Taken) is a flag the tests set for it
+{ const code = src.replace(/\/\/.*/g, ''), at = code.indexOf('function serializeProgress'), body = code.slice(at, code.indexOf('\n}', at));
+  const flags = [...new Set(body.match(/\b[a-z]\w*\b/g))].filter((n) => new RegExp('\\b(let|var)\\b[^;\\n]*\\b' + n + '\\s*=\\s*(true|false)').test(code));
+  const never = flags.filter((n) => ![...code.matchAll(new RegExp('(?<![.\\w])' + n + '\\s*=(?!=)\\s*([^;,\\n]+)', 'g'))].some((m) => !/^(false|s\.|!!s\.)/.test(m[1])));
+  results.push({ name: '#169 every stored flag is set somewhere in the game', ok: flags.length > 20 && !never.length, extra: flags.length + ' flags; never: ' + never.join() }); }
 
 let pass = 0;
 for (const r of results) { console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.extra ? '  ['+r.extra+']' : '')); if (r.ok) pass++; }

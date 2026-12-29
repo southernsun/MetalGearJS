@@ -64,7 +64,6 @@ export async function enterPort(tick, s, random) {
   S('tickCounter', (tick * 2 + 1) & 255);
   for (const [n, v] of s.port || []) S(n, v);
   for (const id of s.doors || []) G('openedDoorIds').add(id);
-  S('card7Taken', (s.items || []).some(([i]) => i === 0x14));                  // InitArnold looks at it; taking the card sets it
   if (s.freq != null) { S('poisoned', !!s.poisoned); S('transmiTaken', s.items.some(([i]) => i === 0x17)); }
   G('setRoom')(s.room); S('roomLoadTicks', 0); if (s.freq != null) S('radioFreq', s.freq); G('flushRoomEntryInit')();
   return sb;
@@ -392,7 +391,7 @@ function menuKeysPort(G, S, k, before) {
   return false;
 }
 // One iteration of our game. Our even tick is the original's iteration; in the light modes (menus, texts) every tick is one.
-function stepPort(sb, k, before, light, tick) {
+export function stepPort(sb, k, before, light, tick) {
   const G = sb.__G, S = sb.__S;
   if (menuKeysPort(G, S, k, before)) return;
   if (G('gameState') === 'text' && k & 32 && !(before & 32)) G('dismissText')();
@@ -402,7 +401,7 @@ function stepPort(sb, k, before, light, tick) {
   if (!light) { G('update')(); S('roomLoadTicks', 0); S('lagTicks', 0); }
 }
 // NEXT_ROOM takes the original an iteration of its own; here the new room is there at once.
-function newRoomPort(sb) { sb.__S('roomEntryInitPending', true); sb.__G('flushRoomEntryInit')(); }
+export function newRoomPort(sb) { sb.__S('roomEntryInitPending', true); sb.__G('flushRoomEntryInit')(); }
 const randomOf = (s) => { const r = rng(s.seed * 104729 + 7); let R = 1; return { next: () => { R = r(128); }, r: () => R, js: () => (R + 0.5) / 128 }; };
 
 // Everything we compare, as one text; its checksum is what golden.gz holds for every step.

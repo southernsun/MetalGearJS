@@ -21,7 +21,22 @@ export function readGolden() {
   return list;
 }
 
+// The title with its demos, and the start of the game: { title: [[flags, tick, checksum]...], start: [...] }.
+const SCREENS = fileURLToPath(new URL('./screens.gz', import.meta.url));
+export function readScreens() {
+  const b = zlib.gunzipSync(fs.readFileSync(SCREENS)), n = b.readUInt32LE(0), rec = Array.from({ length: b.length / 4 - 1 }, (_, i) => [b[4 + i * 4], b[5 + i * 4], b.readUInt16LE(6 + i * 4)]);
+  return { title: rec.slice(0, n), start: rec.slice(n) };
+}
+export async function writeScreens() {
+  const { screens } = await import('./screens.mjs'), out = {};
+  for (const name of ['title', 'start']) { const record = out[name] = [], q = await screens(name, { record }); if (q.diff) throw new Error(name + ' differs at step ' + q.step + ': ' + q.diff); }
+  const all = [...out.title, ...out.start], b = Buffer.alloc(4 + all.length * 4); b.writeUInt32LE(out.title.length);
+  all.forEach(([f, t, c], i) => { b[4 + i * 4] = f; b[5 + i * 4] = t; b.writeUInt16LE(c, 6 + i * 4); });
+  fs.writeFileSync(SCREENS, zlib.gzipSync(b, { level: 9 })); console.log(all.length + ' steps of the title and the start');
+}
+
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  if (!process.argv[2]) await writeScreens();
   const C = await import('./compare.mjs'), m = C.original(), part = +process.argv[2] || 0;
   // Every room once with a random walk; every third room also through a way out, with the menus and radio, and with an alarm.
   // Then the missions, and the bot in every sixth room (and two where a guard is stunned at the edge).

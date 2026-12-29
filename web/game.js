@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.14.2';
+const APP_VERSION = '0.14.3';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -896,10 +896,11 @@ const PASSWORDS = [
   // → IncClassLv ×3 = max class (the header literally reads "ANTA WA ERAI: Max. class level"). (#38)
   { code: 'DS 4',        apply: () => incClassLv() },                                          // class +1
   { code: 'ANTA WA ERAI', apply: () => { incClassLv(); incClassLv(); incClassLv(); } },         // class +3 (max)
-  { code: 'INTRUDER',   apply: () => { maxAmmoCheat = true; for (const w of weapons.keys()) weapons.set(w, MAX_CHEAT_UNITS); } },
-  { code: 'ISOLATION',  apply: () => { maxRationsCheat = true; if (items.has(SELECTED_RATION)) items.set(SELECTED_RATION, MAX_CHEAT_UNITS); } },
-  { code: 'HIRAKE GOMA', apply: () => { for (let c = 0; c < 8; c++) if (!items.has(SELECTED_CARD1 + c))
-      items.set(SELECTED_CARD1 + c, 0x31 + c);   // the card's identification number, as ItemTakeAmount stores it (#44)
+  { code: 'INTRUDER',   apply: () => { maxAmmoCheat = true; } },         // SetMaxAmmount: only the limits, the ammo stays as it is
+  { code: 'ISOLATION',  apply: () => { maxRationsCheat = true; } },
+  { code: 'HIRAKE GOMA', apply: () => { for (let c = 0; c < 8; c++) if (!items.has(SELECTED_CARD1 + c)) {
+      setItemAsTaken(SELECTED_CARD1 + c + 8);    // AddCardToEquip3: ItemsTaken
+      items.set(SELECTED_CARD1 + c, 0x31 + c); } // the card's identification number, as ItemTakeAmount stores it (#44)
     openedDoorIds.add(0x0B); } },
 ];
 // ReadKeyboard/AddCharPassBuf: roll into a 12-char buffer. The ROM's tables include the SPACE
@@ -936,9 +937,12 @@ function serializeProgress() {                  // the GameProgressBuffer equiva
     // replaying after a load, or a boss's intro speech never replaying after a rollback.
     equipBagTaken, mgkSpeechDone, sgSpeechDone, doorBuild2Open, openBigBossDoor, jeniRocket, jeniOpenDoor,
     maxAmmoCheat, maxRationsCheat,
-    tankKO, dozerKO, ftKO, hindDKO, mgkDead, sgDead, bigBossDead, mgDestroyed, card7Taken, escaped,
+    tankKO, dozerKO, ftKO, hindDKO, mgkDead, sgDead, bigBossDead, mgDestroyed, escaped,
     exitedLorry: [...guardExitedLorry],          // Guard1/2/3ExitedLorry
     madnarMoved, switchOffMsx, schneiderCaptured,             // SwitchOffMSXF / SchneiderCaptured (radio gates)
+    // Also inside the blocks of GameDataAreas: Room+06h, +08h, +09h, +0Bh-10h, +12h, GameDataArea+37h, +3Ah, +56h.
+    previousRoom, radioFreq, poisoned, equipRemoved, destructionOn, destructTimer, prisonWall1Life, prisonWall2Life, weaponInUse,
+    bigBossSpeechDone, desertGuardTextShown, fakeMadnarDone,
     // GameDataAreas (logic/checkpoints.asm:114-126) — the block StoreGameStat copies — starts
     // `dw Room / db 20h` then `dw PlayerControlMod / db 20h`, so the CONTROL MODE and the player
     // animation are part of the snapshot, not just the position. Most SaveStatRooms pairs land in
@@ -952,7 +956,7 @@ function serializeProgress() {                  // the GameProgressBuffer equiva
       ? { y: elevatorY, x: elevatorX, up: elevatorLimitUp, down: elevatorLimitDown } : null,
   };
 }
-function restoreProgress(s) {
+function restoreVars(s) {
   snake.class = s.class; snake.maxLife = RANK_MAX_LIFE[snake.class]; snake.life = s.life;
   weapons.clear(); for (const [k, v] of s.weapons) weapons.set(k, v);
   items.clear(); for (const [k, v] of s.items) items.set(k, v);
@@ -969,10 +973,31 @@ function restoreProgress(s) {
   maxAmmoCheat = s.maxAmmoCheat; maxRationsCheat = s.maxRationsCheat;
   tankKO = s.tankKO; dozerKO = s.dozerKO; ftKO = s.ftKO; hindDKO = s.hindDKO;
   mgkDead = s.mgkDead; sgDead = s.sgDead; bigBossDead = s.bigBossDead; mgDestroyed = s.mgDestroyed;
-  card7Taken = s.card7Taken; escaped = s.escaped;
+  escaped = s.escaped;
   if (s.exitedLorry) guardExitedLorry = [...s.exitedLorry];
   switchOffMsx = !!s.switchOffMsx; madnarMoved = !!s.madnarMoved; schneiderCaptured = !!s.schneiderCaptured;
+  poisoned = !!s.poisoned; equipRemoved = !!s.equipRemoved; destructionOn = !!s.destructionOn; destructTimer = s.destructTimer || 0;
+  prisonWall1Life = s.prisonWall1Life ?? 0x28; prisonWall2Life = s.prisonWall2Life ?? 0x28; weaponInUse = s.weaponInUse || 0;
+  if (s.radioFreq != null) radioFreq = s.radioFreq;
+  bigBossSpeechDone = !!s.bigBossSpeechDone; desertGuardTextShown = !!s.desertGuardTextShown; fakeMadnarDone = !!s.fakeMadnarDone;
+}
+// ClearGameVars (items.asm:525): a new game and every demo start with all of this empty. freshGame is what the page started with.
+let freshGame = null;
+function clearGameVars() {
+  restoreVars(freshGame);
+  snake.class = 0; snake.maxLife = snake.life = RANK_MAX_LIFE[0]; snake.invulnTimer = 0; snake.punchTimer = 0;      // InitPlayerVars
+  checkpointSnapshot = null; pendingCheckpoint = false; introCheckpoint = null; passwordBuffer = '';
+  duckSpeechDone = false; autoReplyDone = false; replyRequested = false; radioCallFlag = 0; incomingCallTimer = 0;
+  alertMode = false; redAlertFlag = false; redAlertMusic = false; roomAlert = -1; alertRespawnTimer = 0; numRespawnGuards = 0;
+  mgBlast = null; mgBombBuffer = []; boss = null; dogs = []; captureStatus = 0; captureFade = 0; endingStatus = 0; deadTimer = 0;
+  controlHoldWait = 0; smgTimer = 0; smgBurst = 0; parachuteCnt = 0; deepWaterDraining = false; gasDraining = false;
+  bullets.length = 0; playerShots.length = 0; shotStatus.fill(0); textBox = null; lagTicks = 0; radioFreq = 0x85;     // FREQ_BIGBOSS
+  currentRoom = 0;                               // so that PreviousRoom is 0
+}
+function restoreProgress(s) {
+  restoreVars(s);
   gameState = 'play';
+  if (s.previousRoom != null) currentRoom = s.previousRoom;      // setRoom makes it PreviousRoom
   setRoom(s.room);
   snake.x = s.x; snake.y = s.y; snake.dir = s.dir;
   // Restore the saved control mode / animation (see serializeProgress). Older snapshots predate
@@ -1150,9 +1175,9 @@ function setText(id, mode) {
   if (gameState === 'dead') return;
   const t = textsData ? textsData[id] : null;
   if (!t) { console.warn('No text', id); return; }
-  // While playing, an iteration takes two ticks: TW_Init comes after the second. The radio is light, one tick each.
+  // While playing, an iteration takes two ticks: TW_Init comes after the second. The radio and the ending are light, one tick each.
   // MessageLogic: the EMERGENCY text first clears the sprites in both buffers, two iterations (MetalGear_KO 1 -> 3).
-  const wait = (gameState === 'radio' ? -1 : -2) - (id === 150 ? 2 : 0);
+  const wait = (gameState === 'radio' || gameState === 'ending' ? -1 : -2) - (id === 150 ? 2 : 0);
   textReturnState = gameState;
   gameState = 'text';
   textBox = { id, cfg: t.cfg, pages: t.pages, page: 0, shown: 0, wait: false, waitCnt: 0x60,
@@ -1185,6 +1210,7 @@ function closeText(t) {
     }
     textBox = null; gameState = textReturnState;
     if (gameState === 'play') redrawPitfalls();               // DrawOpenPitfalls, after the background is back
+    if (gameState === 'ending') endingTextClosed();
 }
 let jeniRocket = false, schneiderCaptured = false;   // JeniRocketF / SchneiderCaptured
 let switchOffMsx = false;   // SwitchOffMSXF — set on entering room 111 (ChkSwitchMsxOff); after this,
@@ -1693,6 +1719,7 @@ function buildBarrels(n) {
 // LocatePlayerEntry -> SetupEnemyRoom order (Banks0123.asm:11863/11925). (#113)
 function flushRoomEntryInit() {
   if (!roomEntryInitPending) return;
+  takePendingCheckpoint();                       // InitRoom2: ChkSaveGameStatus, before anybody moves
   roomEntryInitPending = false;
   if (boss && boss.kind === 'sg' && boss.status === 0) {                  // InitShotGunner: he rolls towards Snake
     boss.vx = snake.x < boss.x ? -4 : 4; boss.dir = boss.vx < 0 ? 'left' : 'right';
@@ -2414,7 +2441,7 @@ function drawBoomerangs() {
 let midBosses = [], ftFlames = [];
 let tankSheet = null, dozerSheet = null, arnoldSheet = null, ftSheet = null;
 let arnoldLegsSheet = null, flameSheet = null, tankShellSheet = null;
-let tankKO = false, dozerKO = false, card7Taken = false, ftKO = false;
+let tankKO = false, dozerKO = false, ftKO = false;
 let tankShells = [];
 function buildMidBosses(n) {
   midBosses = []; ftFlames = []; tankShells = [];
@@ -2441,7 +2468,7 @@ function buildMidBosses(n) {
     startBossMusic();
   } else if (n === 71) {
     areaAlarmReset();       // InitBulldozer -> DismissActor9 -> SetBulldozerKO -> SetAreaMusic: his empty room ends the alarm
-  } else if (n === 83 && !card7Taken) {
+  } else if (n === 83 && !itemsTaken.has(SELECTED_CARD1 + 6 + 8)) {        // InitArnold: Card7Taken is card 7's byte in ItemsTaken
     // ActorsRoom083: both at x 0x80 — the top row (y 0x2C) and the bottom row (0xB2).
     midBosses.push({ kind: 'arnold', x: 0x80, y: 0x2C, life: 0x28, anim: 0, status: 0,
                      wait: arnoldRndWait(), vx: 0, dir: 'left', face: 'left', dmgTable: ARNOLD_DMG,
@@ -4675,13 +4702,13 @@ function titleTick() {
       return;
     case 'konami-hold':                           // WaitCounter 0x20
       if (--titleCnt <= 0) {
-        titlePhase = 'swoop'; titleCnt = 12;      // LogoSfx: MenuCnt = 0x0C
+        titlePhase = 'swoop'; titleCnt = 13;      // LogoSfx, then MenuCnt = 0x0C
         titleClear();
-        playBuf(assets.logoMoveBuf);              // SFX 0x47 "Metal Gear logo moving"
       }
       return;
     case 'swoop':                                 // LogoScroll: dec, draw at [cnt-1]
       if (--titleCnt <= 0) titlePhase = 'wipe';
+      else if (titleCnt === 12) playBuf(assets.logoMoveBuf);      // LogoSfx: SFX 0x47 "Metal Gear logo moving"
       else drawSwoopStep(titleCnt);
       return;
     case 'wipe':                                  // EraseLogoRests: clear + park
@@ -4693,8 +4720,10 @@ function titleTick() {
       if (--titleCnt <= 0) titlePhase = 'ready';
       return;
     case 'ready':                                 // GS_WaitMenu: idle, then the attract demo
-      if (++titleIdle >= DEMO_IDLE) startDemo();   // GS_DemoPlay
+      if (++titleIdle >= DEMO_IDLE) titlePhase = 'demo';
       return;
+    case 'demo':                                  // GS_DemoPlay: InitDemoMode takes an iteration
+      startDemo(); return;
     case 'playstart':                             // GS_PlayStart: blink 0x50, then the intro
       if (--titleCnt <= 0) { titlePhase = null; startIntro(); }
       return;
@@ -4713,7 +4742,7 @@ function titleSkip() {
 // "  PLAY START" over the PUSH SPACE KEY line for 0x50 iterations (WaitCounter bit 2 =
 // the draw/erase phase), with keys inert (ChkAnykeyStart only runs while GameStatus < 3);
 // then GS_StartGame clears the screen and the intro scene begins.
-function titleStartGame() { titlePhase = 'playstart'; titleCnt = 0x50; }
+function titleStartGame() { titlePhase = 'playstart'; titleCnt = 0x51; }      // GS_PlayStart3 sets the 50h in an iteration of its own
 
 // ---- Attract / demo mode (GS_DemoPlay, logic/gamedemo.asm) ---------------------------------
 // When the title idles (~256 ROM iterations — GS_WaitMenu's WaitCounter wraps 0->0xFF), the game
@@ -4744,6 +4773,8 @@ const DEMO_SCENES = [
 ];
 const DEMO_IDLE = 256;        // GS_WaitMenu idle iterations before GS_DemoPlay
 let demoActive = false, demoSceneIdx = 0, demoData = null, demoPtr = 0, demoHold = 0, demoPrevCtrl = 0;
+let demoTutorialCnt = 0;     // iterations left of a radio demo
+let demoRoom = 0;             // the room of the last iteration
 let demoMusic = false;        // SetDemoPlay3 pins AreaMusic 2Ch for the attract gameplay demo (#45)
 let titleIdle = 0;            // idle counter while the title sits in the 'ready' phase
 
@@ -4773,23 +4804,21 @@ function demoControlTick() {                  // DemoControler — one ROM itera
 function startDemo() {
   const s = DEMO_SCENES[demoSceneIdx % DEMO_SCENES.length];
   demoActive = true;
-  // ClearGameVars_: a clean slate for the attract run.
-  weapons.clear(); items.clear(); selectedItem = 0; selectedWeapon = 0;
-  alertMode = false; redAlertFlag = false; transmiTaken = false; poisoned = false;
-  bullets.length = 0; playerShots.length = 0;
+  clearGameVars();
+  weapons.clear(); items.clear(); selectedItem = 0; selectedWeapon = 0;      // (freshGame may hold what a dev option gave)
   held.clear(); fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null;
-  snake.life = snake.maxLife;
   if (s.tutorial) { startTutorialDemo(); return; }          // SetTutorialDemo (radio)
   demoData = s.data; demoPtr = 1; demoHold = demoData[0]; demoPrevCtrl = 0;
-  selectedWeapon = s.weapon || 0; if (s.weapon) weapons.set(s.weapon, 30);
+  selectedWeapon = s.weapon || 0; if (s.weapon) weapons.set(s.weapon, 0);     // SetDemoPlay2 writes no units: the gun is empty
+  items.set(SELECTED_CIGARETTES, 1); selectedItem = SELECTED_CIGARETTES;      // InitGame
   gameState = 'play';
-  setRoom(s.room);
+  setRoom(s.room); demoRoom = s.room;
   // SetDemoPlay3 (logic/gamedemo.asm:92-101): the attract GAMEPLAY demo sets AreaMusic = 2Ch
   // (Theme of Tara) unless the F5 music-off flag is set. (The demo ran silent — #45.)
   demoMusic = true;
   stopAreaMusic();
   startAreaMusic();
-  snake.x = s.x; snake.y = s.y; snake.dir = 'left';
+  snake.x = s.x; snake.y = s.y; snake.dir = 'down';
   snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; snake.invulnTimer = 0;
   snake.state = 'idle';
   applyDemoControl(demoData[demoPtr]);
@@ -4799,20 +4828,22 @@ function startDemo() {
 function startTutorialDemo() {
   gameState = 'radio';
   radioFreq = 0x85;                  // FREQ_BIGBOSS
+  snake.life = 0x10;
+  // DemoTutorial: 0,0 four times and 80h,0 are 4 x 256 + 128 iterations without a key. They end it, not the text.
+  demoTutorialCnt = 4 * 256 + 128;
   radioState = 2; radioLedCnt = 0; radioLedDelay = 0x10;   // RadioSignalUp + RadioLedDelay
   stopAreaMusic(); playRadioNoise();
 }
-function demoTutorialTick() {         // GameDemoLogic tutorial: LED climb -> text 36 -> end
+function demoTutorialTick() {         // GameDemoLogic tutorial: LED climb -> text 36 -> TutorialDummy
   if (radioState === 2) {            // RadioSignalUp: light the 12 LEDs
     if (--radioLedDelay > 0) return;
     radioLedDelay = 2;
     if (++radioLedCnt === 12) { radioState = 4; stopRadioNoise(); setText(36, 2); }  // unskippable tutorial text
-    return;
   }
-  endDemo();                         // text 36 closed (back to radio) -> demo over
 }
 // EndDemoMode, or Snake dead: ResetGameStat, back to the Konami logo. `abort`: a key was pressed, GoToMenu.
 function endDemo(abort) {
+  demoTutorialCnt = 0;
   demoMusic = false;          // release the SetDemoPlay3 music override (#45)
   demoActive = false;
   demoSceneIdx = (demoSceneIdx + 1) % DEMO_SCENES.length;   // SetupDemoPlay cycles the scene
@@ -4825,7 +4856,7 @@ function endDemo(abort) {
 }
 // ResetGameStat (Banks0123.asm:10227): GameStatus 0, the Konami logo again.
 function resetGameStat() {
-  gameState = 'title'; titlePhase = 'konami-reveal'; titleCnt = 0; titleIdle = 0;
+  gameState = 'title'; titlePhase = 'konami-reveal'; titleCnt = -1; titleIdle = 0;   // GS_InitKonamiLogo takes an iteration
   roomLoadTicks = 0;
 }
 
@@ -4843,6 +4874,7 @@ let introCheckpoint = null;                     // { x, y } — set when the int
 const INTRO_BOUNCE = [2, 1, 0, -2, -2, -2, -3, -5, -7, -5, -3, -2];
 
 function startIntro() {
+  clearGameVars(); currentRoom = 121;           // InitGame: PreviousRoom = 121 too
   setRoom(121);
   snake.x = 0xC0; snake.y = 0xB8;               // PlayerXdec/Ydec init (:8430-8433)
   snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle'; stopWalkAnim(1);
@@ -4854,7 +4886,7 @@ function startIntro() {
   // InitGame (Banks0123.asm:11775-11780): a fresh start carries CIGARETTES, selected
   // (Equipment slot 0 + SelectedItem + CigarsTaken/units 1). Dev-hook boots bypass this
   // like they bypass the whole intro.
-  items.set(SELECTED_CIGARETTES, 1);
+  items.set(SELECTED_CIGARETTES, 1); setItemAsTaken(SELECTED_CIGARETTES + 8);
   selectedItem = SELECTED_CIGARETTES;
   gameState = 'intro';
   startAreaMusic();               // the game start brings up the area music (Theme of Tara)
@@ -4980,7 +5012,7 @@ function drawTitle() {
     ctx.fillStyle = '#fff';                       // InitKonamiLogo: white backdrop
     ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
     const lines = titlePhase === 'konami-hold' ? KONAMI_LINES
-                                               : Math.min(KONAMI_LINES, titleCnt >> 1);
+                                               : Math.max(0, Math.min(KONAMI_LINES, titleCnt >> 1));
     if (konamiLogoImg && lines > 0)
       ctx.drawImage(konamiLogoImg, 0, 0, konamiLogoImg.width, lines,
                     KONAMI_XY.x, KONAMI_XY.y, konamiLogoImg.width, lines);
@@ -4989,7 +5021,7 @@ function drawTitle() {
   ctx.fillStyle = '#000';                         // LoadIntroGfx: black backdrop
   ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
   if (titleCanvas) ctx.drawImage(titleCanvas, 0, 0);
-  if (titlePhase === 'ready') {                   // txtPushSpace (logic/mainmenu.asm:170)
+  if (titlePhase === 'ready' || titlePhase === 'demo') {     // txtPushSpace (logic/mainmenu.asm:170)
     drawText(String.fromCharCode(0x3A), 0x4E, 0x60);   // the (C) glyph
     drawText('KONAMI 1987', 0x58, 0x60);
     drawText('PUSH SPACE KEY', 0x48, 0x88);
@@ -5915,7 +5947,7 @@ function makeGuard(g) {
     // emerge timer (InitGuardLorry2's LORRY_TIMER).
     lorry: !!g.lorry, lorryIdx: g.lorryIdx != null ? g.lorryIdx : -1,
     lorryShooter: !!g.lorryShooter, lorryStat: 0,
-    lorryWait: g.lorry ? rndByte() | 0x80 : 1 + (rndByte() & 0x0F),
+    lorryWait: g.lorry ? (demoActive ? 0x64 : rndByte() | 0x80) : 1 + (rndByte() & 0x0F),
     lorryHidden: !!g.lorryShooter || !!g.lorry, lorrySpeedY: 0, lorryHomeY: g.y,
     // Ambush shooter (shooter.asm; rooms 88/90/91/206): strafe-and-pop-out, fires vertical bullets,
     // transforms into a chaser after 3 cycles / when the player closes in.
@@ -7371,14 +7403,14 @@ function restart() {
   bullets.length = 0;
   playerShots.length = 0;
   if (checkpointSnapshot) {                  // RestoreGameStat: roll back to the checkpoint
+    stopAlarm();                             // StopAlert comes before SetAreaMusic2, which may arm the reinforcements again
     restoreProgress(checkpointSnapshot);     // sets gameState='play', setRoom, position, control mode
     // RestoreGameStat (checkpoints.asm:44-50) restores the buffered GameDataAreas — including the
     // checkpoint-time Life — and only zeroes DamageDelayTimer. NO refill: Snake resumes at the
     // (possibly damaged) life he had when he crossed into the checkpoint room. (#36)
     snake.invulnTimer = 0;                   // zero DamageDelayTimer (restoreProgress kept snake.life)
     stopWalkAnim(); snake.punchTimer = 0;
-    poisoned = false; escaped = false;       // the continue clears Poisoned (DamageDelayTimer=0)
-    stopAlarm();
+    escaped = false;
     startAreaMusic();
     return;
   }
@@ -8043,6 +8075,7 @@ function update() {
   tickCounter = (tickCounter + 1) & 0xff;   // TickCounter — bit 0 drives the red damage flash
   // ControlsTrigger lasts one iteration: a button pressed while the game stands still does nothing afterwards.
   if (gameState !== 'play') { fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null; }
+  if (demoActive && demoTutorialCnt > 0 && --demoTutorialCnt === 0) { endDemo(); return; }      // DemoControler: 0FFh
   if (gameState === 'title') { titleTick(); return; }      // the boot sequence (GameStatus 0/1)
   if (gameState === 'menu') { menuTick(); return; }   // equipment menu open (GameMode 2/3): play paused
   if (gameState === 'text') { updateTextBox(); return; }   // GAME_MODE_TEXT_BOX: play is paused
@@ -8080,8 +8113,8 @@ function update() {
   if (gameState === 'intro') { if ((tickCounter & 1) === 0) introTick(); return; }
   if ((tickCounter & 1) === 0 && midBosses.some((b) => b.kind === 'ft' && b.dying == null)) lagTicks = 1;
   if (gameState === 'dead') {
-    if (demoActive) { endDemo(); return; }       // Snake died mid-demo -> abort to the title
-    if (--deadTimer <= 0) enterGameOver();        // DeadLogicEnd -> GS_GameOver (the GAME OVER screen)
+    if (demoActive && (tickCounter & 1) === 0) { demoControlTick(); if (!demoActive) return; }      // the recorded keys go on
+    if (--deadTimer <= 0) { if (demoActive) { endDemo(); return; } enterGameOver(); }   // DeadLogicEnd: PlayingFlag 0 -> GS_GameOver, or the demo ends
     if ((tickCounter & 1) === 0) chkIncomingCall();
     return;
   }
@@ -8098,7 +8131,11 @@ function playIteration() {
   if (snake.invulnTimer > 0) snake.invulnTimer--;      // DamageDelayTimer
   chkIncomingCall();
   // Attract demo (GS_DemoPlay): the recorded controls. The demo may end here (0FFh) -> back to the title.
-  if (demoActive) { demoControlTick(); if (!demoActive) return; }
+  if (demoActive) {
+    // DemoControler also ran in the iteration of GAME_MODE_NEXT_ROOM, which we do not have.
+    if (demoRoom !== currentRoom) { demoRoom = currentRoom; demoControlTick(); if (!demoActive) return; fireQueued = false; punchQueued = false; }
+    demoControlTick(); if (!demoActive) return;
+  }
   destructTick();       // DecNukeTimer (the self-destruct countdown)
   if (gameState !== 'play') return;
   flushRoomEntryInit(); // SetupEnemyRoom, now that Snake sits at the room's entry point (#113)
@@ -8504,7 +8541,7 @@ function endingTick() {
   switch (endingStatus) {
     case 0:                                             // EndingEscaping: run + the countdown
       endingSnakeRun();
-      if (--endingTimer <= 0) { endingTimer = 0; endingStatus = 1; endingCnt = 0; }   // EndingTimerEnd: 0 wraps -> 256
+      if (endingTimer === 0) { endingStatus = 1; endingCnt = 0; } else endingTimer--;   // EndingTimerEnd, after an iteration at 0: 0 wraps -> 256
       return;
     case 1:                                             // explosion 1, behind Snake, who keeps running
       endingSnakeRun();
@@ -8515,10 +8552,11 @@ function endingTick() {
       return;
     case 3:                                             // explosion 2. EndingLogic4 then waits for the SFX,
       if (endingExplosionTick()) {                      // which has just ended (see above): draw the radio
-        endingStatus = 4; endingCnt = 0x40; endingRadio = true; radioLedCnt = 0;
+        endingStatus = 4; endingCnt = 0x41;             // one iteration sees that the sound is over
       }
       return;
     case 4:                                             // EndingLogic5: 40h with the radio up, then SEND + Snake's report
+      endingRadio = true; radioLedCnt = 0;
       if (--endingCnt > 0) return;
       radioCmd = 1;
       setText(155, 2); endingStatus = 5;                // "METAL GEAR'S DESTRUCTION IS A SUCCESS..."
@@ -8539,7 +8577,7 @@ function endingTick() {
       setText(45, 2); endingStatus = 8;
       return;
     case 8:                                             // staff closed: fade out
-      endingRadio = false; stopAreaMusic(); captureFade = 1; endingStatus = 9;
+      endingRadio = false; stopAreaMusic(); captureFade = 0; endingStatus = 9;
       return;
     case 9:                                             // FadeOutLogic (3-bit steps, TickCounter&3)
       if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x70; }
@@ -8552,6 +8590,8 @@ function endingTick() {
       return;
   }
 }
+// EndingTextBox: when a text closes, the next thing happens in the same iteration. Only the tuning starts after it.
+function endingTextClosed() { if (endingStatus === 5) radioCmd = 0; else endingTick(); }
 // EndingSnakeRun (ending.asm:401-404): PlayerXdec -= 8 on the 16-bit 8.8 fixed-point X = 0.03125 px per
 // iteration — a near-still creep (Snake runs in place), NOT the old 0.5 px/tick (which was 16x too fast).
 function endingSnakeRun() { snake.x -= 8 / 256; }
@@ -9688,7 +9728,7 @@ async function main() {
       if (gate) gate.removeEventListener('click', begin);
       await unlockAudio();
       if (gate) gate.classList.add('hidden');
-      titlePhase = 'konami-reveal'; titleCnt = 0;
+      titlePhase = 'konami-reveal'; titleCnt = -1;
     };
     window.addEventListener('keydown', begin);
     canvas.addEventListener('click', begin);
@@ -9737,6 +9777,8 @@ async function main() {
   // running) — a dev shortcut to test Big Boss / countdown / escape / ending WITHOUT the 16-bomb leg
   // puzzle. Use with ?room=118 (&arsenal). Silent: no EMERGENCY text.
   if (new URLSearchParams(location.search).has('mgko') && currentRoom === 118) destroyMetalGear(true);
+  freshGame = serializeProgress();       // with what the dev options gave
 }
 
+freshGame = serializeProgress();
 main();

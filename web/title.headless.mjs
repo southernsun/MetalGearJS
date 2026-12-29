@@ -86,7 +86,8 @@ const test = `
   __check('#45 the logo is STILL held after 0x20 iterations (the old, too-short value)',
     titlePhase === 'konami-hold', 'phase='+titlePhase);
   iter(256 - 0x20);
-  __check('hold elapses into the swoop with SFX 0x47', titlePhase === 'swoop' && titleCnt === 12 && sfx.includes('SFX47'));
+  __check('hold elapses into the swoop', titlePhase === 'swoop' && titleCnt === 13);
+  iter(1); __check('#169 LogoSfx takes an iteration: SFX 0x47', titleCnt === 12 && sfx.includes('SFX47'));
   __tcalls.length = 0;
   iter(11);
   const steps = __tcalls.filter((c) => c.m === 'drawImage' && c.a[0].__metal);
@@ -127,13 +128,14 @@ const test = `
   rooms.set(121, { img: null, collision: __coll121 });
   titleStartGame();
   __check('Fire enters GS_PlayStart: PLAY START blinks for 0x50 (still in the title)',
-    gameState === 'title' && titlePhase === 'playstart' && titleCnt === 0x50);
+    gameState === 'title' && titlePhase === 'playstart' && titleCnt === 0x51);
   const psGlyphs = () => __calls.filter((c) => c.m === 'drawImage' && c.a[0] === fontImg && c.a[6] === 0x88).length;
   titleCnt = 8; __calls.length = 0; drawTitle();             // bit 2 clear -> drawn
   __check('PLAY START drawn at (0x58,0x88) on the visible blink phase', psGlyphs() === 9);
   titleCnt = 4; __calls.length = 0; drawTitle();             // bit 2 set -> erased
   __check('PLAY START erased on the off phase (WaitCounter bit 2)', psGlyphs() === 0);
-  titleCnt = 0x50;
+  titleCnt = 0x50; snake.class = 3; weapons.set(HAND_GUN, 9); openedDoorIds.add(5); tankKO = true; bigBossDead = true; items.set(SELECTED_RATION, 3);
+  rescuedCnt = 3; poisoned = true; destructionOn = true; checkpointSnapshot = serializeProgress();
 
   // ==== The intro scene (IntroSceneLogic, logic/introscene.asm) ============================
   iter(0x50);
@@ -198,12 +200,20 @@ const test = `
   __check('ChkSaveGameStatus: restart() respawns at the checkpoint in room 121',
     currentRoom === 121 && snake.x === introCheckpoint.x && snake.y === introCheckpoint.y);
 
+  // #169 ClearGameVars: nothing of the game before is left. (Before the intro above everything was changed.)
+  { checkpointSnapshot = null; const a = freshGame, b = serializeProgress(), skip = new Set(['room', 'x', 'y', 'dir', 'anim', 'controlMod', 'elev', 'checkpoint', 'previousRoom', 'items', 'itemsTaken', 'selectedItem']);
+    const left = Object.keys(b).filter((k) => !skip.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    __check('#169 a new game keeps nothing of the last one', left.length === 0 && snake.class === 0 && weapons.size === 0 && openedDoorIds.size === 0 && !tankKO && !bigBossDead && !destructionOn, left.join()); }
+
   // ==== Attract / demo mode (GS_DemoPlay) ====
   setRoom = (n) => { currentRoom = n; };       // stub the heavy room rebuild
   gameState = 'title'; titlePhase = 'ready'; titleIdle = 0; demoSceneIdx = 0;
   for (let i = 0; i < DEMO_IDLE - 1; i++) { tickCounter = 0; titleTick(); }
   __check('the title idles without starting the demo before the timeout', !demoActive);
   tickCounter = 0; titleTick();
+  __check('#169 InitDemoMode takes an iteration', titlePhase === 'demo' && !demoActive);
+  tickCounter = 0; titleTick();
+  __check('#169 the demo has the cigarettes of InitGame, and Snake looks down', selectedItem === SELECTED_CIGARETTES && snake.dir === 'down');
   __check('after ~256 idle iterations the attract demo starts (gameplay 1, room 5)',
     demoActive && gameState === 'play' && currentRoom === 5);
   // DemoControler bit mapping: control 8 = Right held; 0x20 = punch edge.
@@ -216,7 +226,7 @@ const test = `
   let guard = 0;
   while (demoActive && guard++ < 5000) { tickCounter = 0; demoControlTick(); }
   __check('the demo ends at 0xFF -> returns to the title', !demoActive && gameState === 'title');
-  __check('#165 at the Konami logo (ResetGameStat)', titlePhase === 'konami-reveal' && titleCnt === 0);
+  __check('#165 at the Konami logo (ResetGameStat)', titlePhase === 'konami-reveal' && titleCnt === -1);
   __check('the cycle advances to the radio-tutorial scene (idx 1)', demoSceneIdx === 1);
 
   demoActive = true; demoSceneIdx = 0; sfx.length = 0; endDemo(true);
@@ -232,6 +242,9 @@ const test = `
     radioLedCnt === 12 && gameState === 'text' && textBox && textBox.id === 36);
   textBox = null; gameState = textReturnState;            // simulate the text closing
   tickCounter = 0; radioTick();
+  __check('#169 the end of the text does not end the demo', demoActive && demoTutorialCnt > 0);
+  guard = 0; while (demoActive && guard++ < 5000) update();
+  __check('#169 the radio demo takes 4 x 256 + 128 iterations', guard === 1152, 'n=' + guard);
   __check('after the tutorial text the demo ends -> title, cycles to gameplay 2 (idx 2)',
     !demoActive && gameState === 'title' && demoSceneIdx === 2);
 })();

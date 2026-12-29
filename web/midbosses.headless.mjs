@@ -83,7 +83,7 @@ const test = `
   __check('the Bulldozer death latches', dozerKO===true);
 
   // ==== Arnolds (room 83) ====
-  card7Taken=false; snake.x=10; snake.y=200; snake.life=200;
+  itemsTaken.delete(28); snake.x=10; snake.y=200; snake.life=200;
   roomItems=[null,null,null];
   buildMidBosses(83);
   __check('TWO Arnolds guard room 83', midBosses.length===2 && midBosses.every(b=>b.kind==='arnold'));
@@ -112,7 +112,7 @@ const test = `
   midBosses[0].life=0; iter2(midBossTick, 0x12);
   __check('the SECOND death drops CARD7 at (0x30,0x30)',
     roomItems[0] && roomItems[0].id===0x1C && roomItems[0].x===0x30);
-  card7Taken=true; buildMidBosses(83);
+  setItemAsTaken(28); buildMidBosses(83);              // #169: taking card 7 itself keeps them away, not a flag nobody set
   __check('with CARD7 taken the Arnolds never return', midBosses.length===0);
 
   // ==== Fire Trooper (room 95) ====
@@ -147,7 +147,7 @@ const test = `
     ftKO=true; midBosses.length=0; ftFlames=[];
   }
   { // Arnold, against arnold.asm (v0.13.2)
-    card7Taken=false; snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=startBossMusic; startBossMusic=()=>{mus++;}; buildMidBosses(83); startBossMusic=om;
+    itemsTaken.delete(28); snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=startBossMusic; startBossMusic=()=>{mus++;}; buildMidBosses(83); startBossMusic=om;
     const [p,q]=midBosses; roomItems=[null,null,null];
     __check('Arnolds: both start facing left (bit 6 of Y is 0), and there is NO boss music', p.face==='left' && q.face==='left' && mus===0);
     __check('Arnold: the wait is 1..47 iterations', (() => { const w=Array.from({length:8000},(_,i)=>arnoldRndWait({anim:i&255})); return Math.min(...w)===1 && Math.max(...w)===47; })());
@@ -159,7 +159,7 @@ const test = `
     __check('Arnold: a handgun hit pushes him 3 x 2px, then the dash resumes', x1===0x82 && p.status===1 && p.x===0x86-3 && p.shotsOff===false, 'x1='+x1+' x='+p.x+' st='+p.status);
     p.life=0; iter2(midBossTick,1); __check('Arnold: gone in one iteration, no explosion', !midBosses.includes(p) && roomItems[0]===null);
     q.life=0; iter2(midBossTick,1); __check('Arnold: the second one drops CARD7 at once', midBosses.length===0 && roomItems[0] && roomItems[0].id===0x1C);
-    roomItems=[null,null,null]; card7Taken=true; snake.y=200;
+    roomItems=[null,null,null]; itemsTaken.add(28); snake.y=200;
   }
   { // The Tank's machine gun: the iteration that starts a burst is its first one -> a cycle of 1Eh + 2Ch
     tankKO=false; currentRoom=67; buildMidBosses(67); const t=midBosses[0]; snake.x=10; snake.y=180; const on=[]; let was=false;
@@ -267,7 +267,7 @@ const test = `
   __check('the air shell hits 15px beside and 35px below (row 0Fh: 14h,10h,0,10h)', snake.life === 0x40 - 0x20, 'life='+snake.life);
   tankShells.length = 0;
   const box = (kind, room, dx, dy) => {
-    midBosses.length = 0; tankKO = false; dozerKO = false; card7Taken = false; ftKO = false; buildMidBosses(room);
+    midBosses.length = 0; tankKO = false; dozerKO = false; itemsTaken.delete(28); ftKO = false; buildMidBosses(room);
     const b = midBosses.find((m) => m.kind === kind);
     b.y = 0x40; snake.life = 0x40; snake.invulnTimer = 0; snake.x = b.x + dx; snake.y = b.y + dy;
     const before = snake.life; chkTouchEnemies(); return snake.life < before;

@@ -19,6 +19,22 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.14.3 — 2026-12-29
+
+The logo, the title, the demos, the intro, game over and the ending now run beside the original too, step by step. (#169)
+
+### Fixed
+- **New game:** after GAME OVER without continuing, or after the ending, a new game starts empty. Weapons, rank, opened doors and beaten
+  bosses of the last game stayed.
+- **Continue:** also puts back the poison, the countdown, the captured state, the prison walls, the radio frequency and a few texts. The
+  checkpoint holds the place where Snake came in, not one step later.
+- **Arnolds:** they stay away once Snake has card 7. They came back every time he entered their room.
+- **Passwords:** INTRUDER and ISOLATION raise the limits but give no ammo or rations, and after HIRAKE GOMA the cards no longer lie
+  around in the rooms.
+- **Demos:** Snake has his cigarettes and an empty gun, the guard of room 5 leaves his lorry at the right moment, the recorded keys go on
+  while a room loads and while Snake dies, and the radio demo lasts as long as in the original.
+- **Title and ending:** small timing differences (one step here and there, the fade 4 frames longer).
+
 ## 0.14.2 — 2026-12-29
 
 The comparison with the original now has a bot that goes after items, enemies and doors, and 63 "missions": Big Boss, Metal Gear, walls

@@ -223,10 +223,11 @@ const test = `
   reset(); passwordBuffer='ANTA WA ERAI'; chkPasswords();
   __check('password ANTA WA ERAI: class +3 = max (SetMaxClass c=1 -> IncClassLv x3)', snake.class===3);
   reset(); weapons.set(1,5); maxAmmoCheat=false; passwordBuffer='INTRUDER'; chkPasswords();
-  __check('password INTRUDER: max ammo (weapons -> BCD 999h = 999, cheat latched, #68)',
-    maxAmmoCheat===true && weapons.get(1)===999);
+  __check('password INTRUDER: max ammo (the limit goes to BCD 999h = 999, cheat latched, #68)',
+    maxAmmoCheat===true && weapons.get(1)===5);     // #169: the ammo itself stays
   reset(); items.set(SELECTED_RATION,1); maxRationsCheat=false; passwordBuffer='ISOLATION'; chkPasswords();
-  __check('password ISOLATION: max rations (BCD 999h = 999, #68)', maxRationsCheat===true && items.get(SELECTED_RATION)===999);
+  __check('#169 password ISOLATION raises the limit of the rations, it gives none', maxRationsCheat===true && items.get(SELECTED_RATION)===1);
+  items.set(SELECTED_RATION,2000); clampInventory(); __check('password ISOLATION: the limit is 999 (#68)', items.get(SELECTED_RATION)===999);
   reset(); openedDoorIds.clear(); passwordBuffer='HIRAKE GOMA'; chkPasswords();
   __check('password HIRAKE GOMA: all 8 cards + Grey Fox cell (door 0x0B)',
     [0,1,2,3,4,5,6,7].every(c=>items.has(SELECTED_CARD1+c)) && openedDoorIds.has(0x0B));

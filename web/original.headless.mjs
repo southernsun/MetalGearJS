@@ -3,7 +3,7 @@
 // --rooms N --seeds S` shows what: it plays the original beside our game. See docs/tools/z80-compare.md.
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readGolden } from '../Tools/z80/golden.mjs';
+import { readGolden, readScreens } from '../Tools/z80/golden.mjs';
 
 const PARTS = 8;
 if (process.argv[2]) {
@@ -14,6 +14,8 @@ if (process.argv[2]) {
     try { at = await replay(s, s.tick, s.rec); } catch (e) { note = e.stack.split('\n').slice(0, 2).join(' '); }
     out.push([s.mission ?? s.room, s.run + (s.mode ? ' --' + s.mode + (s.mode === 'mission' ? 's' : '') : ''), s.steps, at, note]);
   }
+  const name = ['title', 'start'][part];
+  if (name) { const { screens } = await import('../Tools/z80/screens.mjs'), rec = readScreens()[name], q = await screens(name, { replay: rec }); out.push([name === 'title' ? '(title and demos)' : '(start and intro)', 0, rec.length, q.diff ? q.step : 0, q.diff && 'step ' + q.step + ': node Tools/z80/screens.mjs ' + name]); }
   process.send(out);
 } else {
   const parts = await Promise.all(Array.from({ length: PARTS }, (_, i) => new Promise((done) => {
@@ -21,10 +23,10 @@ if (process.argv[2]) {
     p.stderr.on('data', (d) => { err += d; }); p.on('message', (m) => { got = m; });
     p.on('exit', () => { if (!got) console.log('HARNESS ERROR: part ' + (i + 1) + ' ' + err.slice(0, 400)); done(got); });
   })));
-  const all = parts.flatMap((p) => p || []).sort((a, b) => a[0] - b[0]);
+  const all = parts.flatMap((p) => p || []).sort((a, b) => (+a[0] || 0) - (+b[0] || 0));
   for (const [room, seed, steps, at, note] of all)
     console.log((at === 0 ? 'PASS' : 'FAIL') + ` room ${room} seed ${seed} plays like the original for ${steps} steps` + (at === 0 ? '' : `  [${note || 'differs at step ' + at + ': node Tools/z80/run.mjs --rooms ' + room + ' --seeds ' + seed}]`));
   const good = all.filter((r) => r[3] === 0).length;
   console.log(`original.headless: ${good}/${all.length} scenes the same`);
-  process.exit(good === readGolden().length && parts.every(Boolean) ? 0 : 1);
+  process.exit(good === readGolden().length + 2 && parts.every(Boolean) ? 0 : 1);
 }

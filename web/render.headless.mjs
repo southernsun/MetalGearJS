@@ -317,7 +317,7 @@ S('roomItems', []);
   S('tickCounter', 0); const k0 = snakeKey(shot()); S('tickCounter', 8); const k1 = snakeKey(shot());
   check('#145 the run uses sprites 4/5 (facing the camera) on TickCounter bit 3', k0 === 'down-walk1' && k1 === 'down-walk2', k0 + ',' + k1);
   let n = 0; while (G('endingStatus') === 0 && n < 999) { tick(); n++; }
-  check('#145 the countdown takes 200 iterations', n === 200, 'n=' + n);
+  check('#145 the countdown takes 200 iterations, and one at 0', n === 201, 'n=' + n);
   const at2 = {}; let flashes = '', last = null; n = 0;
   while (G('endingStatus') === 1 && n < 999) {
     tick(); n++;
@@ -336,6 +336,7 @@ S('roomItems', []);
   n = 0; while (G('endingStatus') === 2 && n < 999) { tick(); n++; }
   check('#145 ...for 80h iterations', n === 0x80, 'n=' + n);
   n = 0; while (G('endingStatus') === 3 && n < 999) { tick(); n++; }
+  check('#169 one iteration to see that the sound is over', G('endingRadio') === false); tick();
   check('#145 blast 2 is as long as the first, then the radio appears', n === 256 && booms === 2 && G('endingRadio') === true, n + ' ' + booms);
   S('endExplode', real); S('endingStatus', 0); S('endingRadio', false); S('escaped', false); S('gameState', 'play');
 }

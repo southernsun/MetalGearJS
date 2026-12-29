@@ -426,7 +426,17 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   the original. Our own suite even asserted that the gate guard was gone after "Come in", and it called `forceOpenDoor` where the
   original only sets a byte for later visits.
   Check: `--hunt` (a bot with a goal) and `--missions` (63 places in the story), in the recording too: 527 scenes, 269,717 steps.
-- **Not covered by that:** pictures, sound, title, demo, ending, and the real length of an iteration.
+- **A new game kept the last one (#169, v0.14.3).** Why not caught: every suite and every comparison starts from a fresh page or sets its
+  own state, so nothing ever started a SECOND game. `ClearGameVars` was read as "a clean slate for the demo" and ported as nine
+  assignments there; `startIntro` had none. A demo that found the card already taken gave it away. The checkpoint had the same
+  shape: a hand-written list, where the original copies whole blocks of memory.
+  Check: `title` dirties everything and starts a game; `checkpoints` changes every stored value and wants it back;
+  `Tools/z80/screens.mjs` plays title, demos, intro, continue and ending beside the original (11,600 steps are in the recording).
+- **A flag that nothing set (#169, v0.14.3).** `card7Taken` was only read, stored and restored, so the Arnolds came back after card 7. In
+  the original it is card 7's own byte in `ItemsTaken`. Why not caught: `enterPort` in `compare.mjs` and the `midbosses` suite set the flag
+  by hand, so the harness did the game's work. Comparing `ItemsTaken` after a password showed it.
+  Check: `checkpoints` wants every stored yes/no flag to be set somewhere in the game itself; `midbosses` takes the card.
+- **Not covered by that:** pictures, sound, saving on tape, and the real length of an iteration.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

@@ -14,6 +14,7 @@ node Tools/z80/run.mjs --exits --seeds 1-7 the seed is a way out: every door, ev
 node Tools/z80/run.mjs --story             an alarm that is on, bosses defeated or not, prisoners freed or not
 node Tools/z80/run.mjs --hunt              a bot plays: it goes after items, prisoners, enemies, doors and walls (also with --story)
 node Tools/z80/run.mjs --missions          63 places in the story: bosses, bombs, parachute, lifts, ladders (list: MISSIONS in compare.mjs)
+node Tools/z80/screens.mjs                 the title with its four demos, the start and intro, continuing from 12 checkpoints, the passwords, the ending
 node Tools/z80/golden.mjs                  write the recording for the automatic test again
 ```
 
@@ -37,6 +38,7 @@ part of `node Tools/test.mjs` and of the tests on GitHub. When it fails it names
 | `msx.mjs` | memory banks, keyboard, the interrupt, and as much of the video chip as the game reads back; `Msx.seen` marks every routine that ran |
 | `compare.mjs` | puts both games in a room, presses the same keys, reads the state of both, compares |
 | `run.mjs` | all rooms, over several processes |
+| `screens.mjs` | what comes before and after the game; also the steps in `screens.gz` |
 | `golden.mjs` | records the original for the automatic test |
 
 **Random numbers.** The original reads the processor's R register, which only counts to 127. The emulator returns a number we
@@ -48,7 +50,7 @@ iteration takes on the real machine is not simulated; see "Slowdown in busy room
 
 **What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
 weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared: pictures, sound,
-the words of a text, the title, the demo and the ending.
+the words of a text and saving on tape.
 
 ## Results
 

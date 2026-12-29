@@ -19,6 +19,16 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.5 — 2026-12-29
+
+### Fixed
+- **Flying guards who leave the screen are gone for good.** In our game they flew on outside the picture and came back, so the
+  roof stayed full of them.
+- **Guards who chase or back away from Snake can walk out of the room**, and are then gone too. They used to stop at the edge
+  as if there were a wall. The same goes for dogs.
+
+---
+
 ## 0.13.4 — 2026-12-29
 
 The roof with the flying guards, compared with the video of the original.

@@ -1258,3 +1258,12 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Electric floor:** `InitPowerSwitch` BRIGHT 4, delta 1, own ANIM_CNT. Fix: `startPowerSwitch`; doors: `electricDoor`.
 - **Shadow:** `ActorSprColors8` colour 9 = RoomPalette8 (0,1,1) = RGB (0,36,36).
 - **Reinforcements:** `InitJetpack`: Wait 2Dh, `JetPackMove` once, `SetRespawnTime`. Take-off: 1Fh pixels.
+
+---
+
+# Batch 11 (2026-12-29): actors that leave the room (0.13.5)
+
+- **Edge rule:** `ChkActorExitRoom` after `MoveActor`. Fix: `leftRoom` in `jetpackTick`, `updateGuard` (alerted guards) and `dogTick`.
+- **Walking out:** `ChkTileCollision` -> `CoordToBuffTile` works on bytes, so past the left/right edge it reads the other end of
+  the row; the buffer below the map is empty. Fix: `chaserBlocked`.
+- Not a kill: `NumRespawnGuards` stays the same.

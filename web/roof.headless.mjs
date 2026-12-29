@@ -153,6 +153,17 @@ const test = `
     const px=[36,72,72,255, 109,109,109,255, 36,72,72,0]; recolourPixels(px,[36,72,72],[255,255,255]);
     __check('the door pulses with the floor: only its slot-5 pixels change', px.join()==='255,255,255,255,109,109,109,255,36,72,72,0', px.join()); }
 
+  // ---- 0.13.5: ChkActorExitRoom. Measured in the video: a guard from the right is gone after ~61 steps ----
+  { jetpacks.length=0; bullets.length=0; snake.x=228; snake.y=136; snake.life=48; gameState='play'; alertMode=true; numRespawnGuards=6; alertRespawnTimer=0;
+    const fly=(x,y)=>{ const j=makeJetpack(x,y,'fly',ID_JETPACK,{wait:0x2D,dir:'left'}); jetpackMove(j); jetpacks.push(j); let n=0; while (jetpacks.includes(j) && n<900) { bullets.length=0; iter2(jetpackTick,1); n++; } return n; };
+    const r=fly(240,80), l=fly(16,160);
+    __check('a flying guard who leaves the room is gone for good', r===61 && l===197, r+' '+l);
+    __check('...and that is not a kill: the limit stays', numRespawnGuards===6, 'left='+numRespawnGuards);
+    // six kills, then nobody new
+    respawnData={40:{id:22,locs:[[240,80],[16,160]]}}; currentRoom=40; roomAlert=40; alertRespawnTimer=5; numRespawnGuards=6; let kills=0, late=0;
+    for (let i=0;i<3000;i++) { bullets.length=0; tickCounter=(tickCounter+2)&0xfe; respawnTick(); if (kills<6) { const j=jetpacks.find((q)=>q.dying==null && q.life>0); if (j && i%20===0) { j.life=0; kills++; } } const b=jetpacks.length; jetpackTick(); chkAlarmEnd(); if (kills===6 && !alertMode) late=Math.max(late,jetpacks.filter((q)=>q.dying==null).length); }
+    __check('after six kills nobody new appears and the alarm ends', kills===6 && !alertMode && late===0 && jetpacks.length===0, kills+' '+alertMode+' '+late+' '+jetpacks.length); jetpacks.length=0; stopAlarm(); }
+
   // ==== Sentinels (room 39) + HideGuards ====
   // Room 39 has 4 sentinels in two pairs (Y 72 north, Y 176 south); HideGuardRoom39 culls the
   // pair on the side Snake enters from — from the roof elevator (242) the NORTH pair, else SOUTH.

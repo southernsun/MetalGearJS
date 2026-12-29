@@ -359,6 +359,18 @@ Found by replaying 37:41-39:07 of the recorded playthrough.
 | Fade not restarted per switch, driven by the global tick | the ramp test set BRIGHT, DELTA and the tick by hand, so it could not see that nothing else set them | `roof`: first colours after the real creation; `hazards` no longer sets them per step |
 | Door did not flash; shadow black | the stencil covers the room picture and doors are drawn separately; `shadow.png` has no exporter and no colour check | `roof`: door recolour; `art`: shadow pixels = RoomPalette8 slot 9 |
 
+### 2026-12: actors never left the room (0.13.5)
+
+- **What:** `ChkActorExitRoom` (`Banks0123.asm:12909`) dismisses EVERY actor past X 7..254, Y 0..192. The port had it for bullets
+  only. Flying guards came back, chasing guards stopped at the edge, dogs ran on unseen.
+- **Why not caught:** it is one line in the general loop (`EnemiesLogic3`), not in any actor's own file, and the port has no such
+  loop: each list has its own tick function. 0.13.x ported the rule for bullets without asking which other lists need it.
+  The 0.13.4 replay did show too many guards; that was put down to chance instead of being counted.
+- **Check added:** `roof`: steps until a flying guard is gone (61 from the right, 197 from the left; the video agrees), no kill
+  counted, and nobody new after six kills. `alarm`: a guard leaves on each of the four sides, and a dog leaves.
+- **Rule:** when a routine of the general actor loop is ported, go through all lists: guards, jetpacks, dogs, scorpions, bosses, bullets.
+  Scorpions turn back before the edge (`ChkScorpionLimits`), so they need nothing.
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.4';
+const APP_VERSION = '0.13.5';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -1965,6 +1965,12 @@ function jetpackMove(j) {
   j.vy += (Math.floor(j.y) < (late ? 0x70 : 0x60) ? 0x18 : -0x18) / 256;
   j.vx += (Math.floor(j.x) < (late ? 0x88 : 0x78) ? 0x30 : -0x30) / 256;
 }
+// ChkActorExitRoom (Banks0123.asm:12909), after every actor's MoveActor: past the edge of the room he is dismissed for
+// good. That is not a kill, so it does not count for the reinforcement limit.
+function leftRoom(a) {
+  const x = Math.floor(a.x) & 0xff, y = Math.floor(a.y) & 0xff;
+  return y >= 193 || x >= 255 || x < 7;
+}
 function jetpackTick() {
   if ((tickCounter & 1) !== 0) return;
   for (let i = jetpacks.length - 1; i >= 0; i--) {
@@ -2015,6 +2021,7 @@ function jetpackTick() {
           fireGuardBullet(j, false);               // ID_BULLET (0x3D): flies through walls
         }
         j.y += j.vy; j.x += j.vx;                  // MoveActor, after the logic
+        if (leftRoom(j)) jetpacks.splice(i, 1);
         break;
       }
     }
@@ -2162,6 +2169,7 @@ function dogTick() {
   for (let i = dogs.length - 1; i >= 0; i--) {
     const d = dogs[i];
     if (d.life <= 0) { playBuf(assets.guardDeadBuf); dogs.splice(i, 1); continue; }
+    if (leftRoom(d)) { dogs.splice(i, 1); continue; }
     d.anim = (d.anim + 1) & 0xff;
     if (d.basement) {
       basementDogMove(d);
@@ -6234,7 +6242,10 @@ let devShowCollision = false;// ?collision dev hook: tint solid tiles to inspect
 // EnemiesLogic: run every guard's logic tick; the `guard` alias tracks guards[0] for the
 // single-guard call sites and the suites.
 function updateGuard() {
-  for (const g of [...guards]) updateGuardOne(g);
+  for (const g of [...guards]) {
+    updateGuardOne(g);
+    if (g.state === 'alert' && leftRoom(g) && guards.includes(g)) guards.splice(guards.indexOf(g), 1);   // only chasers get there
+  }
   guard = guards[0] || null;
 }
 
@@ -6417,7 +6428,17 @@ const rndByte = () => Math.floor(Math.random() * 256);                  // stand
 // SetGuardRndCounter: rnd&0xF + base — base 0x0A for the faster RED-ALERT guard, else 0x14.
 const guardWalkCounter = (g) => (rndByte() & 0x0F) + (g && g.redalert ? 0x0A : 0x14);
 // True if the guard can move one fast step in `dir` (ChkTileCollision, shape 0).
-const guardCanGo = (g, dir) => !guardBlocked(g.x + DELTA[dir].dx * GUARD_CHASE_SPEED,
+// A chaser may walk out of the room (leftRoom then removes him). CoordToBuffTile works on bytes: past the left or right
+// edge he looks at the other side of the same row; above and below the map the buffer is empty.
+function chaserBlocked(x, y, dir) {
+  if (blocked(x, y, dir, true, GUARD_PROBES)) return true;
+  const c = assets.collision, map = liveSolid();
+  return !!map && GUARD_PROBES[dir].some(([oy, ox]) => {
+    const tx = (Math.round(x + ox) & 0xff) >> 3, ty = Math.round(y + oy) >> 3;
+    return ty >= 0 && ty < c.height && map[ty * c.width + tx] !== 0;
+  });
+}
+const guardCanGo = (g, dir) => !chaserBlocked(g.x + DELTA[dir].dx * GUARD_CHASE_SPEED,
                                              g.y + DELTA[dir].dy * GUARD_CHASE_SPEED, dir);
 
 function dirToPlayer(g) {                                              // GetDirToPlayer: far axis + near axis

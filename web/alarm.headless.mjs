@@ -426,6 +426,17 @@ const test = `
   __check('#12 that low alert ENDS on entering 128 (it cannot look like a wrong level there)',
     !alertMode && !redAlertFlag);
 
+  // ===== ChkActorExitRoom: chasers and dogs walk out of the room and are gone (0.13.5) =====
+  { const out={}; for (const [d,x,y] of [['left',20,100],['right',240,100],['up',120,15],['down',120,180]]) {
+      reset(0); assets.collision=C(); guardsData={'0':{x,y,dir:d}}; buildGuardRaw(0); currentRoom=0; alertMode=true; roomAlert=0; const g=guards[0]; enterAlert(g);
+      for (let i=0;i<60 && guards.length;i++) { g.dir=d; g.status='walk'; g.moving=true; g.counter=99; updateGuard(); }
+      out[d]=guards.length; }
+    __check('a chasing guard can leave the room on each side and is then gone', JSON.stringify(out)==='{"left":0,"right":0,"up":0,"down":0}', JSON.stringify(out));
+    reset(0); const w=C(); for (let y=0;y<w.height;y++) w.solid[y*w.width]=1; assets.collision=w; const g=makeGuard({x:240,y:100,dir:'right',speed:1,path:[[240,100]]});
+    __check('...but not where the tile at the other end of the row is a wall (the lookup wraps)', !chaserBlocked(240,100,'right') && chaserBlocked(250,100,'right'));
+    reset(0); assets.collision=C(); snake.x=120; snake.y=100; dogs=[{x:9,y:40,vx:-3,vy:0,anim:0,life:2,status:2,wait:20,dir:3,basement:false}]; for (let i=0;i<8;i++) { tickCounter=0; dogTick(); }
+    __check('a dog that runs out of the room is gone', dogs.length===0, JSON.stringify(dogs)); dogs=[]; }
+
   // ===== Reinforcements: cap, counted type, and the spawned actor (#128) =====
   respawnData = JSON.parse(__respawn);          // the real table, not the stub above
   // ChkRespawnEnemy: B = 3 for ID_GUARD_REDALERT/ID_JETPACK else 4, compared against

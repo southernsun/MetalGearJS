@@ -97,7 +97,8 @@ Layout per logic/nextroom.asm:121: `0=ID, 1=Open, 2=LogicOpen(lock), 3=Type(rend
   per floor Y (room 240: id 2 → room 3 at Y 0x98; id 0x22 → room 31 at Y 0x18,
   data/doors.asm:848) — paired with the floor rooms' doors by ID. Type 5/6 are lock 1
   (`ChkElevatorDoor`, logic/doors/opendoor.asm:51: type 5 needs PlayerDirection up, type 6
-  right, then the normal touch check). `GetNextRoomNum` (Banks0123.asm:889) gives room 240
+  right, then the normal touch check — but that branch never runs: `AddDoorsData`
+  (Banks0123.asm:1342) loads every type-6 door open, so lift exits make no sound). `GetNextRoomNum` (Banks0123.asm:889) gives room 240
   NO connections (0xFF); rooms 241-250 use connection rows (table index room−95) for the
   multi-room shafts.
 - **Entry placement** (`SetDoorDestination` → `SetElevatorPosY`, logic/nextroom.asm:152-193):

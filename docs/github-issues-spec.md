@@ -1165,3 +1165,26 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **#25** is likely works-as-intended — confirm with the user before any change.
 - **#13 / #12 / #19** need clip/repro confirmation before coding.
 - The user commits; do not run `git commit`/`git push`.
+
+---
+
+# Batch 5 (2026-12-29): #149, #150, #151
+
+## Issue #149 — Zzz sign offset (all sleeping guards: rooms 26/85/138/140)
+- **ROM:** `ChkSleepyGuard` puts the sign actor at guard X, Y - 23h. `Zzz1-3` (`actorspriteattr.asm`) start with
+  0A4h = shared offsets index 13h = `SprOffsets19` (-8, -16). The guard sprite uses `SprOffsets1` (-27, -8). So the
+  sign's top-left is 16 px above and 8 px left of the guard sprite's top-left.
+- **Port:** applied 23h to the sprite *top* instead of the actor Y, and centred the sign: 19 px too high and 8 px too
+  far right relative to the guard.
+- **Fix:** draw at the guard sprite's top-left + (-8, -16).
+
+## Issue #150 — walking out of the lift between floors (rooms 240, 247-250)
+- **ROM:** `ElevatorCtrl` calls `ChkPlayerColl` (tile collision) before `ChkLimitXElevator`.
+- **Port:** `elevatorControl` only clamped X to 104..243.
+- **Fix:** test `blocked()` before the step. Simulated in all 11 lift rooms: every real floor exit stays reachable.
+
+## Issue #151 — sound at the lift exit (all lift rooms, room 224)
+- **ROM:** `AddDoorsData` sets a type-6 door (`DrawDoorDummy`) to open whenever a room loads, so `ChkDoors` goes straight
+  to `ChkEnterDoor` and no SFX plays. `EraseDoorDummy` is a bare `ret`: opening one would hang the game.
+- **Port:** loaded the exit closed and opened it with SFX 1Bh. #17 moved that sound instead of removing it.
+- **Fix:** type 6 loads open; `chkExitDoors` is removed. The type-5 door on the floors keeps SFX 1Bh.

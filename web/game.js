@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.12.1';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -3202,9 +3202,11 @@ function buildDoors(n) {
       shear: g.shear || 0,
       x: d.x, y: d.y,
       // IdDoorsLogic bits 7-6 == 10b (SetDefaultDoorLock): the door STARTS OPEN — never
-      // drawn, walked straight through (the lorry backs in room 5; the elevator exits).
-      open: !!d.open || openedDoorIds.has(d.id),   // DoorOpenArray: event-opened doors stay open
-      startedOpen: !!d.open || openedDoorIds.has(d.id),   // already open on entry: rebuildCollision leaves it alone (#138)
+      // drawn, walked straight through (the lorry backs in room 5).
+      // AddDoorsData (Banks0123.asm:1342) also forces every type-6 door (the invisible elevator exits and
+      // room 224's) open on load, so they never open and never play a sound. (#151)
+      open: d.type === 6 || !!d.open || openedDoorIds.has(d.id),   // DoorOpenArray: event-opened doors stay open
+      startedOpen: d.type === 6 || !!d.open || openedDoorIds.has(d.id),   // already open on entry: rebuildCollision leaves it alone (#138)
       opening: false, openTimer: 0, wasInside: false,
     };
   });
@@ -4173,7 +4175,7 @@ function transition(dir, neighborRoom) {
 function closedDoorBlocking(x, y, dir) {
   for (const d of activeDoors) {
     if (d.open) continue;
-    if (d.type === 6) continue;          // DrawDoorDummy draws no tiles, so nothing blocks here: see chkExitDoors (#17)
+    if (d.type === 6) continue;          // DrawDoorDummy draws no tiles, so nothing blocks here (#17)
     const wall = d.type >= 7 && d.type <= 19;
     const r = doorBlockRect(d);
     for (const [oy, ox] of PROBES[dir]) {
@@ -4200,8 +4202,8 @@ const DIR_TO_PD = { up: 1, down: 2, left: 3, right: 4 };
 
 // ChkOpenDoor: may Snake open door `d` right now? Plain doors (lock 0) open on contact; keycard doors
 // (lock 2..9) need the matching card selected AND Snake facing the door; lock 1 is the elevator pair
-// (ChkElevatorDoor, logic/doors/opendoor.asm:51: type 5 — the floor room's door — opens pushing UP,
-// type 6 — the elevator room's exit — pushing RIGHT); other locks (punch/lorry/walls) aren't supported
+// (ChkElevatorDoor, logic/doors/opendoor.asm:51: type 5 — the floor room's door — opens pushing UP;
+// its type-6 branch, pushing RIGHT, is dead code because those load open); other locks (punch/lorry/walls) aren't supported
 // yet. No door opens while under the cardboard box (PlayerAnimation 7).
 function canOpenDoor(d) {
   if (snake.anim === ANIM_BOX) return false;
@@ -4256,16 +4258,6 @@ function playWallHit() {
   if (audioCtx.currentTime < wallHitUntil) return;
   wallHitUntil = audioCtx.currentTime + assets.wallHitBuf.duration;
   playBuf(assets.wallHitBuf);
-}
-
-// The type-6 floor exits of the elevator rooms (and room 224's escape exit) are invisible and not solid.
-// ChkDoors tests them every frame: ChkElevatorDoor needs DIR_RIGHT and ChkTouchDoor, i.e. Snake's own
-// position inside the open area (X-8..X+8, Y+24..Y+40). Only then does the door open, with SFX 1Bh; he
-// walks on into the enter zone at X+8. The port used to block him with a rect there, so its 7px probe
-// opened the door and played the sound too early. ChkBigBossDoor (lock 14) has no position test. (#17)
-function chkExitDoors() {
-  for (const d of activeDoors)
-    if (d.type === 6 && !d.open && (d.lock === 14 || touchDoor(d)) && canOpenDoor(d)) openDoor(d);
 }
 
 // ChkTouchDoor (logic/doors/opendoor.asm:402): the player is "at" a door when (PlayerY -
@@ -5231,12 +5223,8 @@ function elevatorControl() {
   const dir = currentDir();
   if (dir !== 'left' && dir !== 'right') { snake.state = 'idle'; return; }
   snake.dir = dir;
-  chkExitDoors();
   const nx = snake.x + (dir === 'right' ? SPEED : -SPEED);
-  const closed = closedDoorBlocking(nx, snake.y, dir);
-  if (closed) {
-    if (canOpenDoor(closed)) openDoor(closed);
-  } else {
+  if (!blocked(nx, snake.y, dir)) {            // ChkPlayerColl: walls stop him between floors (#150)
     snake.x = Math.max(104, Math.min(243, nx));
     maybeEnterDoor();                          // through a floor door -> back to the floor room
     if (snake.controlMod !== CONTROL_ELEVATOR) return;
@@ -7318,12 +7306,13 @@ function drawGuardOne(g) {
                 Math.round(g.x - a.anchorX), Math.round(g.y - a.anchorY), fw, fh);
   // Animated "Zzz" sign above the sleeping guard's head (ChkSleepyGuard's sign actor; SprZzz frames
   // cycled by AnimZzzSign — frame 0 fills the cell, 1/2 shrink as they drift up-and-right). The ROM
-  // places the sign actor at d=guard.X (same column), e=guard.Y - 0x23 — i.e. its top sits 0x23 (35)
-  // px above the guard sprite top, centred on the guard's x. (Was drawn ~19px too low — issue #15.)
+  // puts the sign actor at guard X, Y - 23h, and its sprite at SprOffsets19 (-8, -16) from there; the
+  // guard's own sprite is at SprOffsets1 (-27, -8). So the sign's corner is (-8, -16) from the guard
+  // sprite's corner: Y -23h - 8 + 27, X -16 + 8. (#15, #149)
   if (g.asleep && zzzImg && zzzMeta) {
     const zf = ZZZ_FRAMES[g.zzzFrame] % zzzMeta.frames, zw = zzzMeta.frameWidth, zh = zzzMeta.frameHeight;
     ctx.drawImage(zzzImg, zf * zw, 0, zw, zh,
-                  Math.round(g.x) - (zw >> 1), Math.round(g.y) - a.anchorY - 0x23, zw, zh);
+                  Math.round(g.x - a.anchorX) - 8, Math.round(g.y - a.anchorY) - 16, zw, zh);
   }
   if (g.state === 'alert' && g.alertIconTimer > 0 && gameState !== 'dead') drawAlertIcon(g);
 }
@@ -8019,7 +8008,6 @@ function normalControl() {
     }
   }
 
-  chkExitDoors();              // room 224 (the elevator rooms use elevatorControl)
   const dir = currentDir();
   if (dir) {
     snake.dir = dir;

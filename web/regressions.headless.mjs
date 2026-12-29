@@ -71,11 +71,13 @@ const test = `;(function () {
   { const n = ticksWhile(() => gameState === 'dead', update, 400);
     C('#13 dying always reaches GAME OVER, even if a text is triggered', gameState === 'gameover' && n <= 128, gameState + ' ' + n); }
 
-  // #15 Zzz: centred on the guard, 23h above the sprite, one frame per 16 iterations
+  // #15/#149 Zzz: placed from the ROM offset tables relative to the guard sprite, one frame per 16 iterations
   enter(140); { const g = guards[0]; assets.guardZ = 1; zzzImg = { tag: 'zzz' }; zzzMeta = __A('zzz.json');
     guardSheet = { tag: 'g' }; guardAtlas = __A('guard.json'); __draws.length = 0; drawGuardOne(g);
     const d = __draws.find((q) => q[0] === 'drawImage' && q[1] === zzzImg);
-    C('#15 the Zzz sits centred, 23h above the guard sprite', !!d && d[6] === Math.round(g.x) - (zzzMeta.frameWidth >> 1) && d[7] === Math.round(g.y) - guardAtlas.anchorY - 0x23, d && d.slice(6, 8).join());
+    const b = __draws.find((q) => q[0] === 'drawImage' && q[1] === guardSheet);
+    // sign = guard actor + (0, -23h) + SprOffsets19 (-8,-16); guard sprite = guard actor + SprOffsets1 (-27,-8)
+    C('#149 the Zzz is 8 px left of and 16 px above the guard sprite', !!d && !!b && d[6] - b[6] === -16 - -8 && d[7] - b[7] === -0x23 - 8 - -27, d && b && [d[6] - b[6], d[7] - b[7]].join());
     const f = g.zzzFrame; g.zzzTimer = 0; let n = 0; while (g.zzzFrame === f && n < 99) { animateZzz(g); n++; }
     C('#15 a Zzz frame lasts 16 iterations = 32 ticks', n === 32, 'n=' + n); }
 
@@ -85,14 +87,20 @@ const test = `;(function () {
     C('#16 Theme of Tara loops its body, not the intro', src.loop && src.loopStart > 70 && src.loopEnd > src.loopStart, src.loopStart + '-' + src.loopEnd);
     C('#16 every track has a valid loop span', Object.values(musicLoops).every((l) => l.start > 0 && l.end > l.start)); assets.taraBuf = null; }
 
-  // #17 the elevator exit opens on ChkTouchDoor, not when a probe touches an invented wall
-  enter(240); { const lift = assets.elevatorDoorBuf = { id: '1B' }; snake.controlMod = CONTROL_ELEVATOR; snake.x = 200; snake.y = 0x34; elevatorY = 0x38; elevatorX = 0x70;
-    let openX = null, entered = null; enterDoor = (d) => { entered = [d.id, snake.x]; };
-    hold('right'); for (let i = 0; i < 60 && !entered; i++) { step(); elevatorControl(); if (openX === null && sfx.includes(lift)) openX = snake.x; }
-    C('#17 room 240: the door sound plays when Snake reaches X 216 (D8h), not at 209', openX >= 216 && openX <= 217, 'x=' + openX);
-    C('#17 ...exactly once, and he enters at X 232', sfx.filter((s) => s === lift).length === 1 && entered && entered[0] === 34 && entered[1] === 232, JSON.stringify(entered));
-    enter(240); snake.controlMod = CONTROL_ELEVATOR; snake.x = 220; snake.y = 0x34; hold('left'); step(); elevatorControl();
-    C('#17 facing left inside the zone does not open it', !activeDoors.some((d) => d.open)); }
+  // #151 lift exits load open (AddDoorsData), so leaving a lift is silent; #150 walls stop Snake between floors
+  { const lift = assets.elevatorDoorBuf = { id: '1B' }, E = __A('elevatorrooms.json'), bad = []; let entered = null, exits = 0, walls = 0;
+    enterDoor = (d) => { entered = [d.dest, snake.x]; };
+    for (const r of Object.keys(E).map(Number)) for (const y of [0x34, 0x74, 0xB4]) {
+      enter(r); entered = null; snake.controlMod = CONTROL_ELEVATOR; snake.x = 104; snake.y = y;
+      hold('right'); for (let i = 0; i < 160 && !entered; i++) { step(); elevatorControl(); }
+      const floor = E[r].floors.find((f) => f.playerY === y && f.room);
+      if (floor) { exits++; if (!entered || entered[0] !== floor.room || entered[1] !== 232) bad.push([r, y, entered]); }
+      else if (entered) bad.push([r, y, entered]);
+      if ([240, 247, 248, 249, 250].includes(r) && !floor) { walls++; if (snake.x !== 128) bad.push([r, y, 'x=' + snake.x]); }
+      if (sfx.includes(lift)) bad.push([r, y, 'sound']); }
+    C('#151 every lift exit leads to its floor at X 232, without a sound', exits === 17 && !bad.length, exits + ' ' + JSON.stringify(bad));
+    enter(240); snake.controlMod = CONTROL_ELEVATOR; snake.x = 104; snake.y = 0x74; hold('right'); for (let i = 0; i < 160; i++) { step(); elevatorControl(); }
+    C('#150 room 240: a wall stops Snake at X 128 halfway up', walls === 11 && snake.x === 128, walls + ' x=' + snake.x); }
 
   // #19 room 29 (RadioRoom_029): Big Boss's gas-mask warning by auto-tune, then Schneider on request
   { const R = __A('radio.json'), p = __A('radiocalls.json')[29];

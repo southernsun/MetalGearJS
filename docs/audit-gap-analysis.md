@@ -266,6 +266,13 @@ timer was the wrong one. **Rule:** a ratio between two values proves nothing abo
 - **Ending and death poses (#143, #145).** Both issues were filed as "missing art", so the *sequence* was
   never compared: the death spin came after the lean, and Snake ran left instead of towards the camera. The
   ending test only checked the order of the texts. Both are now asserted per counter value.
+- **Zzz sign and lift exit (#149, #151).** Both had a passing test that repeated the port's own reading: the #15
+  test applied 23h to the sprite top without the sign's shared offsets (`SprOffsets19`), and the #17 test
+  demanded a sound from a door that `AddDoorsData` loads open. The routine that uses the value was read, not the
+  one that sets it up. The tests now derive from the offset tables and drive every lift exit. **Rule:** before
+  asserting a position or a door event, read the data loader too.
+- **Lift walls (#150).** The lift tests only walked on floors that exist, so nothing noticed that
+  `elevatorControl` never tested collision. The test now walks right at all three heights in all 11 lift rooms.
 - **Demo abort (#10).** The suite only let demos run to their end. It now aborts one mid-text.
 
 ---

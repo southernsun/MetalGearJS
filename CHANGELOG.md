@@ -19,6 +19,14 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.12.1 — 2026-12-29
+
+### Fixed
+- **The Zzz sign sits next to the sleeping guard's head.** It was 19 pixels too high and 8 too far right (#149).
+- **Walls stop Snake when he leaves a lift between floors**, in room 240 and the long shafts 247-250 (#150).
+- **Leaving a lift is silent.** The exits are always open in the original, so no door sound plays there. The door
+  on each floor keeps its sound (#151).
+
 ## 0.12.0 — 2026-12-29
 
 ### Changed

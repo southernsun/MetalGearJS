@@ -116,8 +116,8 @@ const test = `
   held.clear(); held.add('dir:right'); pushRecency('right');
   guard_ = 0;
   while (currentRoom === 240 && guard_++ < 600) tick(1);
-  __check('the floor exit plays the ELEVATOR door SFX 0x1B (DoorOpenSfxs), not the door SFX',
-    sfx.includes('SFX1B') && !sfx.includes('SFX19'), sfx.join(','));
+  __check('#151 the floor exit is silent: AddDoorsData loads type-6 doors open',
+    !sfx.includes('SFX1B') && !sfx.includes('SFX19'), sfx.join(','));
   __check('walking right exits through the top type-6 door into room 31',
     currentRoom === 31 && guard_ < 600, 'room='+currentRoom+' steps='+guard_);
   __check('arrival via SetPlayerInDoor (type-5 offsets): (112,40) facing down, control mode 0',

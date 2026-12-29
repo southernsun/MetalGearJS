@@ -19,6 +19,21 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.3 — 2026-12-29
+
+Differences found while watching the comparison video.
+
+### Fixed
+- **Shotgunner**: his blasts no longer fly through crates and walls.
+- **Fire Trooper**: the fight runs at the original's speed. The MSX needs three frames per step here instead of two, so his
+  flame grows and swings a third slower than it did in our game.
+- **Coward Duck**: boomerangs in the air stay visible after his defeat. They already flew on and could still hurt Snake.
+- **The countdown** stands 8 pixels further to the left, and in the ending 1 pixel lower.
+- **Bullets and walls**: sideways bullets of Big Boss and the suppressor guards, and all bullets of the lorry shooters, pass
+  through walls, as in the original. A breakable wall now stops bullets, and stops guards from seeing Snake, until it is broken.
+
+---
+
 ## 0.13.2 — 2026-12-29
 
 The smaller boss fights (Machine Gun Kid, Shotgunner, Tank, Arnolds, Fire Trooper, Coward Duck), compared with the video of

@@ -1235,3 +1235,14 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Arnolds:** row check PlayerY - Y + 10h < 21h; no `SetBossMusic`. **Shotgunner:** `InitShotGunner` sets the speed at once.
 - **Deaths:** `IdsKillLogic` gives Arnold and the Fire Trooper `KillEnemy`: no explosion.
 - **Colours:** `SnakePal` = slots 7 and 10; slot 0Fh = black. Fix: both exporters; new icon, shot, guard, prisoner and Big Boss sheets.
+
+---
+
+# Batch 9 (2026-12-29): remarks on the comparison video (0.13.3)
+
+- **Shotgun blast:** `ShotGunnerShot` -> `ChkTileCollision`, DIR_DOWN, size 2, or size 1 from Wait 21. Fix: `updateBullets`.
+- **Tile checks per shot:** 2Bh, 2Fh, 3Bh yes; 3Ah, 3Dh no. Fix: `fireAxisBullet`, `lorryShooterLogic`.
+- **Live map:** shots, dogs and `losClear` read `liveSolid()`, the map with intact walls stamped in.
+- **Fire Trooper:** 3 frames per iteration from the end of his speech until his defeat. Fix: `lagTicks` in `update`.
+- **Boomerangs:** separate actors. Fix: `drawBoomerangs`.
+- **Countdown:** `DrawDestrucTimer`, DE = 70C1h -> (112,193), also in the ending. Fix: `drawDestructTimer`.

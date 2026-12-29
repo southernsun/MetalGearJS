@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.2';
+const APP_VERSION = '0.13.3';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -280,6 +280,7 @@ const PROBES_SHAPE2 = {
   left:  [[-4, -5], [ 3, -5]],
   right: [[-4,  4], [ 3,  4]],
 };
+const PROBES_SHAPE1 = { down: [[8, -8], [8, 7]] };   // size 1: only the spread shotgun blast uses it, always downwards
 const ROOM_SECOND_SHAPE = 78;         // the only room with the extra ChkTileCollision_ pass
 const DELTA = {
   up:    { dx: 0, dy: -1 },
@@ -2049,7 +2050,7 @@ function dogAim(d) {
   const probe = (dd) => {
     const [py, px] = { 1: [-8, 0], 2: [8, 0], 3: [0, -8], 4: [0, 8] }[dd];
     const c = assets.collision;
-    return !!(c && c.solid[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
+    return !!(c && liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
   };
   if (probe(dir)) dir = dir <= 2 ? (dx < 0 ? 3 : 4) : (dy < 0 ? 1 : 2);   // the other axis
   d.dir = dir;
@@ -2065,7 +2066,7 @@ const DOG_OPP = { 1: 2, 2: 1, 3: 4, 4: 3 };
 function dogSolid(d, dir) {
   const c = assets.collision; if (!c || !c.solid) return false;
   const [px, py] = DOG_PROBE[dir];
-  return !!c.solid[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)];
+  return !!liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)];
 }
 function dogNearPlayer(d) {                                                 // ChkDogNearPlayer
   if (d.dir === 3 || d.dir === 4) {                                         // moving horizontally (ChkDogNearPlayer3)
@@ -2133,7 +2134,7 @@ function dogTick() {
       case 2: {                                    // DogMove: charge, re-aim with the bark
         const [py, px] = { 1: [-8, 0], 2: [8, 0], 3: [0, -8], 4: [0, 8] }[d.dir];
         const c = assets.collision;
-        const hit = !!(c && c.solid[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
+        const hit = !!(c && liveSolid()[(((d.y + py) >> 3) * c.width) + ((d.x + px) >> 3)]);
         if (!hit && --d.wait > 0) { d.x += d.vx; d.y += d.vy; break; }
         if (!hit) playBuf(assets.barkBuf);         // SFX 3 on the timed re-aim
         dogAim(d);
@@ -2278,6 +2279,7 @@ function boomerangTick() {
   }
 }
 function drawDuck() {
+  drawBoomerangs();                                // actors of their own: they fly on after his defeat
   if (!duck || !duckSheet) return;
   const fire = duck.status === 3;
   const base = fire ? 2 : 0;
@@ -2288,6 +2290,8 @@ function drawDuck() {
   // CowardDuck1/Fire: SprOffsets1 (-27/-11, -8); CowardDuck2's raw rows put the torso 1px to the right.
   ctx.drawImage(duckSheet, base * 16, 0, 16, 16, dx + (walk2 ? 1 : 0), Math.round(duck.y - 27), 16, 16);
   ctx.drawImage(duckSheet, (walk2 ? 3 : base + 1) * 16, 0, 16, 16, dx, Math.round(duck.y - 11), 16, 16);
+}
+function drawBoomerangs() {
   // The boomerang: SprBoomenrang's 3 spin frames (white, color 0x0E), advancing every
   // 2 iterations (BoomerangLogic's SPIN_CNT).
   for (const b of boomerangs) {
@@ -2895,10 +2899,11 @@ function destructTick() {
     damage(0xFF);                                  // the base takes Snake with it
   }
 }
-function drawDestructTimer() {
-  if (!destructionOn || !freqDigitsImg) return;    // shares the CALL slot (120,193)
-  const s = String(Math.max(0, destructTimer | 0)).padStart(4, '0');   // BCD display
-  for (let i = 0; i < 4; i++) drawRedDigit(+s[i], 120 + i * 8, 193);
+// DrawDestrucTimer (logic/hud.asm:64): `ld de,70C1h` = X 112, Y 193 (D is the X here), one digit left of the CALL sign.
+// The ending draws its last count through the same routine.
+function drawDestructTimer(count = destructTimer) {
+  const s = String(Math.max(0, count | 0)).padStart(4, '0');   // BCD display
+  for (let i = 0; i < 4; i++) drawRedDigit(+s[i], 0x70 + i * 8, 0xC1);
 }
 
 // Big Boss (bigboss.asm): the real 6-state corridor/crate hit-and-run in room 119. He circles a
@@ -2946,7 +2951,8 @@ function bbTurnCorner(b) {                   // BBChkTurnCorner: switch axis at 
 // AddEnemyShot2 (Big Boss BB_Shoot, the suppressor guards). The speed ALONG the axis is 0x500 in
 // 8.8 px TOWARD the screen centre — chosen by bit7 of the SHOOTER's position, not aimed at Snake —
 // plus a small random drift on the perpendicular axis (-0x40..+0x3F in 8.8). `dir` only selects
-// the axis (left/right = horizontal bullet, up/down = vertical). Sprite 0x72, SFX 5, tile-checked.
+// the axis (left/right = horizontal bullet, up/down = vertical). Sprite 0x72, SFX 5. Only the vertical one is tile-checked
+// (BulletLogic); the horizontal one runs DummyLogic2 ("This bullet does not check collisions", Banks0123.asm).
 // Speeds are halved vs the ROM's 8.8 px because the port steps at 60Hz, not the ROM's 30Hz.
 function fireAxisBullet(a, dir) {
   if (bullets.length >= GUARD_MAX_BULLETS) return;
@@ -2959,7 +2965,7 @@ function fireAxisBullet(a, dir) {
   } else {                                                       // InitBulletVert: Y by bit7 of Y
     vy = (a.y & 0x80) ? -SP : SP; vx = drift; srcId = ID_BULLET_VERT;
   }
-  bullets.push({ x: a.x, y: a.y - 16, vx, vy, tiles: true, srcId });
+  bullets.push({ x: a.x, y: a.y - 16, vx, vy, tiles: srcId === ID_BULLET_VERT, srcId });   // 0x3A runs DummyLogic2: no tile check
   playShot();
 }
 function buildBigBoss(n) {
@@ -4108,6 +4114,14 @@ function rebuildCollision() {
 }
 // Does the DERIVED map block this pixel? The single question the old four predicates were each
 // answering a piece of. Use this rather than reasoning about doors — it is what movement reads.
+// liveSolid(): the map itself, for everything else that looks tiles up (shots, dogs, a guard's sight). The ROM has one
+// tile buffer, so an intact breakable wall stops a bullet and a broken one lets it through.
+function liveSolid() {
+  const c = assets.collision;
+  if (!c || !c.solid) return null;
+  if (effSolid === null || effSolidSrc !== c) rebuildCollision();
+  return effSolid || c.solid;
+}
 function collisionSolidAt(px, py) {
   const c = assets.collision;
   if (!c || !c.solid) return true;
@@ -6032,7 +6046,8 @@ function losClear(g, s, dir) {
   const c = assets.collision;
   const seethrough = roomTileset(currentRoom) === 0;   // handrails see-through only in the Building tileset (#101)
   const gx = g.x >> 3, gy = g.y >> 3, sx = s.x >> 3, sy = s.y >> 3;
-  const blockedTile = (i) => c.solid[i] !== 0 && !(seethrough && LOS_SEETHROUGH.has(c.tiles[i]));
+  const solid = liveSolid();
+  const blockedTile = (i) => solid[i] !== 0 && !(seethrough && LOS_SEETHROUGH.has(c.tiles[i]));
   if (dir === 'left' || dir === 'right') {
     const step = dir === 'left' ? -1 : 1;
     for (let tx = gx + step; tx !== sx; tx += step) {
@@ -6540,7 +6555,7 @@ function calcShot(srcX, srcY, shotSpeed) {
 // ROM aim, halved to our 60Hz ticks.
 // `tiles`: which dispatch class the bullet is. ID_GUARD_BULLET (0x2F, alert guards) and
 // ID_BULLET_VERT (0x3B, shooters/suppressors/BIG BOSS) run BulletLogic = tile-checked;
-// ID_BULLET (0x3D, jetpacks/Hind D/lorry shooters) and ID_TANK_BULLET (0x3E) run
+// ID_BULLET_HORIZ (0x3A), ID_BULLET (0x3D, jetpacks/Hind D/lorry shooters) and ID_TANK_BULLET (0x3E) run
 // DummyLogic2 = they fly THROUGH walls.
 // (Named fireGuardBullet — a same-named player fireBullet was silently SHADOWING this
 // since the weapons slice, killing every aimed guard shot. Found via the Hind D port.)
@@ -6563,15 +6578,18 @@ function updateBullets() {
   const c = assets.collision;
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
+    if (b.sgAge != null) {                    // ShotGunnerShot (shotgunner.asm:209-234): it expands as it flies, and
+      b.sgAge += 2;                           // ChkTileCollision (DIR_DOWN, size 2, or 1 from Wait 21 on) removes it, before the move
+      if (blockedShape(b.x, b.y, 'down', true, b.sgAge >= 42 ? PROBES_SHAPE1 : PROBES_SHAPE2)) { bullets.splice(i, 1); continue; }
+    }
     b.x += b.vx * 2; b.y += b.vy * 2;
-    if (b.sgAge != null) b.sgAge += 2;        // the shotgun blast expands as it flies
     if (b.x < 7 || b.x >= 255 || b.y < 0 || b.y >= 193) { bullets.splice(i, 1); continue; }   // ChkActorExitRoom
     if (b.tiles && c) {
       const tx = b.x >> 3, ty = b.y >> 3;
       const t1 = c.tiles[ty * c.width + tx];
-      if (t1 !== RAILING_LEFT && t1 !== RAILING_RIGHT && c.solid[ty * c.width + tx]) {
+      if (t1 !== RAILING_LEFT && t1 !== RAILING_RIGHT && liveSolid()[ty * c.width + tx]) {
         const t2 = c.tiles[(ty + 2) * c.width + tx];
-        if (t2 !== RAILING_LEFT && t2 !== RAILING_RIGHT && c.solid[(ty + 2) * c.width + tx]) {
+        if (t2 !== RAILING_LEFT && t2 !== RAILING_RIGHT && liveSolid()[(ty + 2) * c.width + tx]) {
           bullets.splice(i, 1); continue;
         }
       }
@@ -6914,8 +6932,8 @@ function lorryShooterLogic(g) {
     case 0:                                             // LorryShooterThink
       if (--g.lorryWait > 0) return;
       { const r = rndByte() & 3;                        // GetRandom3 (0..3)
-        if (r < 1) { fireGuardBullet(g); g.lorryWait = 0x100; return; }   // shot from INSIDE (Wait wraps -> long lull)
-        if (r === 1) { g.lorryStat = 1; g.lorryWait = 0x1E; g.lorryHidden = false; g.dir = 'down'; fireGuardBullet(g); return; }
+        if (r < 1) { fireGuardBullet(g, false); g.lorryWait = 0x100; return; }   // shot from INSIDE (Wait wraps -> long lull)
+        if (r === 1) { g.lorryStat = 1; g.lorryWait = 0x1E; g.lorryHidden = false; g.dir = 'down'; fireGuardBullet(g, false); return; }
         g.lorryStat = 2; g.lorrySpeedY = 2; g.lorryWait = 0x0A; g.lorryHidden = false; g.dir = 'down'; }   // exit the lorry
       return;
     case 1:                                             // LorryShooterWait (after showing)
@@ -6925,7 +6943,7 @@ function lorryShooterLogic(g) {
     case 2:                                             // LorryShooterWalkOut: walk down, then shoot
       g.stepping = true; g.y += g.lorrySpeedY;
       if (--g.lorryWait > 0) return;
-      g.lorryStat = 3; g.lorrySpeedY = 0; g.lorryWait = 0x19; g.dir = dirToPlayer(g).far; fireGuardBullet(g);
+      g.lorryStat = 3; g.lorrySpeedY = 0; g.lorryWait = 0x19; g.dir = dirToPlayer(g).far; fireGuardBullet(g, false);
       return;
     case 3:                                             // LorryShooterWaitOut
       if (--g.lorryWait > 0) return;
@@ -7764,7 +7782,7 @@ function updatePlayerShots() {
     const tx = x >> 3, ty = y >> 3;
     const tnum = (c && c.tiles) ? c.tiles[ty * c.width + tx] : 0;
     if (tnum === RAILING_LEFT || tnum === RAILING_RIGHT) return false;   // railings don't stop shots
-    return !!(c && c.solid[ty * c.width + tx]);
+    return !!(c && liveSolid()[ty * c.width + tx]);
   };
   const offscreen = (b) => b.x < 9 || b.x >= 248 || b.y < 0 || b.y >= 184;  // ChkShotBoundaries
   // ChkShotCollision/A (weaponuse.asm:338-356) for the rocket/missile: probe the shape-2
@@ -7939,8 +7957,13 @@ function drawBullets() {
   }
 }
 
+let lagTicks = 0;                       // frames the original skips because an iteration takes too long
 function update() {
   if (roomLoadTicks > 0) { roomLoadTicks--; return; }   // loading: not even TickCounter runs
+  // InterruptTick (Banks0123.asm:456): a frame that arrives while the last iteration still runs is skipped, TickCounter
+  // included. The Z80 cannot do the Fire Trooper and his eight flames in one frame: every iteration in his room takes
+  // 3 frames instead of 2, from the end of his speech until he is gone (measured in a video of the original).
+  if (lagTicks > 0) { lagTicks--; return; }
   tickCounter = (tickCounter + 1) & 0xff;   // TickCounter — bit 0 drives the red damage flash
   if (gameState === 'title') { titleTick(); return; }      // the boot sequence (GameStatus 0/1)
   if (gameState === 'menu') { menuTick(); return; }   // equipment menu open (GameMode 2/3): play paused
@@ -7972,6 +7995,7 @@ function update() {
   // (0x100 dive / 0x200 swim / 0x188 climb, the 0x40-style waits) are literal per-iteration
   // values — so the tick is gated to every other 60Hz frame, not halved per-tick.
   if (gameState === 'intro') { if ((tickCounter & 1) === 0) introTick(); return; }
+  if ((tickCounter & 1) === 0 && midBosses.some((b) => b.kind === 'ft' && b.dying == null)) lagTicks = 1;
   chkIncomingCall();   // PlayModeLogic (Banks0123.asm:12162) runs the call cycle BEFORE the dead
                        // dispatch — it keeps ticking while Snake dies, pauses in menus/text.
   // Attract demo (GS_DemoPlay): replay the recorded controls at the ROM iteration rate before the
@@ -9032,8 +9056,7 @@ function drawEnding() {
       Math.round(snake.x - a.anchorX), Math.round(snake.y - a.anchorY), a.frameWidth, a.frameHeight));
   }
   if (endingStatus === 0) {                                    // DrawDestrucTimer (the final count)
-    const s = String(Math.max(0, endingTimer)).padStart(4, '0');
-    for (let i = 0; i < 4; i++) drawRedDigit(+s[i], 0x70 + i * 8, 0xC0);
+    drawDestructTimer(endingTimer);
   }
   drawTextWindow();                                           // Big Boss's threat (text 15) etc.
 }

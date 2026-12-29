@@ -162,6 +162,21 @@ d = scene(59);
 check('?showroom on: the room number is drawn', anyText(d, 'ROOM 59'));
 S('devShowRoom', false);
 
+// The boomerangs are actors of their own: they stay visible after Coward Duck is defeated (seen in the video of the original).
+S('boomerangSheet', img('boomerang', 48, 16));
+d = scene(193, () => { S('duck', null); const b = G('boomerangs'); b.length = 0; b.push({ x: 100, y: 120, anim: 0 }); });
+check('a boomerang is still drawn after Coward Duck is gone, at (X-8, Y-8) + the sprite line', blitAt(d, 'boomerang', 92, 113), blits(d, 'boomerang').length + ' drawn');
+G('boomerangs').length = 0;
+
+// DrawDestrucTimer: DE = 70C1h -> (112,193), 8px per digit, each digit two 8x8 glyphs. Measured in the video: X 112, Y 193.
+S('freqDigitsImg', img('freq', 104, 8)); S('destructionOn', true); S('destructTimer', 2683);
+d = scene(119);
+check('the countdown: four digits from (112,193), 8px apart, two rows', blits(d, 'freq').length === 8 && [0, 8, 16, 24].every((x) => blitAt(d, 'freq', 112 + x, 193) && blitAt(d, 'freq', 112 + x, 201)), blits(d, 'freq').length + ' glyphs');
+S('destructionOn', false);
+S('gameState', 'ending'); S('endingStatus', 0); S('endingTimer', 100); draws.length = 0; G('draw')(); d = draws.slice();
+check('the countdown in the ending: the same place', blits(d, 'freq').length === 8 && blitAt(d, 'freq', 112, 193) && blitAt(d, 'freq', 136, 201), blits(d, 'freq').length + ' glyphs');
+S('gameState', 'play'); S('freqDigitsImg', null);
+
 // ---- 5. draw() must not throw in any game state ------------------------------------------------
 // Cheap but broad: a render crash in a state nobody screenshots is invisible until a player hits it.
 for (const st of ['play', 'menu', 'radio', 'title', 'gameover', 'binoculars', 'text', 'ending']) {

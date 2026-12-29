@@ -287,6 +287,7 @@ sandbox.__shapes = (() => {
   }
   return T;
 })();
+sandbox.__room57 = fs.readFileSync(path.join(dir, 'assets/rooms/57.collision.json'), 'utf8');
 const boxTest = `
 ;(function(){
   const S = __shapes;
@@ -316,7 +317,46 @@ const boxTest = `
     hits(DG, i, 1, 15, 0) && hits(DG, i, 1, 0, 15) && hits(DG, i, 1, 0, -15) && !hits(DG, i, 1, 16, 0) && !hits(DG, i, 1, 0, -16));
   __check('dog: a grenade reaches 27px up, 11px down and 19px sideways (shape 15h)',
     hits(DG, 0, 3, 0, -27) && hits(DG, 0, 3, 0, 11) && hits(DG, 0, 3, 19, -8) && !hits(DG, 0, 3, 0, -28) && !hits(DG, 0, 3, 0, 12) && !hits(DG, 0, 3, 20, -8));
-  dogs.length = 0; buildJetpacks(44);
+  // --- which enemy shots a wall stops (the EnemiesLogic table: BulletLogic / ShotGunnerShot / DummyLogic2) ---
+  dogs.length = 0; const SOLID = (cells) => { const s = Array(768).fill(0); for (const [x, y] of cells) s[y * 32 + x] = 1;
+    assets.collision = { width: 32, height: 24, solid: s, tiles: Array(768).fill(0) }; invalidateCollision(); };
+  const fly = (b, n) => { bullets.length = 0; bullets.push(b); snake.x = 8; snake.y = 8; for (tickCounter = 0; tickCounter < n * 2 && bullets.length; tickCounter++) updateBullets();
+    const left = bullets.length; bullets.length = 0; return left ? b : null; };
+  const pellet = (x, y, age) => ({ x, y, vx: 0, vy: 0, sgAge: age, dmg: 8, srcId: ID_SGUNNER_SHOT });
+  SOLID([[10, 10]]);                                             // one solid tile: X 80..87, Y 80..87
+  __check('shotgun blast: stopped by the tile 4px below it, X-4 .. X+3 (size 2, DIR_DOWN)',
+    !fly(pellet(84, 76, 0), 1) && !fly(pellet(77, 80, 0), 1) && !fly(pellet(91, 80, 0), 1) && fly(pellet(84, 75, 0), 1) && fly(pellet(76, 80, 0), 1) && fly(pellet(92, 80, 0), 1) && fly(pellet(84, 84, 0), 1));
+  __check('...and once spread (Wait >= 21) 8px below it, X-8 .. X+7 (size 1)',
+    !fly(pellet(80, 72, 40), 1) && !fly(pellet(73, 76, 40), 1) && !fly(pellet(95, 76, 40), 1) && fly(pellet(80, 71, 40), 1) && fly(pellet(72, 76, 40), 1) && fly(pellet(80, 72, 38), 1));
+  const wallAt = (dir, who) => { bullets.length = 0; const a = { x: 40, y: 56 }; SOLID([[9, 5], [9, 7], [5, 9], [5, 11]]);
+    if (who === 'axis') fireAxisBullet(a, dir); const b = bullets.pop(); if (dir === 'right') b.vy = 0; else b.vx = 0; return fly(b, 12); };
+  __check('a horizontal bullet (3Ah: Big Boss, suppressor guards) flies through crates, a vertical one (3Bh) does not', !!wallAt('right', 'axis') && !wallAt('down', 'axis'));
+  { bullets.length = 0; const g = { x: 60, y: 60, lorryStat: 0, lorryWait: 1 }, rnd = Math.random; tickCounter = 0; snake.x = 200; snake.y = 200;
+    Math.random = () => 0; lorryShooterLogic(g); g.lorryWait = 1; Math.random = () => 1 / 256; lorryShooterLogic(g); g.lorryStat = 2; g.lorryWait = 1; g.lorrySpeedY = 2; lorryShooterLogic(g); Math.random = rnd;
+    __check('the lorry shooters fire ID_BULLET (3Dh), which no wall stops', bullets.length === 3 && bullets.every((b) => b.srcId === ID_BULLET && !b.tiles), 'n=' + bullets.length); bullets.length = 0; }
+  // One tile buffer: an intact breakable wall stops shots, a broken one does not.
+  { SOLID([]); const w = { type: 7, x: 80, y: 80, rect: { x: 80, y: 80, w: 16, h: 32 }, open: false, opening: false }, real = wallCellSolid;
+    wallCellSolid = () => true; activeDoors.push(w); invalidateCollision();
+    const shot = () => fly({ x: 84, y: 60, vx: 0, vy: 2.5, tiles: true, srcId: ID_GUARD_BULLET }, 8), mine = () => { playerShots.length = 0;
+      playerShots.push({ type: 1, status: 0, range: 99, dir: 'down', x: 84, y: 84, yAlt: 92, vx: 0, vy: 0 }); updatePlayerShots(); const n = playerShots.length; playerShots.length = 0; return n; };
+    const sees = () => losClear({ x: 84, y: 60 }, { x: 84, y: 140 }, 'down');
+    const shut = !shot() && !mine() && !sees(); w.open = true; invalidateCollision(); const broken = !!shot() && mine() === 1 && sees();
+    activeDoors.splice(activeDoors.indexOf(w), 1); wallCellSolid = real; invalidateCollision();
+    __check('an intact wall stops bullets, our shots and the sight of a guard; a broken one stops none', shut && broken, shut + ' ' + broken); }
+  // Room 57 for real: from where he stands, no blast gets past the crates.
+  { assets.collision = JSON.parse(__room57); invalidateCollision(); let n = 0, through = 0, hit = 0;
+    for (let bx = 0x20; bx <= 0xE0; bx += 12) { const v = (snake.x = 0xB8, snake.y = 0x90, calcShot(bx, 40, 0x90)); bullets.length = 0;
+      const b = { x: bx, y: 40, vx: v.vx / 2, vy: v.vy / 2, sgAge: 0, dmg: 0, srcId: ID_SGUNNER_SHOT }; bullets.push(b); let inside = 0; n++;
+      for (tickCounter = 0; tickCounter < 200 && bullets.length; tickCounter++) { updateBullets(); if (bullets.length && assets.collision.solid[(b.y >> 3) * 32 + (b.x >> 3)]) inside++; }
+      if (inside > 4) through++; if (inside === 0 && b.y > 60) hit++; }
+    bullets.length = 0; __check('room 57: no shotgun blast crosses the crates', through === 0 && hit > 0, n + ' fired, ' + through + ' through'); }
+  // The Fire Trooper's room: 3 frames per iteration instead of 2 (InterruptTick skips the frames that come too early).
+  { SOLID([]); const real = midBossTick, room = currentRoom; let n = 0, at = []; midBossTick = () => { if ((tickCounter & 1) === 0) at.push(n); };
+    const run = () => { at = []; lagTicks = 0; tickCounter = 0; for (n = 0; n < 60; n++) update(); return at.slice(1).map((v, i) => v - at[i]); };
+    const doors = activeDoors.splice(0); gameState = 'play'; guards.length = 0; dogs.length = 0; snake.x = 60; snake.y = 100; snake.life = 40; midBosses.length = 0; midBosses.push({ kind: 'ft', x: 0x70, y: 50, life: 30, anim: 0, status: 3 });
+    const ft = run(); midBosses.length = 0; const none = run(); midBossTick = real; currentRoom = room; activeDoors.push(...doors);
+    __check('Fire Trooper: every step takes 3 frames, and 2 again once he is gone', ft.length > 15 && ft.every((v) => v === 3) && none.length > 25 && none.every((v) => v === 2), ft.length + ' / ' + none.length); }
+  SOLID([]); buildJetpacks(44);
   const j = jetpacks[0];
   __check('a jetpack guard as the room builds him has life 2, speeds and a counter', j.life === 2 && j.vx === 0 && j.vy === 0 && j.anim === 0, 'life=' + j.life);
   playerShots.push({ type: 1, status: 0, range: 9, dir: 'up', x: j.x, y: j.y - 16, yAlt: j.y - 16, vx: 0, vy: 0 }); updatePlayerShots();

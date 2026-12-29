@@ -331,6 +331,21 @@ The text window's waiting time, its size and its place behind the sprites were w
 tested the window's own state; none of it looked at the time a player waits or at what is drawn in front. Playing the recorded
 moves in the real game and subtracting the pictures showed all of it within minutes.
 
+### 2026-12: four differences the comparison video showed at once (0.13.3)
+
+- **Shotgun blasts through crates.** `ShotGunnerShot` ends with `ChkTileCollision`; the port had only its animation. The tests
+  checked how he fires, not where the blast stops. Fix: a check against every row of the `EnemiesLogic` table: which enemy shots
+  test tiles (`BulletLogic` 2Fh and 3Bh, `ShotGunnerShot` 2Bh) and which do not (`DummyLogic2` 3Ah, 3Dh). That also found the
+  sideways bullets and the lorry shooters the wrong way round; the lorry shooters even had the right type in their comment.
+- **One tile buffer.** #137 made movement read one live collision map, but shots, dogs and the sight of guards kept reading the
+  room's starting map, so intact breakable walls were air to them. Fix: `liveSolid()` for all of them.
+- **Invisible boomerangs.** `drawDuck` returned early without a duck and drew the boomerangs after that line. The tests ran the
+  logic of the boomerangs only. Fix: a drawing test without him. No other draw function hides separate actors this way.
+- **The countdown.** Y came from the CALL sign, X too (120), although the ROM has its own word, 70C1h. The ending used the
+  coordinates of the ERASE rectangle (70C0h). Neither had a position test, which CLAUDE.md requires. Fix: one function, two tests.
+- **Speed.** Iteration counts were right, but not their length: a step takes 3 frames in the Fire Trooper's room. Code reading
+  cannot show that; only the video does.
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

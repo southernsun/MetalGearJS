@@ -27,8 +27,8 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.11.14';
-const APP_BUILD = '2026-12-23';
+const APP_VERSION = '0.12.0';
+const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
 // ---- Display ---------------------------------------------------------------
@@ -3529,8 +3529,13 @@ window.addEventListener('keydown', (e) => {
 // in-order WebM (header + complete 1s clusters, nothing dropped) — so the delivered clip always
 // plays. The stream is canvas video PLUS the audio-bus tap (captureDest), so the clip has sound.
 // On B the clip is frozen, then a small form lets the user add a short description or cancel; on
-// submit the clip + room/state metadata are POSTed to serve.js /report, which uploads the clip as
-// a release asset and opens the issue via the GitHub API (token in web/.env). See web/serve.js.
+// submit the clip is saved to the player's downloads and GitHub's own "new issue" page opens with
+// the description + room/state metadata filled in. The player drags the clip in and submits as
+// themselves. No token and no server: GitHub cannot prefill an attachment, hence the manual drag.
+const BUG_REPO = 'southernsun/MetalGearJS';
+const BUG_VIDEO_BPS = 1500000, BUG_AUDIO_BPS = 128000;   // a full 40s window is ~8 MB: GitHub's free-plan
+                                                         // limit for a video attachment is 10 MB
+const BUG_URL_MAX = 8000;                // GitHub rejects longer request URLs; the description is trimmed to fit
 const BUG_CLIP_MS = 20000;              // we want at least this many ms of footage before the press
 const BUG_WINDOW_MS = 2 * BUG_CLIP_MS;  // each recorder fills a full window, then restarts
 let bugSlots = null, bugBusy = false, bugToastTimer = 0, bugVideoStream = null;
@@ -3592,7 +3597,8 @@ function initBugReporter() {
       slot.rec = null;
       slot.chunks = [];
       slot.startedAt = performance.now();
-      const rec = new MediaRecorder(bugStream(), mime ? { mimeType: mime } : undefined);
+      const rec = new MediaRecorder(bugStream(), Object.assign(
+        { videoBitsPerSecond: BUG_VIDEO_BPS, audioBitsPerSecond: BUG_AUDIO_BPS }, mime ? { mimeType: mime } : {}));
       slot.rec = rec;
       rec.ondataavailable = (e) => { if (e.data && e.data.size) slot.chunks.push(e.data); };
       rec.onstop = () => { rec.ondataavailable = null; rec.onstop = null; slot.begin(); };
@@ -3635,7 +3641,7 @@ function bugToast(msg, kind, href) {
   if (href) { t.append('  '); const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.textContent = 'open ↗'; t.append(a); }
   t.className = 'show' + (kind ? ' ' + kind : '');
   clearTimeout(bugToastTimer);
-  bugToastTimer = setTimeout(() => { t.className = ''; }, kind === 'ok' ? 9000 : 5000);
+  bugToastTimer = setTimeout(() => { t.className = ''; }, kind === 'ok' ? 15000 : 5000);
 }
 
 // --- the description form (add a note + Submit, or Cancel) ---
@@ -3690,27 +3696,60 @@ function cancelBugReport() {
   closeBugForm();
   bugToast('Bug report cancelled');
 }
-async function submitBugReport(desc) {
+function bugClipName(when) {                        // 2026-12-29T10:11:12.345Z -> clip-20261229-101112.webm
+  return 'clip-' + when.slice(0, 19).replace(/[-:]/g, '').replace('T', '-') + '.webm';
+}
+function bugIssueUrl(meta, clipName) {
+  const pos = meta.pos || {};
+  const build = (chars) => {                        // chars = code points, so a cut never splits a surrogate pair
+    const desc = chars.join('').trim();
+    const line = Array.from(desc.replace(/\s+/g, ' '));
+    const title = line.length
+      ? `Bug: ${line.slice(0, 70).join('')}${line.length > 70 ? '…' : ''} (room ${meta.room})`
+      : `Bug report — room ${meta.room} (${meta.when.slice(0, 19).replace('T', ' ')})`;
+    const body = [
+      `**Gameplay recording:** drag \`${clipName}\` from your downloads here, replacing this line.`,
+      '',
+      '### Description', desc || '_No description provided._', '',
+      '| Field | Value |',
+      '| --- | --- |',
+      `| Room | ${meta.room} (from ${meta.previousRoom}) |`,
+      `| State | ${meta.state}${meta.alert ? ' · ALERT' : ''} |`,
+      `| Snake | life ${meta.life}/${meta.maxLife} · class ${meta.class} · facing ${meta.dir} @ (${pos.x}, ${pos.y}) |`,
+      `| Captured | ${meta.when} |`,
+      `| Version | ${meta.version} (${meta.build}) |`,
+      `| URL | ${String(meta.url || '').slice(0, 300)} |`,
+      `| Browser | ${String(meta.ua || '').slice(0, 300)} |`,
+    ].join('\n');
+    return `https://github.com/${BUG_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  };
+  let chars = Array.from(meta.description || '').slice(0, 1000), url = build(chars);
+  while (url.length > BUG_URL_MAX && chars.length) { chars = chars.slice(0, -20); url = build(chars); }
+  return url;
+}
+function bugSaveClip(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Synchronous on purpose: the download and window.open must run inside the submit click/keypress, or
+// the browser treats the new tab as an unrequested popup.
+function submitBugReport(desc) {
   if (!bugPending) return;
   const { blob, meta } = bugPending;
   bugPending = null;
-  meta.description = String(desc || '').trim().slice(0, 1000);   // short note; header-sized
-  closeBugForm();
-  bugBusy = true;
-  bugToast('Filing bug report…');
+  meta.description = String(desc || '').trim();
+  if (bugFormOpen) closeBugForm();
   try {
-    const res = await fetch('/report', {
-      method: 'POST',
-      headers: { 'Content-Type': blob.type, 'X-MG-Meta': encodeURIComponent(JSON.stringify(meta)) },
-      body: blob,
-    });
-    const out = await res.json().catch(() => ({}));
-    if (res.ok && out.ok) bugToast('Issue #' + out.number + ' filed ✓', 'ok', out.url);
-    else bugToast('Report failed: ' + (out.error || ('HTTP ' + res.status)), 'err');
+    const name = bugClipName(meta.when), url = bugIssueUrl(meta, name);
+    bugSaveClip(blob, name);
+    const tab = window.open(url, '_blank');
+    if (tab) { tab.opener = null; bugToast(`Saved ${name} — drag it into the GitHub issue`, 'ok', url); }
+    else bugToast(`Saved ${name} — the new tab was blocked, open the GitHub issue here:`, 'ok', url);
   } catch (e) {
     bugToast('Report failed: ' + ((e && e.message) || e), 'err');
-  } finally {
-    bugBusy = false;
   }
 }
 // B-press: freeze the last ~20s as a blob, then open the description form.
@@ -3725,6 +3764,8 @@ async function openBugReport() {
     try { if (slot.rec.state !== 'inactive') slot.rec.requestData(); } catch (e) {}  // flush <1s tail
     await new Promise((r) => setTimeout(r, 90));
     const blob = new Blob(slot.chunks, { type: (slot.chunks[0] && slot.chunks[0].type) || 'video/webm' });
+    // Unlocking audio restarts the recorders, so B as the very first key can land on an emptied slot.
+    if (!blob.size) { bugToast('No footage captured yet — try again in a moment', 'err'); return; }
     bugPending = {
       blob,
       meta: {

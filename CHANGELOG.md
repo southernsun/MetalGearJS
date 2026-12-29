@@ -19,6 +19,18 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.12.0 — 2026-12-29
+
+### Changed
+- **The B bug report no longer needs a token or a server.** Submit saves the clip to your downloads and opens
+  a GitHub issue with the description, room, state and version filled in; drag the clip into it and submit it
+  from your own GitHub account.
+- Clips are recorded at 1.5 Mbit/s, to stay under GitHub's 10 MB limit for attached videos.
+
+### Removed
+- The `/report` endpoint, with its access token, rate limiter, systemd unit and proxy configuration. The site
+  is now static files only.
+
 ## 0.11.14 — 2026-12-23
 
 ### Added

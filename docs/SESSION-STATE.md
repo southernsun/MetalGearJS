@@ -46,13 +46,12 @@ damage()) and ShowEmergencyText (Metal Gear's destruction shows text 150, unskip
   (captureDest), both created with the AudioContext in unlockAudio; bugRefreshAudio() restarts the
   recorders once audio unlocks so segments include the track. Pressing B freezes the clip, then a
   small overlay form (#report-form) lets the user add a short description or cancel (Esc cancels,
-  Ctrl/⌘+Enter submits; the form stops keystrokes reaching the game handlers). On submit the clip +
-  metadata + description POST to serve.js `/report`, which uploads the clip as an asset on the
-  `bug-clips` release and opens a GitHub issue (title/body include the description), via the GitHub
-  REST API. Setup: copy web/.env.example to web/.env (gitignored) and add a fine-grained PAT
-  (Contents + Issues: read/write on the repo); override the target with GITHUB_REPO (default
-  southernsun/MetalGearJS). An on-canvas toast reports the issue number/link or the error; no token →
-  serve.js returns a helpful 500. serve.js honors PORT and returns 204 for /favicon.ico.
+  Ctrl/⌘+Enter submits; the form stops keystrokes reaching the game handlers). On submit
+  (submitBugReport) the clip is saved to the player's downloads and GitHub's `issues/new` page opens
+  with title + body prefilled (bugIssueUrl); the player drags the clip in and submits from their own
+  account. No token, no server endpoint. The repo is `BUG_REPO` in game.js. The recorder's bitrate is
+  capped so a full 40s window fits GitHub's 10 MB video limit, and the description is trimmed if the
+  URL would pass 8000 characters. serve.js is a plain static server (honors PORT/HOST).
 - PASSWORDS + SAVE/LOAD (passwords.asm; ChkPasswords on ExitPauseMode): while PAUSED, TYPE a code,
   then unpause to apply it. The ROM's five cheats: DS 4 (class +2) · ANTA WA ERAI (class +1) ·
   INTRUDER (max ammo) · ISOLATION (max rations) · HIRAKE GOMA (all 8 cards + Grey Fox's cell). The

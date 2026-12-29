@@ -175,13 +175,13 @@ parsed from the disassembly:
     node Tools/coverage/refresh.mjs
     node Tools/coverage/coverage.mjs
 
-### In-game bug reporter (optional, dev/QA)
+### In-game bug reporter (dev/QA)
 
-Pressing **B** files a GitHub issue with the last ~20s of gameplay (canvas video + audio).
-This is a development tool, not a ROM feature. To enable it, copy
-[`web/.env.example`](web/.env.example) to `web/.env` (gitignored) and add a fine-grained PAT
-(Contents + Issues: read/write). The target repo defaults to `southernsun/MetalGearJS`
-(`GITHUB_REPO` to override).
+Pressing **B** freezes the last ~20s of gameplay (canvas video + audio) and asks for a short
+description. Submit saves the clip to your downloads and opens a prefilled GitHub issue; drag the
+clip into it and submit. It needs a GitHub account, but no token or server setup. This is a
+development tool, not a ROM feature. A fork can change the target repo with `BUG_REPO` in
+`web/game.js`.
 
 ## Legal notice
 

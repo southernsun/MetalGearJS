@@ -24,7 +24,7 @@ const sandbox = {
   fetch: () => Promise.reject(new Error('no fetch')), Image: class { set src(_) {} }, performance: { now: () => 0 },
 };
 sandbox.Math.random = () => 0.5;
-sandbox.globalThis = sandbox; sandbox.__A = A; sandbox.__draws = draws;
+sandbox.globalThis = sandbox; sandbox.__A = A; sandbox.mkEl = mk; sandbox.URLFull = URL; sandbox.__draws = draws;
 const results = [];
 sandbox.__check = (n, c, x) => results.push([n, !!c, x]);
 
@@ -101,7 +101,34 @@ const test = `;(function () {
 
   // #2 ?norec keeps the background recorder off
   { let streams = 0; MediaRecorder = class { static isTypeSupported() { return false; } start() {} }; canvas.captureStream = () => { streams++; return { getVideoTracks: () => [], getTracks: () => [] }; };
-    location.search = '?norec'; initBugReporter(); C('#2 ?norec starts no recorder', bugReporterAvailable() && streams === 0 && !bugSlots); location.search = ''; }
+    location.search = '?norec'; initBugReporter(); C('#2 ?norec starts no recorder', bugReporterAvailable() && streams === 0 && !bugSlots); location.search = '';
+    // The B clip has to fit GitHub's 10 MB video attachment limit, even for a full recording window.
+    const opts = []; MediaRecorder = class { static isTypeSupported() { return false; } constructor(s, o) { opts.push(o); } start() {} };
+    MediaStream = class {}; setInterval = () => 0; initBugReporter(); bugSlots = null;
+    const bytes = opts.length === 1 ? (opts[0].videoBitsPerSecond + opts[0].audioBitsPerSecond) * BUG_WINDOW_MS / 8000 : Infinity;
+    C('B report: a full window stays under 10 MB', bytes < 10e6, 'bytes=' + bytes); }
+
+  // B report: submit saves the clip and opens a prefilled GitHub issue, with no request to any server
+  { const saved = [], opened = [], fetched = [], realCreate = document.createElement, realFetch = fetch;
+    document.createElement = () => { const a = mkEl(); a.click = () => saved.push(a.download); return a; };
+    fetch = (u) => { fetched.push(u); return Promise.reject(new Error('no fetch')); };
+    window.open = (u) => { opened.push(u); return {}; };
+    const report = (desc) => {
+      bugPending = { blob: {}, meta: { room: 29, previousRoom: 28, state: 'play', life: 20, maxLife: 24, class: 1, pos: { x: 10, y: 20 }, dir: 1,
+        alert: true, when: '2026-12-29T10:11:12.345Z', version: APP_VERSION, build: APP_BUILD, url: 'http://x/?a=1&b=2#auto', ua: 'UA' } };
+      submitBugReport(desc); return new URLFull(opened[opened.length - 1]); };
+    const u = report('Door & wall #5 stuck'), body = u.searchParams.get('body');
+    C('B report: opens the new-issue page of this repo', u.origin + u.pathname === 'https://github.com/southernsun/MetalGearJS/issues/new', u.href);
+    C('B report: title carries the description and room', u.searchParams.get('title') === 'Bug: Door & wall #5 stuck (room 29)', u.searchParams.get('title'));
+    C('B report: body carries description, state, version and URL', ['Door & wall #5 stuck', '| Room | 29 (from 28) |', 'play · ALERT', APP_VERSION + ' (' + APP_BUILD + ')', 'http://x/?a=1&b=2#auto'].every((s) => body.includes(s)), body);
+    C('B report: the clip is saved under the name the issue asks for', saved[0] === 'clip-20261229-101112.webm' && body.includes(saved[0]), saved[0]);
+    const long = report('\u{1F40D}'.repeat(2000));
+    C('B report: a long emoji description still fits the URL limit', opened.length === 2 && long.href.length <= 8000 && long.searchParams.get('body').includes('| Browser | UA |'), 'len=' + long.href.length);
+    C('B report: nothing is sent to a server', fetched.length === 0 && !bugPending);
+    window.open = () => null; let href = null; const realToast = bugToast; bugToast = (m, k, h) => { href = h; };
+    bugPending = { blob: {}, meta: { room: 1, previousRoom: 0, when: '2026-12-29T10:11:12.345Z' } }; submitBugReport('');
+    C('B report: a blocked tab still offers the link', String(href).includes('/issues/new?'), String(href));
+    bugToast = realToast; document.createElement = realCreate; fetch = realFetch; }
 
   // #21 the alerted guard's waits are iterations
   enter(4); { const g = guards[0]; alertMode = true; roomAlert = 4; enterAlert(g); alertRespawnTimer = 0; g.alertWait = 0x14;

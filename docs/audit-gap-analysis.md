@@ -288,6 +288,17 @@ working copy: `MG_ROM_DIR=<fresh clone> node Tools/test.mjs`.
 
 ---
 
+## Failure mode 7 — a feature that depends on a credential with an expiry date
+
+The **B** bug report stopped working when the GitHub token behind `/report` expired (reported 2026-12-29).
+
+**Why we did not catch it:** the expiry date lived only in GitHub and on the server, and no suite covered
+submitting a report, so the code stayed green while every report failed.
+
+**Prevention:** v0.12.0 removed the credential and the endpoint; the browser opens a prefilled GitHub issue
+instead. `web/regressions.headless.mjs` drives `submitBugReport` and asserts the issue URL, the saved clip,
+the URL length limit, and that nothing is sent to a server.
+
 ## The sweep, run
 
 Action 4 below, carried out. The ROM dispatches every actor death through `KillActor` →

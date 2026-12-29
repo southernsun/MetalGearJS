@@ -19,6 +19,24 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.1 — 2026-12-29
+
+The Hind D, Bulldozer and Big Boss fights, compared frame by frame with the video of the original.
+
+### Fixed
+- **Big Boss steps out and back like the original**: five steps out of cover, a pause facing the room, one shot, and
+  five steps back to the same crate. He stands still while he waits.
+- **Bulldozer**: it stops one pixel earlier, and its explosion is no longer 16 pixels too low. The Tank's explosion had
+  the same error.
+- **Enemy bullets** move once per game step, on whole pixels, and disappear at the original screen edges.
+- **Explosions of grenades, rockets, bombs, mines and missiles** start one step later; the shot stays visible until then.
+- **Bosses**: the Hind D, Tank and Bulldozer play the original death sound. The Hind D and the Tank stay defeated when
+  you leave the room during the explosion, and the area music returns when the explosion starts.
+- **Colours**: Big Boss wears dark blue-green and the ordinary prisoners dark red-brown, instead of bright green.
+- The Hind D's rotor no longer hesitates once every five to six seconds.
+
+---
+
 ## 0.13.0 — 2026-12-29
 
 Found by comparing the game frame by frame with a video of the original, then checked against the disassembly.

@@ -24,7 +24,7 @@ called out in `web/game.js` comments; this table is the index.
 
 | Area | `web/game.js` | ROM source | Divergence & why |
 | --- | --- | --- | --- |
-| Big Boss aiming / cover | `2387-2402`, `2461-2489` | `bigboss.asm` `BBAimToPlayer` + perpendicular bob | Replaced with `bbAimInward`/`bbAimCover` lunges to fix a "stuck in a corner" bug where the ROM aiming left Big Boss immobile against a wall. |
+| Hind D wreck drawing time | `hindDTick` | `hindd.asm` `RemoveHindD` → `DrawTileBlkTimp` | The ROM draws the wreck tile by tile within one iteration, so the last explosion frame stays about 6 frames longer (18 instead of 12 in the video). The port swaps the picture at once. |
 | Ladder room-cross X-snap | `6942` (`snapToLadderColumn`) | `nextroom.asm` `SetRoomEntryXY` (preserves X) | ROM preserves Snake's X across a ladder room change; the port snaps X to the ladder column so he stays on the shaft if the two rooms' columns differ. Harmless when the real 224–226 shafts are aligned. |
 | Room-entry open-floor scan | `3430-3441` (`transition`) | `nextroom.asm` `SetRoomEntryXY` (writes XY unconditionally) | ROM places Snake at a fixed entry point unconditionally; the port scans for an open tile near it, in case the exported collision marks the mirrored entry pixel solid. Robustness only. |
 | Roof "Relieve" alert delay | elevator-guard ceremony (`1114-1218`) | `guardelevator.asm` / `elevatorguardspawner.asm` | The ROM's multi-frame alert-delay handshake is collapsed to a single `0xF` delay; the net ceremony timing matches. |

@@ -201,7 +201,26 @@ d = scene(59, () => {
     check('Arnold: stands still while he watches', tiles({ kind: 'arnold', status: 0, anim: 4 }, 'legs') === '10,11');
     check('Arnold: legs on ANIM_CNT bit 2 in a chase', tiles({ kind: 'arnold', status: 1, anim: 4 }, 'legs') === '12,13');
     check('Arnold: ...and on bit 3 on the way back', tiles({ kind: 'arnold', status: 2, anim: 4 }, 'legs') === '10,11' && tiles({ kind: 'arnold', status: 2, anim: 8 }, 'legs') === '12,13');
+    { const old = ['explosionBSheet', 'explosionSSheet'].map((k) => [k, G(k)]); S('explosionBSheet', img('expB')); S('explosionSSheet', img('expS'));
+      S('midBosses', [{ kind: 'dozer', x: 112, y: 109.625, dying: 0 }]); draws.length = 0; G('drawMidBosses')();
+      const at = draws.filter((c) => c.op === 'drawImage').map((c) => c.args.slice(5, 7).join()).join(' ');
+      check('Bulldozer: BossExplosion1 on SprOffsets14 from the actor Y (video: 96,77 104,61 112,93)', at === '96,77 104,61 112,93', at); for (const [k, v] of old) S(k, v); }
     S('midBosses', []); for (const [k, v] of was) S(k, v); }
+  { const old = ['sheetFor', 'guardPalettes', 'currentRoom', 'bigBossSheet', 'bigBossMeta', 'bigBoss', 'prisonerSheet', 'prisonerMeta', 'prisoners'].map((k) => [k, G(k)]);
+    S('sheetFor', (sh, pal) => img(sh.__tag + '|' + (pal ? pal.u + '|' + pal.f : 'baked'))); S('guardPalettes', A('guard-palettes.json'));
+    const tag = (fn) => { draws.length = 0; G(fn)(); return draws.filter((c) => c.op === 'drawImage').map((c) => c.args[0].__tag).join(); };
+    S('currentRoom', 119); S('bigBossSheet', img('bb')); S('bigBossMeta', A('bigboss.json')); S('bigBoss', { x: 176, y: 56, sprite: 'down-walk1' });
+    check('Big Boss wears SprsetPal18 (video: levels 1,2,2 and 5,4,3)', tag('drawBigBoss') === 'bb|36,73,73|182,146,109', tag('drawBigBoss'));
+    S('currentRoom', 129); S('prisonerSheet', img('pr')); S('prisonerMeta', A('prisoner.json')); S('prisoners', [{ x: 100, y: 100, status: 'idle', phase: 0 }]);
+    check('prisoners wear their room palette (video: levels 2,1,1)', tag('drawPrisoner') === 'pr|73,36,36|182,146,109', tag('drawPrisoner'));
+    for (const [k, v] of old) S(k, v); }
+  { const old = ['shotsSheet', 'shotsMeta'].map((k) => [k, G(k)]); S('shotsSheet', img('shots')); S('shotsMeta', A('shots.json'));
+    const keys = []; for (let t = 15; t > 0; t--) { const p = G('playerShots'); p.length = 0; p.push({ type: 3, status: 2, timer: t, medium: false, x: 100, y: 80 });
+      draws.length = 0; G('drawPlayerShots')(); keys.push(draws.filter((c) => c.op === 'drawImage').map((c) => c.args[1]).join()); }
+    G('playerShots').length = 0; const run = (x) => keys.filter((k) => k === String(x)).length; const f = A('shots.json').frames;
+    check('grenade: stays 1 iteration, then the explosion for 5 + 5 + 4 (SetShotSpr is not called by GrenadeExplode)',
+      keys[0] === String(f.grenade.x) && run(f['sexp-1'].x) === 5 && run(f['sexp-2'].x) === 5 && run(f['sexp-3'].x) === 4, keys.join(' '));
+    for (const [k, v] of old) S(k, v); }
   { const b = scene(4, () => S('roomLoadTicks', 5)); S('roomLoadTicks', 0);
     check('room load: the whole screen is black, HUD included, and nothing else is drawn',
       b.filter((c) => c.op === 'fillRect' && c.args.join() === '0,0,256,212').length === 1 && !b.some((c) => c.op === 'drawImage'), JSON.stringify(b).slice(0, 160)); }

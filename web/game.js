@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.0';
+const APP_VERSION = '0.13.1';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -276,7 +276,7 @@ let spawnedItemLatch = false; // SpawnedItems: at most one enemy drop per room
 let guardSheet = null;        // guard spritesheet image
 let guardPalettes = null;     // guard-palettes.json: room -> {u:[r,g,b], f:[r,g,b]} (per-area SprsetPal)
 let activeGuardSheet = null;  // guard.png recoloured for the current room's sprite palette
-const guardSheetCache = new Map();   // palette-key -> recoloured canvas
+const recolouredSheets = new Map();   // sheet -> (palette key -> recoloured canvas), see sheetFor
 let guardAtlas = null;        // guard atlas (frameWidth/Height, anchor, frames)
 let alertIcon = null;         // decoded "!" alert icon image
 let alertIconRed = null;      // decoded red "!" for a red alert (GuardSetAlarm red sign)
@@ -1296,7 +1296,7 @@ function drawScorpions() {
     // direction picks (and through the whole charge); it is not a free-running anim.
     const f = s.frame != null ? s.frame : SCORPION_FRAME[s.dir];
     if (scorpionSheet)
-      ctx.drawImage(scorpionSheet, f * 16, 0, 16, 16, Math.round(s.x - 8), Math.round(s.y - 8), 16, 16);
+      ctx.drawImage(scorpionSheet, f * 16, 0, 16, 16, Math.floor(s.x - 8), Math.floor(s.y - 8), 16, 16);
   }
 }
 
@@ -1769,8 +1769,8 @@ function drawBridges() {
   // Sprite 0x35 (actorspriteattr.asm:360): TWO 16x16 singles at offsets (-16,-8) and
   // (0,-8) — a 32x16 walkway centered on the actor X (matching touch shape 7 |dx|<16).
   for (const b of roofBridges) {
-    ctx.drawImage(bridgeSheet, 0, 0, 16, 16, Math.round(b.x - 16), Math.round(b.y - 8), 16, 16);
-    ctx.drawImage(bridgeSheet, 16, 0, 16, 16, Math.round(b.x), Math.round(b.y - 8), 16, 16);
+    ctx.drawImage(bridgeSheet, 0, 0, 16, 16, Math.floor(b.x - 16), Math.floor(b.y - 8), 16, 16);
+    ctx.drawImage(bridgeSheet, 16, 0, 16, 16, Math.floor(b.x), Math.floor(b.y - 8), 16, 16);
   }
 }
 
@@ -1917,17 +1917,17 @@ function drawJetpacks() {
   // to the switch (NumSprites 4) it stays where the init frame drew it. The event guard faces down throughout.
   if (!jetguardSheet) return;
   for (const j of jetpacks) {
-    const x = Math.round(j.x - 8);
+    const x = Math.floor(j.x - 8);
     if (j.dying != null) {                          // KillJetpack: the explosion replaces him (#136)
       if (explosionSSheet) {
         const f = j.dying < 5 ? 0 : j.dying < 10 ? 1 : 2;
-        ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16, x, Math.round(j.y - 24), 16, 16);   // NormalExplosion1-3: (-24, -8)
+        ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16, x, Math.floor(j.y - 24), 16, 16);   // NormalExplosion1-3: (-24, -8)
       }
       continue;
     }
-    if (shadowSheet) ctx.drawImage(shadowSheet, 0, 0, 16, 16, x, Math.round(j.mode === 'fly' ? j.y + 30 : j.shadowY), 16, 16);
-    ctx.drawImage(jetguardSheet, 0, 0, 16, 16, x, Math.round(j.y - 32), 16, 16);
-    ctx.drawImage(jetguardSheet, 4 * 16, 0, 16, 16, x, Math.round(j.y - 16), 16, 16);
+    if (shadowSheet) ctx.drawImage(shadowSheet, 0, 0, 16, 16, x, Math.floor(j.mode === 'fly' ? j.y + 30 : j.shadowY), 16, 16);
+    ctx.drawImage(jetguardSheet, 0, 0, 16, 16, x, Math.floor(j.y - 32), 16, 16);
+    ctx.drawImage(jetguardSheet, 4 * 16, 0, 16, 16, x, Math.floor(j.y - 16), 16, 16);
   }
 }
 
@@ -2196,8 +2196,8 @@ function boomerangTick() {
     // the real sweep — the boomerang never reached the player.)
     const cosY = Math.cos((Math.max(0, Math.min(63, b.angY)) / 64) * Math.PI / 2) * 255;
     const cosX = Math.cos((Math.max(0, Math.min(63, b.angX)) / 64) * Math.PI / 2) * 255;
-    b.y = b.sy + (b.short ? cosY / 4 : cosY / 2);
-    b.x = b.sx + ((b.counter >= 2 && b.counter < 4) ? -(cosX / 4) : cosX / 4);
+    b.y = b.sy + (b.short ? cosY >> 2 : cosY >> 1);        // srl b: whole pixels
+    b.x = b.sx + ((b.counter >= 2 && b.counter < 4) ? -(cosX >> 2) : cosX >> 2);
     // The hit (the standard small-shot box, guard-class damage 8).
     if (Math.abs(snake.y - b.y) < 8 && Math.abs(snake.x - b.x) < 12 && snake.invulnTimer === 0)
       damage(8);
@@ -2393,18 +2393,17 @@ function midBossTick() {
       // third stop sets SpeedY 0xE0 the dozer plows straight down until Y >= 160, with no further
       // pause. (The port kept alternating stop/move beats, adding one extra stutter near the
       // bottom — #72.) Y >= 160 -> StopBulldozer, checked before the dispatch.
-      if (b.y >= 160) { b.vy = 0; }                         // StopBulldozer at the bottom
-      else if (b.phase >= 6) { b.y += b.vy; }               // BulldozerDummy: straight down at 0xE0
+      // EnemiesLogic runs MoveActor AFTER the logic: the first run is 47 steps, the later ones 48.
+      if (b.y >= 160) b.vy = 0;                             // StopBulldozer at the bottom
+      else if (b.phase >= 6) { /* BulldozerDummy: straight down at 0xE0 */ }
       else if (b.phase & 1) {                               // a stop beat (Stop1/2/3)
         if (--b.timer <= 0) {
           b.phase++;
           b.timer = 0x30;
           b.vy = [0x60, 0x80, 0xC0, 0xE0][Math.min(3, b.phase >> 1)] / 256;
         }
-      } else {                                              // BuldozerMoving
-        b.y += b.vy;
-        if (--b.timer <= 0) { b.phase++; b.timer = 0x10; b.vy = 0; }
-      }
+      } else if (--b.timer <= 0) { b.phase++; b.timer = 0x10; b.vy = 0; }   // BuldozerMoving
+      b.y += b.vy;                                          // MoveActor
     } else if (b.kind === 'arnold') {
       // ArnoldLogic (arnold.asm): watch -> chase (3px, re-aiming each random wait) ->
       // when Snake leaves the row, WALK BACK to x 0x80 (1px) and REST (watch) -> and
@@ -2535,13 +2534,15 @@ function midBossKill(b, i) {
   // 3-phase explosion; the Arnolds/Fire Trooper through the small ExplosionAnim.
   if (b.dying == null) {
     b.dying = 0;
-    playBuf((b.kind === 'tank' || b.kind === 'dozer') ? assets.explosionBuf : assets.guardDeadBuf);
+    playBuf(assets.guardDeadBuf);                           // KillActor: SFX 0x16 for every actor
+    // BossDefeatedLogic, first iteration: set the flag behind KO_POINTER and restore the area music.
+    // InitBulldozer stores BossTank_KO there (bulldozer.asm:99, "(!?)"), so it marks the tank as dead.
+    if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; stopBossMusic(); }
     return;
   }
   if (++b.dying < 0x10) return;
   midBosses.splice(i, 1);
-  if (b.kind === 'tank') tankKO = true;                     // BossTank_KO
-  if (b.kind === 'dozer') dozerKO = true;                   // SetBulldozerKO
+  if (b.kind === 'dozer') dozerKO = true;                   // SetBulldozerKO (DismissActor9)
   if (b.kind === 'ft') { ftKO = true; ftFlames = []; }      // FireTrooper_KO (the flames die too)
   if (b.kind === 'arnold' && !midBosses.some((x) => x.kind === 'arnold')) {
     roomItems[0] = { id: 0x1C, x: 0x30, y: 0x30 };          // CARD7 (DismissActor3)
@@ -2581,11 +2582,11 @@ function shellSpawnerTick() {
 function drawMidBosses() {
   for (const s of tankShells) {       // TankShell (attr :457): the SprCannonShell pair
     if (tankShellSheet)
-      ctx.drawImage(tankShellSheet, 0, 0, 16, 16, Math.round(s.x - 8), Math.round(s.y - 8), 16, 16);
+      ctx.drawImage(tankShellSheet, 0, 0, 16, 16, Math.floor(s.x - 8), Math.floor(s.y - 8), 16, 16);
   }
   for (const b of midBosses) {
     if (b.dying != null) {       // BossDefeatedLogic / ExplosionAnim replace the sprites
-      if (b.kind === 'tank' || b.kind === 'dozer') drawBossExplosion(b.x, b.y + 16, b.dying);
+      if (b.kind === 'tank' || b.kind === 'dozer') drawBossExplosion(b.x, b.y, b.dying);
       else if (explosionSSheet) {
         const f = b.dying < 5 ? 0 : b.dying < 10 ? 1 : 2;   // SmallExplosion1-3
         ctx.drawImage(explosionSSheet, f * 16, 0, 16, 16,
@@ -2612,7 +2613,7 @@ function drawMidBosses() {
       // Bulldozer (attr raw rows): a 3x3 pair block CENTERED on the actor (+-24).
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++)
         ctx.drawImage(dozerSheet, (r * 3 + c) * 16, 0, 16, 16,
-                      Math.round(b.x - 24 + c * 16), Math.round(b.y - 24 + r * 16), 16, 16);
+                      Math.floor(b.x - 24 + c * 16), Math.floor(b.y - 24 + r * 16), 16, 16);
     } else if (b.kind === 'arnold' && arnoldSheet) {
       // ArnoldLeft/Right 1/2 on SprOffsets9: a 2x2 pair block spanning y-32..0, x-16..16;
       // the torso pairs use the blue colors, the leg pairs the olive ones (ActorSprColors10
@@ -2639,7 +2640,7 @@ function drawMidBosses() {
   for (const f of ftFlames) {       // Fire1/Fire2: red + CC yellow pairs, white core
     if (flameSheet)
       ctx.drawImage(flameSheet, ((f.anim & 8) ? 1 : 0) * 16, 0, 16, 16,
-                    Math.round(f.x - 8), Math.round(f.y - 8), 16, 16);
+                    Math.floor(f.x - 8), Math.floor(f.y - 8), 16, 16);
   }
 }
 
@@ -2655,7 +2656,7 @@ let hindDImg = null, hindDWreckImg = null, airscrewSheet = null;
 let hindDKO = false;
 function buildHindD(n) {
   hindD = (n === 50 && !hindDKO)
-    ? { x: 0x80, y: 0x58, life: 0x64, anim: 0, shootDelay: 5, shots: 5, bursting: true,
+    ? { x: 0x80, y: 0x58, life: 0x64, anim: 0, prop: 0, shootDelay: 5, shots: 5, bursting: true,
         // bullets: ActorShapeProject 4 (ImpactAreasInfo row 4: -0x20,0x20,0,0x10);
         // explosives: ActorShapeExpl 5 (row 5: -0x20,0x10,0,0x10) — the grenade must
         // burst right under the cockpit block.
@@ -2673,11 +2674,14 @@ function hindDTick() {
   if (h.life <= 0) {                               // BossDefeatedLogic -> RemoveHindD
     // The big-boss death (BossDefeatedLogic, Banks0123.asm:13375): 0x10 iterations of
     // the 3-phase explosion (sprites 0x7F/0x80/0x81) before the wreck replaces it.
-    if (h.dying == null) { h.dying = 0; playBuf(assets.explosionBuf); stopBossMusic(); }
-    else if (++h.dying >= 0x10) { hindDKO = true; hindD = null; }
+    // KillActor plays SFX 0x16, and the KO flag and the area music are set on the FIRST iteration:
+    // leaving the room during the explosion does not bring him back.
+    if (h.dying == null) { h.dying = 0; hindDKO = true; playBuf(assets.guardDeadBuf); stopBossMusic(); }
+    else if (++h.dying >= 0x10) hindD = null;               // RemoveHindD
     return;
   }
-  h.anim = (h.anim + 1) & 0xff;
+  h.anim = (h.anim + 1) & 0xff;                             // ANIM_CNT
+  h.prop = (h.prop + 1) % 3;                                // AnimationCnt: its own 0-1-2 counter
   if ((h.anim & 3) === 0) playBuf(assets.propellerBuf);     // SFX 2 every 4 iterations
   if (h.bursting) {
     if (--h.shootDelay <= 0) {
@@ -2703,14 +2707,14 @@ const HINDD_PROPS = [
 ];
 function drawHindDBody() {                         // ChkDrawHindD: background tiles
   if (currentRoom !== 50) return;
-  const img = hindDKO ? hindDWreckImg : hindDImg;
+  const img = hindDKO && !hindD ? hindDWreckImg : hindDImg;
   if (img) ctx.drawImage(img, 0x40, 0);
 }
 function drawHindD() {
   if (currentRoom !== 50 || !hindD) return;
   if (hindD.dying != null) { drawBossExplosion(hindD.x, hindD.y, hindD.dying); return; }
   if (airscrewSheet)
-    for (const [dy, dx, s] of HINDD_PROPS[hindD.anim % 3])
+    for (const [dy, dx, s] of HINDD_PROPS[hindD.prop])
       ctx.drawImage(airscrewSheet, s * 16, 0, 16, 16,
                     Math.round(hindD.x + dx), Math.round(hindD.y + dy), 16, 16);
 }
@@ -2723,7 +2727,7 @@ let explosionBSheet = null, explosionBWSheet = null, explosionSSheet = null;
 function drawBossExplosion(x, y, cnt) {
   if (!explosionBSheet || !explosionSSheet) return;
   const pair = (sheet, f, px, py) =>
-    ctx.drawImage(sheet, f * 16, 0, 16, 16, Math.round(px), Math.round(py), 16, 16);
+    ctx.drawImage(sheet, f * 16, 0, 16, 16, Math.floor(px), Math.floor(py), 16, 16);
   if (cnt < 10) {
     const f = cnt < 5 ? 0 : 1;
     pair(explosionBSheet, f, x - 16, y - 32);
@@ -2838,7 +2842,7 @@ function drawDestructTimer() {
 // ones), popping out to fire STRAIGHT axis bullets (ID_BULLET_HORIZ/VERT) down the corridor at
 // Snake, and running away when Snake closes within 0x48. After the confession (text 147, once).
 // Life 0x28 (idxActorLife); death opens the escape door + latches BigBossStat. Spawn: ActorsRoom119
-// ID_BIG_BOSS dw 3038h = (X 0x30, Y 0x38). Sprite: SprBigBoss pending — the guard sheet stands in.
+// ID_BIG_BOSS dw 3038h = (X 0x30, Y 0x38).
 const BB_COVER_X = [0x30, 0x70, 0xB0];     // BBChkCovered3 cover spots (horizontal corridors)
 const BB_COVER_Y = [0x58, 0x98];           // BBChkCovered cover spots (vertical corridors)
 const BB_SPEED = 4;                        // BigBossSetSpeed: SetWalkSpeedFast2 (±2) "Speed x2" = ±4 px per
@@ -2854,25 +2858,13 @@ function bbAim(b) {                          // BBSetDirToPlayer: move ALONG the
   if (bbHoriz(b)) b.dir = snake.x < b.x ? 'left' : 'right';
   else b.dir = snake.y < b.y ? 'up' : 'down';
 }
-// BBAimToPlayer (bigboss.asm:230): the SHOOT facing — perpendicular/INWARD across the room (by bit7 of
-// position), NOT toward Snake: top corridor -> down, bottom -> up, left corridor -> right, right -> left.
-// Using the toward-Snake facing here made him reverse ALONG the corridor after firing and jam in a
-// corner that isn't a cover spot (the "stuck" report).
-function bbAimInward(b) {
-  if (bbHoriz(b)) b.dir = (b.y & 0x80) ? 'up' : 'down';
-  else b.dir = (b.x & 0x80) ? 'left' : 'right';
-}
-// Bob back to the NEAREST crate cover spot ALONG the corridor. (The ROM bobs perpendicular = opposite
-// of the inward shot, but combined with the showup lunge that can strand him off a cover spot and jam;
-// returning along the corridor always re-covers, so he bobs in/out without camping or sticking.)
-function bbAimCover(b) {
-  if (bbHoriz(b)) {
-    const t = BB_COVER_X.reduce((a, c) => Math.abs(c - b.x) < Math.abs(a - b.x) ? c : a);
-    b.dir = t < b.x ? 'left' : 'right';
-  } else {
-    const t = BB_COVER_Y.reduce((a, c) => Math.abs(c - b.y) < Math.abs(a - b.y) ? c : a);
-    b.dir = t < b.y ? 'up' : 'down';
-  }
+// BigBossSetSpr/2: SpriteId = direction*2 + 0x3F, +1 when ANIM_CNT bit 1 is clear. The sprite only changes
+// when this runs, so he stands still while he waits.
+function bbSetSpr(b, dir = b.dir) { b.sprite = dir + ((b.anim & 2) ? '-walk1' : '-walk2'); }
+// BBAimToPlayer (bigboss.asm): only the SPRITE faces across the room (by bit 7 of his position). .Direction
+// keeps the way he stepped out, which BB_Shoot reverses to bring him back to the same crate.
+function bbFaceInward(b) {
+  bbSetSpr(b, bbHoriz(b) ? ((b.y & 0x80) ? 'up' : 'down') : ((b.x & 0x80) ? 'left' : 'right'));
 }
 function bbCalcAway(b) {                     // BigBossCalcAway: run the opposite way down the corridor
   if (bbHoriz(b)) b.dir = snake.x < b.x ? 'right' : 'left';
@@ -2907,7 +2899,7 @@ function fireAxisBullet(a, dir) {
 }
 function buildBigBoss(n) {
   bigBoss = (n === 119 && !bigBossDead)
-    ? { x: 0x30, y: 0x38, life: 0x28, anim: 0, status: 0, wait: 2, moving: 0, dir: 'right' }
+    ? { x: 0x30, y: 0x38, life: 0x28, anim: 0, status: 0, wait: 2, moving: 0, dir: 'right', sprite: 'right-walk2' }
     : null;
   if (bigBoss) startBossMusic();
 }
@@ -2927,14 +2919,16 @@ function bigBossTick() {
     return;
   }
   b.anim = (b.anim + 1) & 0xff;
-  if (b.moving) {                                         // UpdateActorPos: step along the current direction
-    if (b.dir === 'left') b.x -= BB_SPEED; else if (b.dir === 'right') b.x += BB_SPEED;
-    else if (b.dir === 'up') b.y -= BB_SPEED; else if (b.dir === 'down') b.y += BB_SPEED;
-    b.x = Math.max(24, Math.min(200, b.x)); b.y = Math.max(56, Math.min(168, b.y));
-  }
   if (Math.abs(b.y + BIGBOSS_TOUCH_SHAPE.offY - snake.y) < BIGBOSS_TOUCH_SHAPE.distY &&
       Math.abs(b.x + BIGBOSS_TOUCH_SHAPE.offX - snake.x) < BIGBOSS_TOUCH_SHAPE.distX)
     damage(BIGBOSS_TOUCH_DMG);                            // ChkTouchEnemy: body contact (no armor)
+  bigBossLogic(b);
+  if (b.moving) {                                         // MoveActor runs after the logic
+    if (b.dir === 'left') b.x -= BB_SPEED; else if (b.dir === 'right') b.x += BB_SPEED;
+    else if (b.dir === 'up') b.y -= BB_SPEED; else b.y += BB_SPEED;
+  }
+}
+function bigBossLogic(b) {                                // BigBossLogic (bigboss.asm)
   switch (b.status) {
     case 0:                                               // BigBossSpeech
       if (--b.wait > 0) return;
@@ -2942,32 +2936,35 @@ function bigBossTick() {
       if (!bigBossSpeechDone) { bigBossSpeechDone = true; setText(147, 1); }   // mode 1 (#79)
       return;
     case 1:                                               // BigBossThink
-      if (bbNear(b)) { b.status = 2; b.moving = 1; bbCalcAway(b); return; }
-      // Show up to shoot: LUNGE toward the player along the corridor (moving=1) so he bobs in/out and
-      // doesn't camp a crate; the bob-back (status 5 -> bbAimCover) returns along the corridor to the
-      // nearest cover spot, so the lunge can't strand him off-cover -> no jam.
-      if (bbCanShoot(b)) { if (--b.wait > 0) return; b.status = 3; b.moving = 1; b.wait = 5; bbAim(b); return; }
-      b.status = 2; b.moving = 1; bbAim(b);
+      if (bbNear(b)) { b.status = 2; b.moving = 1; bbCalcAway(b); bbSetSpr(b); return; }   // BigBossSetRunAway
+      if (bbCanShoot(b)) {
+        if (--b.wait > 0) return;
+        b.status = 3; b.wait = 5;                         // step out along the corridor
+      } else b.status = 2;                                // BBSetMovToPlayer
+      b.moving = 1; bbAim(b); bbSetSpr(b);
       return;
     case 2:                                               // BigBossRun
+      bbSetSpr(b);
       bbTurnCorner(b);
       if (!bbCovered(b)) return;
-      if (bbNear(b)) { bbCalcAway(b); return; }
+      if (bbNear(b)) { bbCalcAway(b); bbSetSpr(b); return; }
       if (!bbCanShoot(b)) return;
-      b.status = 1; b.moving = 0; bbAimInward(b);
+      b.status = 1; b.moving = 0; bbFaceInward(b);
       return;
     case 3:                                               // BigBossShowUp
+      bbSetSpr(b);
       if (--b.wait > 0) return;
-      b.status = 4; b.moving = 0; b.wait = 5; bbAimInward(b);
+      b.status = 4; b.moving = 0; b.wait = 5; bbFaceInward(b);
       return;
-    case 4:                                               // BB_Shoot: fire ACROSS the room (inward), then bob back
+    case 4:                                               // BB_Shoot: fire across the room, step back
       if (--b.wait > 0) return;
-      fireAxisBullet(b, b.dir);
-      b.status = 5; b.moving = 1; bbAimCover(b);
+      b.status = 5; b.moving = 1; b.dir = bbOpposite(b.dir);
+      fireAxisBullet(b, bbHoriz(b) ? 'down' : 'left');    // BBChkUpDownCorridors: ID_BULLET_VERT / _HORIZ
       return;
     case 5:                                               // BigBossCover
+      bbSetSpr(b);
       if (!bbCovered(b)) return;
-      b.status = 1; b.moving = 0; b.wait = bbRandWait(); bbAimInward(b);
+      b.status = 1; b.moving = 0; b.wait = bbRandWait(); bbFaceInward(b);
       return;
   }
 }
@@ -2976,10 +2973,10 @@ function drawBigBoss() {
   if (!bigBoss) return;
   // SprBigBoss frames (bigboss.png): 4 directions x 2 leg phases, toggled on the anim counter
   // (BigBossSetSpr: SpriteId = Direction*2 + 0x3F, +1 on ANIM_CNT bit 1).
-  const key = bigBoss.dir + ((bigBoss.anim & 2) ? '-walk1' : '-walk2');
+  const key = bigBoss.sprite;
   if (bigBossSheet && bigBossMeta) {
     const m = bigBossMeta, f = m.frames[key] || m.frames[bigBoss.dir + '-walk1'];
-    if (f) ctx.drawImage(bigBossSheet, f.x, f.y, m.frameWidth, m.frameHeight,
+    if (f) ctx.drawImage(roomSheet(bigBossSheet), f.x, f.y, m.frameWidth, m.frameHeight,
                          Math.round(bigBoss.x - m.anchorX), Math.round(bigBoss.y - m.anchorY),
                          m.frameWidth, m.frameHeight);
     return;
@@ -3182,7 +3179,7 @@ function drawOnePrisoner(p) {
   // their sprite sets swap the sheet at the same patterns.
   const sheet = (currentRoom === 164 && greyFoxSheet) ? greyFoxSheet
               : (currentRoom === 167 && ellenSheet) ? ellenSheet
-              : (currentRoom === 182 && madnarSheet) ? madnarSheet : prisonerSheet;
+              : (currentRoom === 182 && madnarSheet) ? madnarSheet : roomSheet(prisonerSheet);
   if (sheet && prisonerMeta && prisonerMeta.frames[key]) {
     const f = prisonerMeta.frames[key], m = prisonerMeta;
     ctx.drawImage(sheet, f.x, f.y, m.frameWidth, m.frameHeight,
@@ -6467,8 +6464,8 @@ const DIFFICULTY = 0;                                   // Dificulty (Variables.
 const shotSpeedFor = (param) => (DIFFICULTY << 3) + param;
 function calcShot(srcX, srcY, shotSpeed) {
   shotSpeed = shotSpeedFor(shotSpeed);
-  const rdy = Math.round(snake.y) - Math.round(srcY);
-  const rdx = Math.round(snake.x) - Math.round(srcX);
+  const rdy = Math.floor(snake.y) - Math.floor(srcY);        // the high bytes of the 8.8 positions
+  const rdx = Math.floor(snake.x) - Math.floor(srcX);
   const sy = rdy < 0 ? -1 : 1, sx = rdx < 0 ? -1 : 1;        // ShotDirectionV / H
   const deg = QUADRANT_DEGREES[((Math.abs(rdy) >> 5) & 7) * 8 + ((Math.abs(rdx) >> 5) & 7)];
   return { vy: sy * shotSpeed * SIN_TABLE[deg] / 8192,
@@ -6499,12 +6496,13 @@ function fireGuardBullet(g, tiles = true) {
 // tile TWO ROWS DOWN is also solid (the anti-railing double probe). The 0x3A/0x3C/
 // 0x3D/0x3E classes (sgunner/MGK/aimed/tank) have no tile check at all (DummyLogic2).
 function updateBullets() {
+  if ((tickCounter & 1) !== 0) return;        // MoveActor: once per ROM iteration (vx/vy are per tick, hence x2)
   const c = assets.collision;
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
-    b.x += b.vx; b.y += b.vy;
-    if (b.sgAge != null) b.sgAge++;           // the shotgun blast expands as it flies
-    if (b.x < 0 || b.x >= VIEW_W || b.y < 0 || b.y >= VIEW_H) { bullets.splice(i, 1); continue; }
+    b.x += b.vx * 2; b.y += b.vy * 2;
+    if (b.sgAge != null) b.sgAge += 2;        // the shotgun blast expands as it flies
+    if (b.x < 7 || b.x >= 255 || b.y < 0 || b.y >= 193) { bullets.splice(i, 1); continue; }   // ChkActorExitRoom
     if (b.tiles && c) {
       const tx = b.x >> 3, ty = b.y >> 3;
       const t1 = c.tiles[ty * c.width + tx];
@@ -6520,7 +6518,7 @@ function updateBullets() {
     // then damages (DamageDelayTimer permitting). Nothing in the ROM dismisses an enemy bullet on
     // touch (no TOUCH_INFO bit-7 consumer for 0x2B/0x2F/0x3A-0x3E), so it flies on THROUGH Snake.
     const sh = bulletTouchShape(b.srcId);
-    if (Math.abs(b.y + sh.offY - snake.y) < sh.distY && Math.abs(b.x + sh.offX - snake.x) < sh.distX)
+    if (Math.abs(Math.floor(b.y) + sh.offY - snake.y) < sh.distY && Math.abs(Math.floor(b.x) + sh.offX - snake.x) < sh.distX)
       damage(b.dmg || BULLET_DAMAGE, b.srcId);
   }
 }
@@ -7344,14 +7342,19 @@ function drawGuard() {
 // (the outline 0x0F is not set by any SprsetPal, so it stays). Cached per distinct palette.
 const GUARD_SRC_UNIFORM = [40, 120, 40];    // WebExporter ExportGuard baked uniform (slot 2)
 const GUARD_SRC_FACE = [216, 176, 104];     // baked face/hands (slot 0x0D)
-function guardSheetFor(pal) {
-  if (!guardSheet || !pal || (!pal.u && !pal.f)) return guardSheet;
+const guardSheetFor = (pal) => sheetFor(guardSheet, pal);
+// Every ActorSprColors3 actor uses these two slots; the exporter bakes the same source colours in all their sheets.
+const roomSheet = (sheet) => guardPalettes ? sheetFor(sheet, guardPalettes.rooms[currentRoom]) : sheet;
+function sheetFor(sheet, pal) {
+  if (!sheet || !pal || (!pal.u && !pal.f)) return sheet;
+  let cache = recolouredSheets.get(sheet);
+  if (!cache) recolouredSheets.set(sheet, cache = new Map());
   const key = (pal.u || []).join(',') + '|' + (pal.f || []).join(',');
-  if (guardSheetCache.has(key)) return guardSheetCache.get(key);
+  if (cache.has(key)) return cache.get(key);
   const cv = document.createElement('canvas');
-  cv.width = guardSheet.width; cv.height = guardSheet.height;
+  cv.width = sheet.width; cv.height = sheet.height;
   const c = cv.getContext('2d');
-  c.drawImage(guardSheet, 0, 0);
+  c.drawImage(sheet, 0, 0);
   const img = c.getImageData(0, 0, cv.width, cv.height), d = img.data;
   const u = pal.u || GUARD_SRC_UNIFORM, f = pal.f || GUARD_SRC_FACE;
   for (let i = 0; i < d.length; i += 4) {
@@ -7363,7 +7366,7 @@ function guardSheetFor(pal) {
     }
   }
   c.putImageData(img, 0, 0);
-  guardSheetCache.set(key, cv);
+  cache.set(key, cv);
   return cv;
 }
 function drawGuardOne(g) {
@@ -7803,14 +7806,16 @@ function drawGrenadeTarget() {
 function drawPlayerShots() {
   for (const b of playerShots) {
     const type = b.type || HAND_GUN;
-    const x = Math.round(b.x), y = Math.round(b.y);
+    const x = Math.floor(b.x), y = Math.floor(b.y);
     if (type <= SUB_MACHINE_GUN) {
       ctx.fillStyle = '#e8f8ff';
       ctx.fillRect(x - 1, y - 1, 2, 2);
       continue;
     }
     let key;
-    if (b.status === 2) {                              // explosion frames (timer >= 0xA / 5)
+    // GrenadeExplode & co. do not call SetShotSpr: for that one iteration (timer still 0xF) the shot
+    // itself stays on screen, so frame 1 shows for 5 iterations.
+    if (b.status === 2 && b.timer < 0x0F) {            // explosion frames (timer >= 0xA / 5)
       const f = b.timer >= 0x0A ? 1 : (b.timer >= 5 ? 2 : 3);
       key = (b.medium ? 'mexp-' : 'sexp-') + f;
     } else if (type === GRENADE_LAUNCHER) key = 'grenade';
@@ -7834,7 +7839,8 @@ function drawPlayerShots() {
 // ShotGunShot1-3 — at growing offsets; the spread distance is not yet the real idxSprOffsets: #142).
 function drawBullets() {
   for (const b of bullets) {
-    const x = Math.round(b.x), y = Math.round(b.y);
+    const x = Math.floor(b.x), y = Math.floor(b.y);        // the sprite takes the integer part of the 8.8 position
+    if (x < 8) continue;                                   // sprite X = X - 8 wraps to 255: off the right edge
     if (b.sgAge != null && sgSheet && sgMeta) {
       // ShotGunShot1-3 (data/actorspriteattr.asm) start with 95h = the shared SprOffsets5 row,
       // whose four entries are ALL (-8,-8): the four sprites stack on one spot (colour layers),

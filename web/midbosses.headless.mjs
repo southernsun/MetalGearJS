@@ -179,8 +179,16 @@ const test = `
   dz.y = 165;
   iter2(midBossTick, 1);
   __check('#72 it halts at Y >= 160 (StopBulldozer)', dz.vy === 0);
+  { midBosses.length = 0; dozerKO = false; buildMidBosses(71); snake.x = 0x70; snake.y = 0xBA; const d = midBosses[0], stops = []; let py = -1, n = 0;
+    for (let k = 0; k < 260; k++) { iter2(midBossTick, 1); if (d.y === py) n++; else { if (n > 5) stops.push(Math.floor(py)); n = 0; py = d.y; } }
+    __check('the Bulldozer stops at Y 49, 73, 109 (video: 47 + 48 + 48 steps, MoveActor after the logic)', stops.join() === '49,73,109', stops.join()); }
+  { midBosses.length = 0; tankKO = false; dozerKO = false; buildMidBosses(71); const d = midBosses[0], snd = []; const real = playBuf; playBuf = (b) => snd.push(b);
+    assets.guardDeadBuf = 'dead'; assets.explosionBuf = 'boom'; d.life = 0; iter2(midBossTick, 1); playBuf = real;
+    __check('KillActor: SFX 0x16 when a big boss dies', snd.join() === 'dead', snd.join());
+    __check('the Bulldozer sets BossTank_KO at once (its KO_POINTER), its own flag at the end', tankKO && !dozerKO);
+    iter2(midBossTick, 0x10); __check('...DismissActor9 -> SetBulldozerKO', dozerKO && midBosses.length === 0); dozerKO = false; tankKO = false; buildMidBosses(71); }
   // the earlier phases still stop between accelerations
-  dz.phase = 0; dz.timer = 1; dz.vy = 0x60 / 256; dz.y = 40;
+  midBosses[0] = dz; dz.phase = 0; dz.timer = 1; dz.vy = 0x60 / 256; dz.y = 40;
   iter2(midBossTick, 1);
   __check('#72 the early phases DO stop (BuldozerMoving -> Stop1)',
     dz.phase === 1 && dz.vy === 0 && dz.timer === 0x10, 'phase=' + dz.phase + ' vy=' + dz.vy);

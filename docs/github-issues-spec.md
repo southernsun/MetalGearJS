@@ -1202,3 +1202,20 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Doors:** `EraseDoor*` erases one line per iteration. Fix: twice the ticks, plus one iteration of `InitOpenDoor`.
 - **Tank / Arnolds:** `AnimateTank` skips the sprite when idle; `SetArnoldSprStill` has one frame. Fix: in `drawMidBosses`.
 - **Path points:** `ChkReachPoint` uses `ret nc` for right/down (past the point), `ret c` for left/up. Fix: `updateGuardOne`.
+
+---
+
+# Batch 7 (2026-12-29): Hind D, Bulldozer, Big Boss (0.13.1)
+
+- **Big Boss:** `BBAimToPlayer` sets only the sprite; `.Direction` stays, and `BB_Shoot` reverses it, so he returns to the
+  same crate. The port wrote the facing into the direction, which caused the "stuck" bug that `bbAimCover` worked around.
+  Fix: a separate `sprite`; `bbAimCover` and its divergence row are gone.
+- **Order:** `EnemiesLogic` runs `RunEnemyLogic`, then `MoveActor`. Fix: Bulldozer (47 + 48 + 48 steps) and Big Boss.
+- **Boss explosion:** `BossExplosion1-3` use `SprOffsets14` from the actor Y. Fix: no extra 16 px for Tank / Bulldozer.
+- **Bullets:** `MoveActor` once per iteration, sprite from the integer byte, `ChkActorExitRoom` (X 7..254, Y 0..192).
+- **Shot explosions:** `GrenadeExplode` and the others skip `SetShotSpr` for one iteration.
+- **KO flags:** `BossDefeatedLogic` sets the `KO_POINTER` flag and the area music on its first iteration; `InitBulldozer`
+  points at `BossTank_KO`, so killing the Bulldozer also marks the Tank as defeated. `KillActor` plays SFX 16h.
+- **Colours:** `SetSprPal` recolours slots 2 and 0Dh for every `ActorSprColors3` actor. `export-guard-palettes.mjs` skipped rooms
+  without `SprGuard`, and only guards were recoloured. Fix: all rooms exported; `sheetFor` also for Big Boss and prisoners.
+- **Rotor:** `AnimationCnt` is its own 0-1-2 counter, not `ANIM_CNT` mod 3.

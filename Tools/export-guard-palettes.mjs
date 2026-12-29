@@ -99,12 +99,12 @@ const rooms = {};
 const counts = {};
 for (let r = 0; r < roomSet.length; r++) {
   const ss = roomSet[r];
-  if (!guardBearing[ss]) continue;                 // no guard in this room's spriteset
   const slots = palSlots(palLabels[ss]);
   const u = rgb(slots[UNIFORM_SLOT]);
   const f = rgb(slots[FACE_SLOT]);
-  if (!u && !f) continue;                           // palette doesn't recolour the guard
-  rooms[r] = { u, f };
+  if (!u && !f) continue;                           // palette doesn't set these slots
+  rooms[r] = { u, f };                              // every room: Big Boss and the prisoners use the same slots
+  if (!guardBearing[ss]) continue;                  // the fallback is the most common GUARD palette
   const key = `${palLabels[ss]} u=${u} f=${f}`;
   counts[key] = (counts[key] || 0) + 1;
 }
@@ -116,6 +116,6 @@ const fallback = rooms[Object.keys(rooms).find((r) =>
 
 const outPath = path.join(root, 'web', 'assets', 'guard-palettes.json');
 fs.writeFileSync(outPath, JSON.stringify({ fallback, rooms }) + '\n');
-console.log('guard-palettes.json:', Object.keys(rooms).length, 'guard rooms;',
+console.log('guard-palettes.json:', Object.keys(rooms).length, 'rooms;',
   Object.keys(counts).length, 'distinct palettes');
 for (const [k, n] of Object.entries(counts).sort((a, b) => b[1] - a[1])) console.log(`  ${n.toString().padStart(3)}  ${k}`);

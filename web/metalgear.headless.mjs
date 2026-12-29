@@ -85,7 +85,19 @@ const test = `
   iter2(bigBossTick, 12);
   __check('he fires a STRAIGHT axis bullet across the room (|vy|=2.5, vx=drift)',
     bullets.length>0 && Math.abs(bullets[0].vy)===2.5 && Math.abs(bullets[0].vx) <= 0.125, 'n='+bullets.length);
-  bigBoss.life=0; iter2(bigBossTick, 1);
+  // Measured in the video of the original (top corridor, crate X 0xB0): five steps out, five iterations facing the
+  // room, the shot with the first step back, five steps back to the same crate.
+  { buildBigBoss(119); Object.assign(bigBoss, { x: 176, status: 1, wait: 1 }); snake.x=196; snake.y=140; bullets.length=0; const seq=[]; let shot='';
+    for (let k=0;k<16;k++) { iter2(bigBossTick, 1); seq.push(bigBoss.sprite.split('-')[0][0]+bigBoss.x); if (!shot && bullets.length) shot=bigBoss.x+':'+bullets[0].x+','+bullets[0].y; }
+    __check('BigBossShowUp/BB_Shoot/BigBossCover as in the original', seq.join(' ')==='r180 r184 r188 r192 r196 d196 d196 d196 d196 d196 d192 l188 l184 l180 l176 d176', seq.join(' '));
+    __check('...the bullet starts where he stood: (196, 56-16)', shot==='192:196,40', shot); }
+  // He must never leave the track or stop moving on: 40 runs with Snake wandering through the room.
+  { let bad='', far=0; for (let r=0;r<40&&!bad;r++) { buildBigBoss(119); bigBoss.status=1; bigBoss.wait=3; let still=0, last='', tx=100, ty=112; snake.x=200; snake.y=112;
+      for (let k=0;k<1500;k++) { if (k%60===0) { tx=24+((Math.random()*45)|0)*4; ty=56+((Math.random()*29)|0)*4; } snake.x+=Math.sign(tx-snake.x)*2; snake.y+=Math.sign(ty-snake.y)*2; snake.life=24; snake.invulnTimer=60;
+        bullets.length=0; iter2(bigBossTick, 1); const b=bigBoss, on=((b.y===56||b.y===168)&&b.x>=24&&b.x<=200)||((b.x===24||b.x===200)&&b.y>=56&&b.y<=(b.status>2?172:168));   // stepping down from crate 0x98: 152 + 5*4
+        const at=b.x+','+b.y; still=at===last?still+1:0; last=at; far=Math.max(far,still); if (!on) bad='off the track at '+at; if (still>60) bad='stuck at '+at+' status '+b.status; } }
+    __check('Big Boss stays on his track and never gets stuck', !bad, bad||('longest wait '+far)); }
+  buildBigBoss(119); bigBoss.life=0; iter2(bigBossTick, 1);
   __check('his death opens the ESCAPE door and latches',
     bigBossDead===true && openBigBossDoor===true && bigBoss===null);
   __check('DoorOpenArray+6Ah: the ladders door 107 is permanently open', openedDoorIds.has(107));

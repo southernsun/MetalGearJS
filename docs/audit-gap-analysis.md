@@ -277,6 +277,14 @@ timer was the wrong one. **Rule:** a ratio between two values proves nothing abo
   start and the single sign are in the `.asm`, but the tests asserted the port: a sign per guard (#57, #110), and
   a red alert on touching a camera. **Rule:** `render.headless` now records where a blit really lands, and a
   "known divergence" in any doc needs a row in the index.
+- **Boss fights (0.13.1).** Found with the same video. Big Boss: a registered divergence hid a port bug. We blamed the ROM
+  for getting stuck, but the port had stored the facing in the movement direction; the row stopped anyone from looking
+  again. Bulldozer: the tests set `phase` and `timer` by hand and never compared a position, and the explosion offset had
+  no assertion. Bullets, KO flag and shot explosions: the old checks asserted the port's own values (speed per tick, flag
+  at the end). Now: `hindd`, `midbosses`, `metalgear` and `render.headless.mjs` assert positions measured in the video.
+  Colours: the guards got their room palette, but the two other sheets baked with the same stand-in green did not, and no
+  test looked at colours. `render.headless` now checks the palette of both.
+  Before registering a divergence that "fixes" the ROM, simulate the ROM code literally first.
 - **Door speed (0.13.0).** #105 took the number of lines from `EraseDoorDat` and used it as ticks: failure mode 5
   again, and `doors.headless` asserted that same number. The sweep for this mode covered actor timers, not doors.
   Guards turned on arrival instead of one pixel past the point (`ChkReachPoint`): #39 read what happens at a path

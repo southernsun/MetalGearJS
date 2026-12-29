@@ -1267,3 +1267,22 @@ In room 36 the bottom camera's pause tops out ~2 s (127 iters) instead of ~4 s; 
 - **Walking out:** `ChkTileCollision` -> `CoordToBuffTile` works on bytes, so past the left/right edge it reads the other end of
   the row; the buffer below the map is empty. Fix: `chaserBlocked`.
 - Not a kill: `NumRespawnGuards` stays the same.
+
+---
+
+# Batch 12 (2026-12-29): the main file, routine by routine (0.13.6 - 0.13.12)
+
+Question behind it: why did simple things still differ (#152)? Because `Banks0123.asm` holds the shared enemy rules and was in no
+coverage number. It was read next to `web/game.js`; every range now has a status in `docs/rom-coverage.md`.
+
+| Issue | What the original does | Version |
+| --- | --- | --- |
+| #153, #154 | a guard's type decides everything; the alarm changes the type for good | 0.13.6 |
+| #155, #156, #159 | who can be punched, who drops something, guards after the alarm | 0.13.7 |
+| #157, #158, #160 | who a shot hurts, cameras, the floor switch | 0.13.8 |
+| #161 | missile and Snake, wind on the roof, second punch | 0.13.9 |
+| #162 | Metal Gear explodes in steps | 0.13.10 |
+| #163 | pause picture and sound, whistle of the shells | 0.13.11 |
+| #164 | areas and bosses that end the alarm | 0.13.12 |
+
+Left: the ranges marked `not-compared` (menu and HUD drawing, sprite tables, title and demo, fading).

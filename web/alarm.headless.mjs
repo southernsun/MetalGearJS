@@ -474,6 +474,20 @@ const test = `
   __check('#128 an id-22 room sends JETPACK troopers, not foot soldiers',
     r40.jets === 3 && r40.guards === 0, 'jets=' + r40.jets + ' guards=' + r40.guards);
 
+  // ===== SetAreaMusic2-5: which rooms end the alarm at the door, with and without the transmitter (#164) =====
+  {
+    for (const n of [2, 9, 28, 54, 64, 93]) if (!rooms.get(n)) rooms.set(n, { img: null, collision: null });
+    const enter = (n, on, bug) => { reset(1); transmiTaken = bug; alertMode = on; roomAlert = on ? 1 : -1; alertRespawnTimer = on ? 0x28 : 0; numRespawnGuards = on ? 5 : 0; setRoom(n); const r = alertMode; transmiTaken = false; return r; };
+    __check('#164 a red alarm goes on in rooms 2 and 28', enter(2, true, false) && enter(28, true, false));
+    __check('#164 it ends in the basement (54), the desert (64), the courtyard (9) and building 3 (93)', [54, 64, 9, 93].every((n) => !enter(n, true, false)));
+    __check('#164 the transmitter switches it on in room 2, off in 54, 64 and 9', enter(2, false, true) && [54, 64, 9].every((n) => !enter(n, true, true)));
+    reset(150); currentRoom = 150; alertMode = true; roomAlert = 1; alertRespawnTimer = 0x28; numRespawnGuards = 5;
+    guards = [makeGuard({ x: 40, y: 40, path: [[40, 40]] })]; guards[0].silencer = true; guard = guards[0]; killGuard(guard);
+    __check('#164 the last of the four guards of room 150 ends it', !alertMode && roomItems[0] && roomItems[0].id === 8);
+    reset(20); currentRoom = 20; alertMode = true; roomAlert = 1; alertRespawnTimer = 0x28; numRespawnGuards = 5; buildBoss(20); mgkDead = false; buildBoss(20); boss.life = 0; bossTick();
+    __check('#164 so does beating a boss', !alertMode && mgkDead); mgkDead = false; boss = null;
+  }
+
   // ===== ChkAlarmEnd2's room rules (#128) =====
   // Rooms >= 188 (except 216) stop the alarm once respawning is off.
   reset(190); currentRoom = 190; guards = [makeGuard({ x: 40, y: 40, path: [[40,40]] })];

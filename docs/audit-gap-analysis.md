@@ -34,6 +34,9 @@ label count and how many are uncited. It is deliberately *not scored* — much o
 genuinely out of scope (VDP/VRAM plumbing, bank switching, MSX hardware) and inventing a
 denominator would over- or under-claim. The point is that the number is visible instead of absent.
 
+**Since 0.13.12:** the section is replaced by a status per line range (`mainBank` in `coverage-map.json`), after the whole class had
+hidden the guard types as well (#153). `not-compared` is the work that is left.
+
 ### The sub-class that actually bites: `Erase*` / `Remove*` / `Rest*`
 
 The port is a **full-redraw canvas renderer**; the ROM is a **dirty-rectangle VRAM renderer**. So
@@ -399,6 +402,9 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
 - **Pause and shell whistle (#163).** Both stood in `sound-audit-notes.md` as gaps, without an issue and without a row in the
   divergence index: a third list nobody goes through. The two were compared again by listing every `SetSoundEntry` in the
   original; no other sound is missing. Check: `render` (pause), and the list in that document has no open rows left.
+- **Areas that end the alarm (#164).** `SetAreaMusic5` writes AlertMode. By its name it is a music routine, and only its music
+  half and its transmitter half had been ported; the branch that writes 0 was described in our own comment as "exempts".
+  `capture` even asserted an alarm in room 164, where the original ends it. Check: `alarm` walks rooms of each kind.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

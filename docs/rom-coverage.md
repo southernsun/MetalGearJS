@@ -44,17 +44,53 @@ Honesty notes:
 | Ending, checkpoints, save/load + passwords | 4 | 64 | 4 | 0 | 68 | 94% | 97% |
 | **Overall (gameplay)** | | **1327** | **128** | **0** | **1455** | **91%** | **96%** |
 
-## Main-bank blind spot (not scored)
+## The main file, `Banks0123.asm`
 
-`Banks0123.asm` (13784 lines, 877 routine labels) belongs to no
-component above, so **none of it is in the table**. Of its labels,
-**420 are cited somewhere in `web/game.js` and 457 are never mentioned.**
+877 routines, not part of the table above (some also appear there): **134 machine**, **513 compared**, **131 assets**, **99 not-compared**.
 
-Much of the bank is genuinely out of scope (VDP/VRAM plumbing, bank switching, MSX
-hardware), so this is a *watch list*, not a backlog. It is printed because a routine
-living here rather than in a per-actor `logic/` file is invisible to every number above —
-the gap that hid the destroyed power switch (`ErasePowerSw`, issue #132). See
-[`audit-gap-analysis.md`](audit-gap-analysis.md).
+- `compared`: read next to `web/game.js` in the 2026-12 sweep. It says somebody looked, not that no mistake is left.
+- `assets`: decoding and drawing whose result is exported and checked by `Tools/`.
+- `machine`: video chip, memory banks, keyboard. No counterpart needed.
+- `not-compared`: the work that is left.
+
+| Lines | What | Routines | Status |
+| --- | --- | ---: | --- |
+| 1-734 | jump table, memory banks, start-up, interrupt | 87 | machine |
+| 735-1080 | sound start, neighbour rooms, map zones, isolated rooms, door defaults | 25 | compared |
+| 1081-1269 | damage, shape and cursor tables, inventory pointers | 15 | compared |
+| 1270-1547 | door records, wall tiles, Metal Gear tiles | 12 | assets |
+| 1548-1775 | area music, areas that end the alarm, incoming calls | 16 | compared |
+| 1776-1823 | tile backgrounds | 3 | assets |
+| 1824-1924 | using up items | 4 | compared |
+| 1925-2378 | weapon and equipment screens, HUD boxes: drawing | 23 | not-compared |
+| 2379-2496 | radio people per room | 7 | compared |
+| 2497-2914 | loading tilesets, sprites and other graphics | 25 | assets |
+| 2915-2936 | sprite palettes | 1 | not-compared |
+| 2937-2988 | room palettes: dark rooms, goggles | 6 | compared |
+| 2989-3461 | colour tables, graphics loading, logo, room drawing | 31 | assets |
+| 3462-4433 | video memory, screen on/off, lines, copies | 42 | machine |
+| 4434-5273 | tile and font decoding | 48 | assets |
+| 5274-5404 | text decoding (dictionary) | 12 | assets |
+| 5405-5652 | Snake sprite tables: attributes, colours, patterns | 19 | not-compared |
+| 5653-5857 | laser rooms | 8 | compared |
+| 5858-6087 | copying enemy sprites to the screen | 13 | not-compared |
+| 6088-6773 | actors: set-up, reinforcements, end of the alarm, guard types | 29 | compared |
+| 6774-7797 | patrol paths, waiting, speeds, sentinels, counting actors, aiming | 63 | compared |
+| 7798-8396 | text windows | 41 | compared |
+| 8397-10057 | Snake: control, punching, water, ladders, wind, room exits, rank, animation, grenade sight | 109 | compared |
+| 10058-10329 | title, demo and start of the game | 21 | not-compared |
+| 10330-10475 | playing, pause, game over | 8 | compared |
+| 10476-10616 | pause keys, ending and exit | 6 | compared |
+| 10617-10674 | any key to start | 2 | not-compared |
+| 10675-11354 | radio | 43 | compared |
+| 11355-11502 | weapon menu | 10 | compared |
+| 11503-11638 | screen redraw after a menu, menu arrow | 11 | not-compared |
+| 11639-11759 | fading out | 9 | not-compared |
+| 11760-12344 | new game, entering a room, game modes | 37 | compared |
+| 12345-12401 | sprite refresh | 5 | machine |
+| 12402-12611 | telescope | 14 | compared |
+| 12612-13340 | enemy loop, stun, punch kills, leaving, removal, drops, death | 45 | compared |
+| 13341-13784 | explosions, bosses, Metal Gear, power switch | 27 | compared |
 
 ## Offline tooling (not routine-counted)
 

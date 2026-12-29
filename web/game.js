@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.11';
+const APP_VERSION = '0.13.12';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -618,6 +618,7 @@ function setRoom(n) {
   // below replaces `dogs` with the new room's.
   numBasementDogs = dogs.reduce((c, d) => c + (d.basement && d.life > 0 ? 1 : 0), 0);
   currentRoom = n;
+  areaAlarm(n);
   if (gameState === 'play') chkSaveGameStatus(n);   // ChkSaveGameStatus: arm a checkpoint on the pair
   if (n === 111) switchOffMsx = true;               // ChkSwitchMsxOff: room 111 arms Big Boss's MSX order
   assets.room = r.img;
@@ -682,11 +683,21 @@ function setRoom(n) {
   radioPersons = (radiocallsData && radiocallsData[n]) || [];
   for (const p of radioPersons) if (p.autoTune) radioFreq = p.freq;
 
-  // SetAreaMusic4 (Banks0123.asm:1590): carrying the bugged transmitter re-raises the alert
-  // in every room outside RoomsNoAlert (and the elevators) — but SetAreaMusic5 (:1560-1567) first
-  // exempts MapZone 4 (the Building 1 basement) and MapZone >= 8 (the desert through building 3).
-  if (transmiTaken && n < 240 && !NO_ALERT_ROOMS.has(n) &&
-      mapZoneFor(n) !== 4 && mapZoneFor(n) < 8) raiseAlarm(n);
+}
+// SetAreaMusic2 to 5 (Banks0123.asm:1551-1604), at every room change (NextRoomLogic, before the actors are set up) and
+// after a boss: quiet areas switch the alarm OFF (C = 0), whoever carries the transmitter gets it switched ON everywhere else.
+const alarmFreeRoom = (n) => mapZoneFor(n) === 4 || mapZoneFor(n) >= 8 || NO_ALERT_ROOMS.has(n) || (n >= 64 && n < 69) || n >= 0xF0;
+function areaAlarm(n) {
+  if (alarmFreeRoom(n)) { if (alertMode) stopAlarm(); return; }
+  if (!transmiTaken) return;
+  const on = alertMode;
+  alertMode = true; alertRespawnTimer = 0x1E;
+  if (!on) playAlert();
+}
+// SetAreaMusic (:1548): beating a boss, the Arnolds, Coward Duck or the four guards of room 150 ends the alarm.
+function areaAlarmReset() {
+  if (alertMode) stopAlarm();
+  areaAlarm(currentRoom);
 }
 
 // ---- Room items (AddRoomItems, logic/addroomitems.asm) ---------------------------------------
@@ -2289,7 +2300,7 @@ function duckTick() {
     roomItems[0] = { id: 0x1D, x: 0x38, y: 0x70 }; // CARD8 pickup
     playBuf(assets.spawnBuf);
     duck = null;
-    stopBossMusic();
+    stopBossMusic(); areaAlarmReset();
     return;
   }
   d.anim = (d.anim + 1) & 0xff;
@@ -2698,7 +2709,7 @@ function midBossKill(b, i) {
     playBuf(assets.guardDeadBuf);                           // KillActor: SFX 0x16 for every actor
     // BossDefeatedLogic, first iteration: set the flag behind KO_POINTER and restore the area music.
     // InitBulldozer stores BossTank_KO there (bulldozer.asm:99, "(!?)"), so it marks the tank as dead.
-    if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; stopBossMusic(); }
+    if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; stopBossMusic(); areaAlarmReset(); }
     if (b.dying === 0) return;
   } else if (++b.dying < 0x10) return;
   midBosses.splice(i, 1);
@@ -2708,7 +2719,7 @@ function midBossKill(b, i) {
     roomItems[0] = { id: 0x1C, x: 0x30, y: 0x30 };          // CARD7 (DismissActor3)
     playBuf(assets.spawnBuf);
   }
-  if (!midBosses.length) stopBossMusic();                   // the area music returns
+  if (!midBosses.length) { stopBossMusic(); areaAlarmReset(); }   // the area music returns
 }
 
 // ---- Desert tank-shell barrage (shellspawner.asm; rooms 65/66) -----------------------------
@@ -2827,7 +2838,7 @@ function hindDTick() {
     // the 3-phase explosion (sprites 0x7F/0x80/0x81) before the wreck replaces it.
     // KillActor plays SFX 0x16, and the KO flag and the area music are set on the FIRST iteration:
     // leaving the room during the explosion does not bring him back.
-    if (h.dying == null) { h.dying = 0; hindDKO = true; playBuf(assets.guardDeadBuf); stopBossMusic(); }
+    if (h.dying == null) { h.dying = 0; hindDKO = true; playBuf(assets.guardDeadBuf); stopBossMusic(); areaAlarmReset(); }
     else if (++h.dying >= 0x10) hindD = null;               // RemoveHindD
     return;
   }
@@ -3120,7 +3131,7 @@ function bigBossTick() {
     playBuf(assets.guardDeadBuf);
     bigBossDead = true; openBigBossDoor = true;
     forceOpenDoor(107);                                   // DoorOpenArray+6Ah = 0: the ladders' door
-    bigBoss = null; stopBossMusic();
+    bigBoss = null; stopBossMusic(); areaAlarmReset();
     return;
   }
   b.anim = (b.anim + 1) & 0xff;
@@ -6813,7 +6824,7 @@ function bossTick() {
   if (b.life <= 0) {                          // KillActor -> DismissActor7/8: the dead latch
     if (b.kind === 'mgk') mgkDead = true; else sgDead = true;
     playBuf(assets.guardDeadBuf);             // enemy-dead SFX 0x16
-    stopBossMusic();
+    stopBossMusic(); areaAlarmReset();
     boss = null;
     return;
   }
@@ -7215,6 +7226,7 @@ function killGuard(g = guard) {
   // guards drops the SUPPRESSOR at (0x62, 0x24) — SpawnItem into slot 0.
   if (g.silencer && !guards.some((x) => x.silencer)) {
     roomItems[0] = { id: 8, x: 0x62, y: 0x24 };           // SUPRESSOR pickup
+    areaAlarmReset();                                     // RemoveActorDrop -> SetAreaMusic
     playBuf(assets.spawnBuf);                             // SFX 0x25 (SpawnItem)
   }
 }

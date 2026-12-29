@@ -118,9 +118,9 @@ With the fix, do all four:
 
 Known failure modes so far — check a new bug against these before assuming it is novel:
 
-- **Coverage denominator gaps.** `Banks0123.asm` is in no `coverage-map.json` component, so ~880
-  routines can never show as `todo`. A routine living there instead of in a per-actor `logic/` file
-  is invisible to every coverage number. (#132)
+- **Coverage denominator gaps.** `Banks0123.asm` is in no `coverage-map.json` component, so for a long
+  time its ~880 routines were in no number. Its status now stands per line range in the map's
+  `mainBank` (see `docs/rom-coverage.md`): update it when you compare a `not-compared` range. (#132, #153)
 - **Unregistered approximations.** An "approximated / documented divergence" comment that has no row
   in [`docs/faithfulness-divergences.md`](docs/faithfulness-divergences.md) is a bug that was talked
   out of being filed. The index is the only thing that forces a second look. (#131, #133)

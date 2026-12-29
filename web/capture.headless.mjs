@@ -162,7 +162,7 @@ const test = `
 
   // --- the bug (ChkAlarmEnd :6636 + SetAreaMusic4 :1590) ---
   alertMode = true; roomAlert = 168;
-  setRoom(164);                                // leaving the alert room would normally end it
+  setRoom(1);                                  // leaving the alert room would normally end it
   tick(2);
   __check('the alarm never ends while the transmitter is carried', alertMode === true);
   selectedItem = SELECTED_TRANSMITTER;

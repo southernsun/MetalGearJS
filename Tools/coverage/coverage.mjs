@@ -30,8 +30,9 @@ function parseLabels(relFile) {
   if (!fs.existsSync(path.join(romDir, relFile))) { warnings.push(`missing file: ${relFile}`); return { labels: [], lines: 0, missing: true }; }
   const rows = readRom(relFile).split(/\r?\n/);
   const labels = [];
-  rows.forEach((line) => { const m = LABEL_RE.exec(line); if (m) labels.push(m[1]); });
-  return { labels, lines: rows.length, missing: false };
+  const lineOf = {};
+  rows.forEach((line, i) => { const m = LABEL_RE.exec(line); if (m) { labels.push(m[1]); lineOf[m[1]] = i + 1; } });
+  return { labels, lineOf, lines: rows.length, missing: false };
 }
 
 function resolveStatus(comp, name, file, oos) {
@@ -77,7 +78,7 @@ function analyze(map) {
 
 function pct(n, d) { return d ? Math.round((100 * n) / d) : 0; }
 
-function render(results, tooling) {
+function render(results, tooling, mainBank) {
   const tot = { done: 0, partial: 0, todo: 0, oos: 0, inScope: 0, total: 0 };
   for (const r of results) {
     tot.done += r.counts.done; tot.partial += r.counts.partial; tot.todo += r.counts.todo;
@@ -109,31 +110,33 @@ function render(results, tooling) {
   L.push(`| **Overall (gameplay)** | | **${tot.done}** | **${tot.partial}** | **${tot.todo}** | **${tot.inScope}** | **${oPct}%** | **${oBlend}%** |`);
   L.push('');
 
-  // ---- the main-bank blind spot (see docs/audit-gap-analysis.md) --------------------------
-  // Banks0123.asm is the main bank and is in NO component's file list, so none of its ~880
-  // routines are in the denominator above. That is what let the destroyed power switch
-  // (ErasePowerSw/DrawDestroyPowSw, #132) sit unported behind a 92%-covered component: the
-  // per-actor file logic/actors/powerswitch.asm holds only the fade half of the actor.
-  // Reported here rather than scored, because a large part of the bank IS genuinely out of
-  // scope (VDP/VRAM plumbing, bank switching, MSX hardware) and inventing a denominator for
-  // it would over- or under-claim. The point is that the number is visible, not zero.
-  {
+  // ---- the main bank (see docs/audit-gap-analysis.md) ------------------------------------
+  // Banks0123.asm is no component's file, so for a long time its 877 routines were in no number at all: that hid the
+  // power switch wreck (#132) and the guard types (#153). Every line of it now lies in a range with a status.
+  if (mainBank) {
     const bank = parseLabels('Banks0123.asm');
     if (!bank.missing) {
-      const js = fs.readFileSync(path.join(REPO, 'web', 'game.js'), 'utf8');
-      const stem = (n) => n.replace(/[0-9_]+$/, '');
-      const uncited = bank.labels.filter((n) => !js.includes(n) && !js.includes(stem(n)));
-      L.push('## Main-bank blind spot (not scored)');
+      const R = mainBank.ranges, count = {};
+      const rows = R.map(([from, status, what], i) => {
+        const to = i + 1 < R.length ? R[i + 1][0] : bank.lines + 1;
+        if (to <= from) warnings.push(`mainBank: range at ${from} is out of order`);
+        const n = bank.labels.filter((l) => bank.lineOf[l] >= from && bank.lineOf[l] < to).length;
+        count[status] = (count[status] || 0) + n;
+        return `| ${from}-${to - 1} | ${what} | ${n} | ${status} |`;
+      });
+      if (R[0][0] !== 1) warnings.push('mainBank: the first range must start at line 1');
+      L.push('## The main file, `Banks0123.asm`');
       L.push('');
-      L.push(`\`Banks0123.asm\` (${bank.lines} lines, ${bank.labels.length} routine labels) belongs to no`);
-      L.push('component above, so **none of it is in the table**. Of its labels,');
-      L.push(`**${bank.labels.length - uncited.length} are cited somewhere in \`web/game.js\` and ${uncited.length} are never mentioned.**`);
+      L.push(`${bank.labels.length} routines, not part of the table above (some also appear there): ` + Object.keys(count).map((k) => `**${count[k]} ${k}**`).join(', ') + '.');
       L.push('');
-      L.push('Much of the bank is genuinely out of scope (VDP/VRAM plumbing, bank switching, MSX');
-      L.push('hardware), so this is a *watch list*, not a backlog. It is printed because a routine');
-      L.push("living here rather than in a per-actor `logic/` file is invisible to every number above —");
-      L.push('the gap that hid the destroyed power switch (`ErasePowerSw`, issue #132). See');
-      L.push('[`audit-gap-analysis.md`](audit-gap-analysis.md).');
+      L.push('- `compared`: read next to `web/game.js` in the 2026-12 sweep. It says somebody looked, not that no mistake is left.');
+      L.push('- `assets`: decoding and drawing whose result is exported and checked by `Tools/`.');
+      L.push('- `machine`: video chip, memory banks, keyboard. No counterpart needed.');
+      L.push('- `not-compared`: the work that is left.');
+      L.push('');
+      L.push('| Lines | What | Routines | Status |');
+      L.push('| --- | --- | ---: | --- |');
+      L.push(...rows);
       L.push('');
     }
   }
@@ -169,7 +172,7 @@ const map = JSON.parse(fs.readFileSync(MAP_PATH, 'utf8'));
 // rather than silently emitting an empty coverage doc.
 if (!fs.existsSync(romDir)) readRom('MetalGear.asm');
 const results = analyze(map);
-const doc = render(results, map.tooling) + '\n';
+const doc = render(results, map.tooling, map.mainBank) + '\n';
 
 const isCheck = process.argv.includes('--check');
 if (isCheck) {

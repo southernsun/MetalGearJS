@@ -19,6 +19,14 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.12 — 2026-12-29
+
+### Fixed
+- **The alarm ends** when you enter the basement of building 1, the desert, building 3 or one of the quiet rooms, and when a boss
+  is beaten. It used to follow you there. (#164)
+
+---
+
 ## 0.13.11 — 2026-12-29
 
 ### Fixed

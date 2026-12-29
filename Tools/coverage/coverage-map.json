@@ -2747,5 +2747,190 @@
       "status": "reimplemented in C# (ThemeOfTaraPlayer)",
       "notes": "PSG emulation + the music/SFX driver rebuilt offline to render punch/door/alert/dead WAVs. The driver internals are out-of-scope for the gameplay denominator; tracked qualitatively here."
     }
-  ]
+  ],
+  "mainBank": {
+    "_note": "Every routine of Banks0123.asm, by line range (first line of the range -> next range). compared = read line by line next to web/game.js in the 2026-12 sweep (#153-#164); assets = decoding or drawing whose RESULT is exported by Tools/ and checked there; machine = VDP, banks, keyboard, sound start: no counterpart needed; not-compared = nobody has read it next to the port yet.",
+    "ranges": [
+      [
+        1,
+        "machine",
+        "jump table, memory banks, start-up, interrupt"
+      ],
+      [
+        735,
+        "compared",
+        "sound start, neighbour rooms, map zones, isolated rooms, door defaults"
+      ],
+      [
+        1081,
+        "compared",
+        "damage, shape and cursor tables, inventory pointers"
+      ],
+      [
+        1270,
+        "assets",
+        "door records, wall tiles, Metal Gear tiles"
+      ],
+      [
+        1548,
+        "compared",
+        "area music, areas that end the alarm, incoming calls"
+      ],
+      [
+        1776,
+        "assets",
+        "tile backgrounds"
+      ],
+      [
+        1824,
+        "compared",
+        "using up items"
+      ],
+      [
+        1925,
+        "not-compared",
+        "weapon and equipment screens, HUD boxes: drawing"
+      ],
+      [
+        2379,
+        "compared",
+        "radio people per room"
+      ],
+      [
+        2497,
+        "assets",
+        "loading tilesets, sprites and other graphics"
+      ],
+      [
+        2915,
+        "not-compared",
+        "sprite palettes"
+      ],
+      [
+        2937,
+        "compared",
+        "room palettes: dark rooms, goggles"
+      ],
+      [
+        2989,
+        "assets",
+        "colour tables, graphics loading, logo, room drawing"
+      ],
+      [
+        3462,
+        "machine",
+        "video memory, screen on/off, lines, copies"
+      ],
+      [
+        4434,
+        "assets",
+        "tile and font decoding"
+      ],
+      [
+        5274,
+        "assets",
+        "text decoding (dictionary)"
+      ],
+      [
+        5405,
+        "not-compared",
+        "Snake sprite tables: attributes, colours, patterns"
+      ],
+      [
+        5653,
+        "compared",
+        "laser rooms"
+      ],
+      [
+        5858,
+        "not-compared",
+        "copying enemy sprites to the screen"
+      ],
+      [
+        6088,
+        "compared",
+        "actors: set-up, reinforcements, end of the alarm, guard types"
+      ],
+      [
+        6774,
+        "compared",
+        "patrol paths, waiting, speeds, sentinels, counting actors, aiming"
+      ],
+      [
+        7798,
+        "compared",
+        "text windows"
+      ],
+      [
+        8397,
+        "compared",
+        "Snake: control, punching, water, ladders, wind, room exits, rank, animation, grenade sight"
+      ],
+      [
+        10058,
+        "not-compared",
+        "title, demo and start of the game"
+      ],
+      [
+        10330,
+        "compared",
+        "playing, pause, game over"
+      ],
+      [
+        10476,
+        "compared",
+        "pause keys, ending and exit"
+      ],
+      [
+        10617,
+        "not-compared",
+        "any key to start"
+      ],
+      [
+        10675,
+        "compared",
+        "radio"
+      ],
+      [
+        11355,
+        "compared",
+        "weapon menu"
+      ],
+      [
+        11503,
+        "not-compared",
+        "screen redraw after a menu, menu arrow"
+      ],
+      [
+        11639,
+        "not-compared",
+        "fading out"
+      ],
+      [
+        11760,
+        "compared",
+        "new game, entering a room, game modes"
+      ],
+      [
+        12345,
+        "machine",
+        "sprite refresh"
+      ],
+      [
+        12402,
+        "compared",
+        "telescope"
+      ],
+      [
+        12612,
+        "compared",
+        "enemy loop, stun, punch kills, leaving, removal, drops, death"
+      ],
+      [
+        13341,
+        "compared",
+        "explosions, bosses, Metal Gear, power switch"
+      ]
+    ]
+  }
 }

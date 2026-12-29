@@ -385,6 +385,20 @@ S('mgkSheet', img('mgk')); S('mgkMeta', A('mgk.json'));
   S('boss', null);
 }
 
+// ---- #162 Metal Gear explodes: the sprites relative to (128,128), the room mask only while colour 15 is white ----
+S('pixelsOf', (i) => ({ cv: img(i.__tag + '-white'), c: { putImageData() {} }, data: { data: [] } }));
+S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash', 512, 192)); S('explosionSSheet', img('exS')); S('explosionBSheet', img('exB')); S('explosionBWSheet', img('exW'));
+{
+  const at = (cnt, wreck) => { const dd = scene(118, () => { S('mgAlive', false); S('mgDestroyed', !!wreck); S('mgBlast', cnt); });
+    return { ex: [...blits(dd, 'exS'), ...blits(dd, 'exB'), ...blits(dd, 'exW')].map((c) => [c.args[0].__tag, c.args[1] / 16, c.args[5], c.args[6]].join(' ')).join('|'),
+             mask: blits(dd, 'mgflash').map((c) => c.args[1] + ':' + c.args[5] + ',' + c.args[6]).join() }; };
+  let r = at(3); check('#162 step 3: two small explosions, no white', r.ex === 'exS 0 120 81|exS 0 128 113' && !r.mask, r.ex + ' / ' + r.mask);
+  r = at(12); check('#162 step 12: four pairs over a white room', r.ex === 'exS 2 120 81|exS 2 128 113|exS 1 112 97|exB 0 128 73' && r.mask === '0:0,0', r.ex + ' / ' + r.mask);
+  check('#162 ...and Snake is white with it', blits(draws, 'snake-white').length === 1 && !blits(draws, 'snake').length);
+  r = at(33, true); check('#162 step 33: no sprites, the mask without the body', !r.ex && r.mask === '256:0,0', r.ex + ' / ' + r.mask);
+  S('mgBlast', null); S('mgDestroyed', false);
+}
+
 let pass = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.extra ? '  [' + r.extra + ']' : ''));

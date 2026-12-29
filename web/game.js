@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.9';
+const APP_VERSION = '0.13.10';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -516,6 +516,7 @@ async function loadAssets() {
   explosionSSheet = await loadImage('assets/explosion-s.png').catch(() => null);
   mgImg = await loadImage('assets/metalgear.png').catch(() => null);
   mgBgImg = await loadImage('assets/metalgear-bg.png').catch(() => null);
+  mgFlashImg = await loadImage('assets/metalgear-flash.png').catch(() => { console.warn('metalgear-flash.png is missing: Metal Gear explodes without the white flashes'); return null; });
   tankSheet = await loadImage('assets/tank.png').catch(() => null);
   dozerSheet = await loadImage('assets/bulldozer.png').catch(() => null);
   arnoldSheet = await loadImage('assets/arnold.png').catch(() => null);
@@ -1811,7 +1812,7 @@ function recolourPixels(d, from, to) {
   for (let i = 0; i < d.length; i += 4)
     if (d[i + 3] && d[i] === from[0] && d[i + 1] === from[1] && d[i + 2] === from[2]) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; }
 }
-const pixelsOf = (img) => {
+let pixelsOf = (img) => {
   const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
   const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return { cv, c, data: c.getImageData(0, 0, cv.width, cv.height) };
 };
@@ -2906,7 +2907,8 @@ function drawBossExplosion(x, y, cnt) {
 // PlasticBombOrder bytes verbatim (damagetoenemy.asm:238-253), newest-first.
 const MG_BOMB_ORDER = [2, 2, 1, 2, 1, 2, 2, 1, 1, 2, 1, 1, 2, 1, 2, 2];  // stored last..first
 let mgAlive = false, mgDestroyed = false, mgBombBuffer = [];
-let mgImg = null, mgBgImg = null;
+let mgImg = null, mgBgImg = null, mgFlashImg = null;
+let mgBlast = null;                               // null, or ANIM_CNT of the dying Metal Gear (DestroyMetalG)
 // Weapons do nothing to these two (ID_METAL_GEAR and ID_ROLLING_BARREL, weapondamage.asm), but shots stop at them.
 const NO_WEAPON_DMG = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
 const ID_METAL_GEAR = 0x11, ID_ROLLING_BARREL = 0x0F;
@@ -2914,6 +2916,7 @@ const metalGear = { x: 0x80, y: 0x80, life: 2, dmgTable: NO_WEAPON_DMG, ...shotB
 let bigBoss = null, bigBossDead = false, bigBossSpeechDone = false;
 function buildMetalGear(n) {
   mgAlive = n === 118 && !mgDestroyed;
+  mgBlast = null;
   mgBombBuffer = [];
   applyMetalGearTiles();      // the body's tiles carry its collision (DrawTileBlkTimp)
 }
@@ -2931,23 +2934,69 @@ function chkMetalGearBomb(b) {
 // 0x53), and OPEN door 99 (118<->119: DoorOpenArray+62h=0 — open from now on, no push). `silent`
 // skips the unskippable EMERGENCY text 150 — used by the ?mgko dev shortcut. OpenBigBossDoor is kept
 // as the ChkBigBossDoor fallback.
+// It takes 35 iterations (mgBlastTick), in which Snake cannot move (PlayModeLogic skips PlayerControlLogic).
 function destroyMetalGear(silent) {
-  mgAlive = false; mgDestroyed = true;
-  for (const c of cameras) c.status = 2;         // both laser cameras die
-  cameras = [];
-  applyMetalGearTiles();                         // RemoveMetalGear: the wreck's tiles
-  playBuf(assets.bombExplosionBuf);
-  destructionOn = true;
-  destructTimer = 3000;                          // 0x3000 BCD = 3000 decimal units
-  openBigBossDoor = true;
-  forceOpenDoor(99);
-  stopAreaMusic(); startAreaMusic();             // SetAreaMusic6: Beyond Big Boss everywhere now
-  if (!silent) setText(150, 2);                  // ShowEmergencyText: "EMERGENCY!! ...ESCAPE QUICKLY!!"
+  if (silent) { cameras = []; for (mgBlast = 0; mgBlast != null;) mgBlastTick(true); return; }
+  mgAlive = false; mgBlast = 0;                  // KillActor: COLLISION_CFG 0, then DestroyMetalG
+  for (const c of cameras) c.life = 0;           // both laser cameras explode along with it
+  playBuf(assets.guardDeadBuf);                  // KillActor: SFX 0x16
+}
+function mgBlastTick(silent) {
+  if (mgBlast == null || (!silent && (tickCounter & 1) !== 0)) return;
+  switch (++mgBlast) {
+    case 1:                                      // BossDefeatedLogic, first iteration
+      mgAlive = false;
+      destructionOn = true;
+      destructTimer = 3000;                      // 0x3000 BCD = 3000 decimal units
+      forceOpenDoor(99);
+      stopAreaMusic(); startAreaMusic();         // SetAreaMusic6: Beyond Big Boss everywhere now
+      if (!silent) playBuf(assets.metalGearDeadBuf);   // SFX 0x53
+      break;
+    case 0x21: mgDestroyed = true; applyMetalGearTiles(); break;   // ClearMetalGear: the wreck's tiles
+    case 0x22: openBigBossDoor = true; break;
+    case 0x23:
+      mgBlast = null;
+      if (!silent) setText(150, 2);              // ShowEmergencyText: "EMERGENCY!! ...ESCAPE QUICKLY!!"
+  }
+}
+// DestroyMetalG sets palette entry 15 to white (ANIM_CNT bit 1 clear) or black, its normal colour. That entry is in the
+// room, Snake, the shots and the HUD icons. Colours 0 and 15 are both black, so the room needs the exported mask; in
+// the sheets colour 0 is transparent, so there every black pixel is colour 15.
+const mgWhite = () => mgBlast > 0 && (mgBlast & 2) === 0;
+const whiteSheets = new Map();
+function flash15(img) {
+  if (!mgWhite() || !img || !img.width) return img;
+  let cv = whiteSheets.get(img);
+  if (!cv) {
+    const q = pixelsOf(img);
+    recolourPixels(q.data.data, [0, 0, 0], [255, 255, 255]); q.c.putImageData(q.data, 0, 0);
+    whiteSheets.set(img, cv = q.cv);
+  }
+  return cv;
+}
+// ExplosionMG..ExplosionMG6 (data/actorspriteattr.asm:491-540): [sheet, frame, dx, dy] per 16x16 pair, relative to the
+// actor at (80h,80h). s = SprExplosionS (38h-4Ch), b = SprExplosionB (60h-6Ch), w = its white core (70h-7Ch).
+const MG_EXPLOSION = [
+  { until: 0x05, parts: [['s', 0, -8, -48], ['s', 0, 0, -16]] },
+  { until: 0x0A, parts: [['s', 1, -8, -48], ['s', 1, 0, -16], ['s', 0, -16, -32]] },
+  { until: 0x0F, parts: [['s', 2, -8, -48], ['s', 2, 0, -16], ['s', 1, -16, -32], ['b', 0, 0, -56]] },
+  { until: 0x14, parts: [['s', 2, -16, -32], ['b', 1, 0, -56], ['b', 0, -8, -32]] },
+  { until: 0x19, parts: [['w', 4, -8, -64], ['w', 5, 8, -64], ['w', 6, -8, -48], ['w', 7, 8, -48], ['b', 1, -8, -32]] },
+  { until: 0x21, parts: [['w', 4, -16, -40], ['w', 5, 0, -40], ['w', 6, -16, -24], ['w', 7, 0, -24]] },
+];
+function drawMgBlast() {
+  if (!mgBlast) return;
+  const e = MG_EXPLOSION.find((x) => mgBlast < x.until);
+  if (!e) return;                                // EmptySprColx6: the sprites are gone from 21h on
+  const sheets = { s: explosionSSheet, b: explosionBSheet, w: explosionBWSheet };
+  for (const [k, f, dx, dy] of e.parts)
+    if (sheets[k]) ctx.drawImage(sheets[k], f * 16, 0, 16, 16, metalGear.x + dx, metalGear.y + dy, 16, 16);
 }
 function drawMetalGear() {
   if (currentRoom !== 118) return;
   const img = mgDestroyed ? mgBgImg : mgImg;
   if (img) ctx.drawImage(img, 0x60, 0x20);   // ChkDrawMetalGear: DE = 6020h (X, Y)
+  if (mgWhite() && mgFlashImg) ctx.drawImage(mgFlashImg, mgDestroyed ? 256 : 0, 0, 256, 192, 0, 0, 256, 192);
 }
 // DrawTileBlkTimp writes the body INTO the room's tile map, so its collision IS the
 // tiles': these masks are CollTilesMetalGear applied to MetalGearTileMap/TileMap2 —
@@ -3491,6 +3540,7 @@ async function loadSounds() {
   if (!assets.tx55Buf)          assets.tx55Buf          = await decode('assets/tx55.wav');           // area music 2 (TX-55 Metal Gear)
   if (!assets.escapeBuf)        assets.escapeBuf        = await decode('assets/escape.wav');         // area music 4 / the countdown (Beyond Big Boss)
   if (!assets.foxhunterBuf)     assets.foxhunterBuf     = await decode('assets/foxhunter.wav');      // 0x41 Return of Fox Hunter (the ending music)
+  if (!assets.metalGearDeadBuf) assets.metalGearDeadBuf = await decode('assets/metalgear-destroyed.wav');  // SFX 0x53
   if (!assets.endingExplosionBuf) assets.endingExplosionBuf = await decode('assets/ending-explosion.wav'); // SFX 0x56 (ending explosion)
   if (!assets.shotgunBuf)       assets.shotgunBuf       = await decode('assets/shotgun.wav');        // SFX 0x0F
   if (!assets.pitfallBuf)       assets.pitfallBuf       = await decode('assets/pitfall.wav');        // SFX 7
@@ -8016,7 +8066,7 @@ function drawPlayerShots() {
     else key = 'missile-' + b.dir;
     const f = shotsMeta && shotsMeta.frames[key];
     if (f && shotsSheet) {
-      ctx.drawImage(shotsSheet, f.x, f.y, f.w, f.h, x - (f.w >> 1), y - (f.h >> 1), f.w, f.h);
+      ctx.drawImage(flash15(shotsSheet), f.x, f.y, f.w, f.h, x - (f.w >> 1), y - (f.h >> 1), f.w, f.h);
     } else {
       ctx.fillStyle = '#f8d030';
       ctx.fillRect(x - 2, y - 2, 4, 4);
@@ -8119,7 +8169,8 @@ function update() {
 
   // PlayerControlLogic: dispatch on the player's control mode (Banks0123.asm; CONTROL_* Enums.asm).
   // NORMAL (walk) and PUNCH are implemented here; ladder/water/box modes plug in as later branches.
-  switch (snake.controlMod) {
+  if (mgBlast != null) punchQueued = false;                 // Metal Gear is exploding: no player control
+  else switch (snake.controlMod) {
     case CONTROL_PUNCH:        punchControl(); break;     // PunchLogic
     case CONTROL_ELEVATOR:     elevatorControl(); break;  // ElevatorCtrl (elevator room)
     case CONTROL_PARACHUTE:    parachuteControl(); break; // ParachuteLogic (room 204)
@@ -8151,6 +8202,7 @@ function update() {
   bigBossTick();        // Big Boss (room 119)
   fakeMadnarTick();     // the room-189 trap
   destructTick();       // DecNukeTimer (the self-destruct countdown)
+  mgBlastTick();        // Metal Gear's destruction (room 118); DecNukeTimer runs before the enemies
   // Poison (GS_Playing, Banks0123.asm:12197-12206): `TickCounter & 3Fh == 0` -> DecrementLife 1,
   // i.e. 1 life every 0x40 ITERATIONS = 128 ticks here, hence mask 0x7F. Poison lives in the SAME
   // PlayModeLogic loop as the i-frame timer, at exactly 2x its interval (0x40 to 0x20 iterations).
@@ -9054,7 +9106,7 @@ function drawSnake() {
     const fw = a.frameWidth, fh = a.frameHeight;
     const dx = Math.round(snake.x - a.anchorX);
     const dy = Math.round(snake.y - a.anchorY);
-    ctx.drawImage(assets.sheet, f.x, f.y, fw, fh, dx, dy, fw, fh);
+    ctx.drawImage(flash15(assets.sheet), f.x, f.y, fw, fh, dx, dy, fw, fh);
   }
 }
 
@@ -9122,6 +9174,7 @@ function draw() {
     drawBoss,                                     // Machine Gun Kid (room 20)
     drawScorpions,                                // the desert wildlife
     drawElevRelief,                               // room 3's relief guard walking in
+    drawMgBlast,                                  // Metal Gear's explosions (room 118)
     drawBarrels,                                  // the rolling barrels
     drawJetpacks,                                 // the jetpack guards
     drawDogs,                                     // the dogs wing
@@ -9257,7 +9310,7 @@ function drawHudBox(x, y, w, h) {
 function drawHudIcon(kind, id, x, y) {
   if (!id || !hudIcons || !hudIconsAtlas || !hudIconsAtlas.icons) return;
   const ic = hudIconsAtlas.icons[kind + id];
-  if (ic) ctx.drawImage(hudIcons, ic.x, ic.y, ic.w, hudIconsAtlas.frameHeight, x, y, ic.w, hudIconsAtlas.frameHeight);
+  if (ic) ctx.drawImage(flash15(hudIcons), ic.x, ic.y, ic.w, hudIconsAtlas.frameHeight, x, y, ic.w, hudIconsAtlas.frameHeight);
 }
 
 // Format an ammo/amount the way Render3Numbers does (logic/hud.asm:291): three character cells, but the

@@ -208,6 +208,7 @@ internal static class Program
             // Metal Gear's body + the bare background that replaces it (room 118).
             ExportTileBlock(rr, data, 118, "MetalGearTileMap", Path.Combine(outDir, "metalgear.png"));
             ExportTileBlock(rr, data, 118, "MetalGearTileMap2", Path.Combine(outDir, "metalgear-bg.png"));
+            ExportFlashMask(rr, data, 118, 0x60, 0x20, new[] { "MetalGearTileMap", "MetalGearTileMap2" }, Path.Combine(outDir, "metalgear-flash.png"));
             return;
         }
 
@@ -1075,6 +1076,32 @@ internal static class Program
                 bmp.SetPixel(x, y, System.Drawing.Color.FromArgb(buffer[y * cols * 8 + x]));
         bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
         Console.WriteLine($"TileBlock: wrote {outPath} ({cols * 8}x{rows * 8} from {label})");
+    }
+
+    /// <summary>
+    /// DestroyMetalG (Banks0123.asm) flashes palette entry 15 between white and black. Colours 0 and 15 are both
+    /// black in this room, so the browser cannot tell them apart in the room picture: this mask holds the pixels of
+    /// colour 15 in white, the rest transparent. One 256x192 frame per tile block stamped at (x,y): body, wreck.
+    /// </summary>
+    private static void ExportFlashMask(Render.RoomRenderer renderer, GameData data, int room, int x, int y, string[] labels, string outPath)
+    {
+        var scene = renderer.BuildScene(room);
+        const int w = 256, h = 192;
+        using var bmp = new System.Drawing.Bitmap(w * labels.Length, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        int count = 0;
+        for (int f = 0; f < labels.Length; f++)
+        {
+            int[] grid = (int[])renderer.UnpackTileNumbers(room).Clone();
+            byte[] m = data.Asm.Bytes(labels[f]);
+            for (int r = 0; r < m[0]; r++)
+                for (int c = 0; c < m[1]; c++) grid[(y / 8 + r) * 32 + x / 8 + c] = m[2 + r * m[1] + c];
+            for (int py = 0; py < h && py / 8 * 32 < grid.Length; py++)
+                for (int px = 0; px < w; px++)
+                    if (scene.Tiles[grid[py / 8 * 32 + px / 8]].Get(px % 8, py % 8) == 15)
+                    { bmp.SetPixel(f * w + px, py, System.Drawing.Color.White); count++; }
+        }
+        bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
+        Console.WriteLine($"FlashMask: wrote {outPath} ({count} pixels of colour 15)");
     }
 
     /// <summary>

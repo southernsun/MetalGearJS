@@ -19,6 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.10 — 2026-12-29
+
+### Fixed
+- **Metal Gear explodes** instead of just disappearing: explosions over its body, the whole room flashing white, both cameras
+  blowing up, and its own sound. Snake stands still until the EMERGENCY text appears. (#162)
+- **Snake's colours** now use the exact colour levels of the rooms; his outline is pure black. (#162)
+
+---
+
 ## 0.13.9 — 2026-12-29
 
 ### Fixed

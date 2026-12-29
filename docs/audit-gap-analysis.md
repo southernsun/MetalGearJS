@@ -391,6 +391,11 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   The number was typed in by hand while `actorTouchDmg(id)` existed. Check: `lasers` reads the table and touches a real camera.
 - **Snake's control (#161).** Three conditions in `NormalCtrl` were ported from their comment ("too many shots", "pushed back by the
   air") instead of from what the code tests. Check: `roof` and `shots` drive `normalControl` with keys held.
+- **Metal Gear's explosion (#162).** `IdsKillLogic` sends every dead actor to one of eight routines. The tank, the bulldozer and the
+  Hind were compared with theirs, Metal Gear was not, because it "dies" in the bomb code and not in an actor of its own. The
+  test asserted the end state only. Check: `metalgear` steps through all 35 iterations, `render` asserts the sprites.
+  Along the way: Snake's sheet used colour levels read off a screenshot (`{6, 32, 72, 104, ...}`), so his black was (6,6,6) and did not
+  flash along. Check: `render` reads snake.png and allows only colours of the MSX2 scale.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

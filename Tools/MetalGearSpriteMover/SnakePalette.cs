@@ -24,8 +24,8 @@ namespace MetalGearSpriteMover
     /// </summary>
     public static class SnakePalette
     {
-        // MSX2 channel level (0-7) -> 8-bit value (matches docs/palettes.md).
-        private static readonly byte[] LevelTable = { 6, 32, 72, 104, 144, 176, 216, 247 };
+        // MSX2 channel level (0-7) -> 8-bit value: level * 255 / 7, the same as the rooms (RoomViewer Palette.cs).
+        private static readonly byte[] LevelTable = { 0, 36, 72, 109, 145, 182, 218, 255 };
 
         private static Color FromLevels(int r, int g, int b)
             => Color.FromRgb(LevelTable[r & 7], LevelTable[g & 7], LevelTable[b & 7]);

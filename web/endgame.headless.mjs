@@ -39,6 +39,7 @@ const test = `
   currentRoom=118; mgDestroyed=false; buildMetalGear(118); cameras=[];
   const PLAY = [...MG_BOMB_ORDER].reverse();
   for (const s of PLAY) chkMetalGearBomb({ x: s===1 ? 0x70 : 0x90, y: 0x70 });
+  iter2(mgBlastTick, 1);
   __check('Metal Gear death arms the 3000-unit self-destruct',
     destructionOn===true && destructTimer===3000);
 

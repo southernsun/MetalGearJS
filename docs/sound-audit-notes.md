@@ -63,7 +63,7 @@ print · pick up · spawn · rank up · rank down · logo move/stop · radio noi
 | Tank shell whistle (0x7145) | a shell falling from the sky | ❌ not exported (no whistle) |
 | Punch wall (0x6C32) | punching a solid (non-breakable) wall | ✅ exported (punch-wall.wav) + wired in ChkPunchColl (#108, 2026-06-29) |
 | Pause (0x8658) | pressing pause | ❌ not exported (pause is silent) |
-| Big Boss dies (0x8675) | Big Boss's death | reuses guard-dead.wav (stand-in) |
+| "Big Boss dies" (0x8675, SFX 53h) | Metal Gear destroyed (`BossDefeatedLogic`); Big Boss himself dies with SFX 16h like everybody | ✅ exported (metalgear-destroyed.wav, #162) |
 | Ending explosion (SFX 0x56) | the ending cinematic | reuses bomb-explosion.wav (stand-in) |
 
 To export any of these: `dotnet run --project Tools/ThemeOfTaraPlayer -- --export-sfx "<catalog name>" web/assets/<file>.wav` (music tracks take a trailing seconds arg).

@@ -79,6 +79,19 @@ check('#141 every referenced door image exists', files.every((f) => fs.existsSyn
   check('#127 ...on its 4452 decoded pixels', lit === 4452, 'lit=' + lit);
 }
 
+// ---- #162 Snake's colours are MSX2 levels, and the mask of colour 15 in Metal Gear's room is black in the room itself ----
+{
+  const s = png('snake.png'), L = [0, 1, 2, 3, 4, 5, 6, 7].map((v) => Math.floor(v * 255 / 7)), cols = new Set();
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const c = s.px(x, y); if (c) cols.add(c); }
+  const teal = [L[1], L[2], L[2]].join(), tan = [L[6], L[4], L[3]].join();
+  check('#162 snake.png: MSX2 levels only, outline pure black, SnakePal teal and tan', [...cols].every((c) => c.split(',').every((v) => L.includes(+v))) && [teal, tan, '0,0,0'].every((c) => cols.has(c)), [...cols].join(' | '));
+  const m = png('metalgear-flash.png'), room = png('rooms/118.png'), mg = png('metalgear.png'), bg = png('metalgear-bg.png'); let bad = 0; const n = [0, 0];
+  for (let f = 0; f < 2; f++) for (let y = 0; y < 192; y++) for (let x = 0; x < 256; x++) if (m.px(f * 256 + x, y)) {
+    const inside = x >= 96 && x < 160 && y >= 32 && y < 128; n[f]++;
+    if ((inside ? (f ? bg : mg).px(x - 96, y - 32) : room.px(x, y)) !== '0,0,0') bad++; }
+  check('#162 metalgear-flash.png covers only black pixels, 17859 in all, more with the body than without', !bad && n[0] + n[1] === 17859 && n[0] > n[1], n.join(' + ') + ', wrong ' + bad);
+}
+
 // ---- #144 floor items share the HUD icons ------------------------------------------------------------
 const ic = json('hud-icons.json').icons, hud = png('hud-icons.png');
 const WEAPON_XY = [0x6000, 0x6020, 0x6040, 0x6060, 0x6081, 0x6091, 0x60A1, 0x60B1];   // data/weapongfxxy.asm

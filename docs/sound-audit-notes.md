@@ -59,12 +59,12 @@ print · pick up · spawn · rank up · rank down · logo move/stop · radio noi
 
 | ROM SFX | event | status |
 |---|---|---|
-| Tank shell shot (0x6D1D) | desert barrage / tank cannon fires | reuses rocket.wav (stand-in) |
-| Tank shell whistle (0x7145) | a shell falling from the sky | ❌ not exported (no whistle) |
+| Tank shell shot (0x6D1D, SFX 13h) | the tank's cannon, and Snake's rocket launcher: one and the same sound | ✅ rocket.wav |
+| Tank shell whistle (0x7145) | a shell falling from the sky | ✅ shell-whistle.wav (SFX 0Bh, #163) |
 | Punch wall (0x6C32) | punching a solid (non-breakable) wall | ✅ exported (punch-wall.wav) + wired in ChkPunchColl (#108, 2026-06-29) |
-| Pause (0x8658) | pressing pause | ❌ not exported (pause is silent) |
+| Pause (0x8658) | pressing pause | ✅ pause.wav (SFX 4Dh, #163) |
 | "Big Boss dies" (0x8675, SFX 53h) | Metal Gear destroyed (`BossDefeatedLogic`); Big Boss himself dies with SFX 16h like everybody | ✅ exported (metalgear-destroyed.wav, #162) |
-| Ending explosion (SFX 0x56) | the ending cinematic | reuses bomb-explosion.wav (stand-in) |
+| Ending explosion (SFX 0x56) | the ending cinematic | ✅ ending-explosion.wav |
 
 To export any of these: `dotnet run --project Tools/ThemeOfTaraPlayer -- --export-sfx "<catalog name>" web/assets/<file>.wav` (music tracks take a trailing seconds arg).
 

@@ -396,6 +396,9 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   test asserted the end state only. Check: `metalgear` steps through all 35 iterations, `render` asserts the sprites.
   Along the way: Snake's sheet used colour levels read off a screenshot (`{6, 32, 72, 104, ...}`), so his black was (6,6,6) and did not
   flash along. Check: `render` reads snake.png and allows only colours of the MSX2 scale.
+- **Pause and shell whistle (#163).** Both stood in `sound-audit-notes.md` as gaps, without an issue and without a row in the
+  divergence index: a third list nobody goes through. The two were compared again by listing every `SetSoundEntry` in the
+  original; no other sound is missing. Check: `render` (pause), and the list in that document has no open rows left.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

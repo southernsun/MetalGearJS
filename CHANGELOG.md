@@ -19,6 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.11 — 2026-12-29
+
+### Fixed
+- **Pause** looks and sounds like the original: PAUSE on a black box in the middle, its own sound, and the music stops until you
+  go on. (#163)
+- **Falling tank shells** in the desert (rooms 65 and 66) are announced by their whistle. (#163)
+
+---
+
 ## 0.13.10 — 2026-12-29
 
 ### Fixed

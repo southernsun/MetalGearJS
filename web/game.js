@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.10';
+const APP_VERSION = '0.13.11';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -2727,7 +2727,7 @@ function shellSpawnerTick() {
   if (--s.wait > 0) return;
   if ((s.status & 1) === 0) {                                // status 0: the shot SFX, then arm
     s.status = 1; s.wait = 0x14;
-    playBuf(assets.rocketBuf);                               // SFX 0x0B (shell shot)
+    playBuf(assets.shellWhistleBuf);                         // SFX 0x0B: the whistle of the shell
     return;
   }
   s.status = 0; s.wait = 0x32;                               // status 1: drop a shell (SpawnTankShell2)
@@ -3540,6 +3540,8 @@ async function loadSounds() {
   if (!assets.tx55Buf)          assets.tx55Buf          = await decode('assets/tx55.wav');           // area music 2 (TX-55 Metal Gear)
   if (!assets.escapeBuf)        assets.escapeBuf        = await decode('assets/escape.wav');         // area music 4 / the countdown (Beyond Big Boss)
   if (!assets.foxhunterBuf)     assets.foxhunterBuf     = await decode('assets/foxhunter.wav');      // 0x41 Return of Fox Hunter (the ending music)
+  if (!assets.pauseBuf)         assets.pauseBuf         = await decode('assets/pause.wav');          // SFX 0x4D
+  if (!assets.shellWhistleBuf)  assets.shellWhistleBuf  = await decode('assets/shell-whistle.wav');  // SFX 0x0B
   if (!assets.metalGearDeadBuf) assets.metalGearDeadBuf = await decode('assets/metalgear-destroyed.wav');  // SFX 0x53
   if (!assets.endingExplosionBuf) assets.endingExplosionBuf = await decode('assets/ending-explosion.wav'); // SFX 0x56 (ending explosion)
   if (!assets.shotgunBuf)       assets.shotgunBuf       = await decode('assets/shotgun.wav');        // SFX 0x0F
@@ -3729,7 +3731,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     held.clear();
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
-  } else if (audioCtx && audioCtx.state === 'suspended') {
+  } else if (audioCtx && audioCtx.state === 'suspended' && !pauseMuted) {
     // Rejected only if the autoplay policy still blocks us (no gesture yet) — then the next
     // keypress unlocks it as before.
     audioCtx.resume().catch(() => {});
@@ -9558,6 +9560,21 @@ function loop(now) {
 }
 
 // Freeze the sim (keeps the last frame on screen) so the guard can be inspected.
+// SetPauseMode: SFX 0x4D takes over all three channels, and RestoreSoundData brings the music back where it was. So the
+// whole audio context is stopped, and the pause sound plays through a context of its own.
+let pauseMuted = false, pauseCtx = null;
+function pauseSound(on) {
+  pauseMuted = on;
+  if (!audioCtx) return;
+  if (!on) { audioCtx.resume().catch(() => {}); return; }
+  audioCtx.suspend().catch(() => {});
+  if (!assets.pauseBuf) return;
+  pauseCtx = pauseCtx || new (window.AudioContext || window.webkitAudioContext)();
+  const src = pauseCtx.createBufferSource();
+  src.buffer = assets.pauseBuf;
+  src.connect(pauseCtx.destination);
+  src.start();
+}
 function togglePause() {
   if (!running) return;              // nothing to pause before the game starts
   if (bugFormOpen) return;           // the bug-report form owns the pause flag while it's up — don't desync it
@@ -9567,20 +9584,17 @@ function togglePause() {
   paused = !paused;
   if (!paused) chkPasswords();        // ExitPauseMode: check a password/SAVE/LOAD typed while paused
   if (pauseBtn) pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  pauseSound(paused);
   if (paused) redrawStatic();
   else { last = 0; acc = 0; requestAnimationFrame(loop); }
 }
-// Redraw the held frame plus a PAUSED marker (used while paused, since loop() is stopped).
-function redrawStatic() { draw(); if (paused) paintHUD(); }
-function paintHUD() {
-  ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,.6)';
-  ctx.fillRect(0, VIEW_H - 11, VIEW_W, 11);
-  ctx.fillStyle = '#9ef0a0';
-  ctx.font = '8px monospace';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('PAUSED — ROOM ' + currentRoom, 3, VIEW_H - 5);   // room number: navigation aid (dev overlay)
-  ctx.restore();
+// Redraw the held frame plus PAUSE (used while paused, since loop() is stopped). PrintPause (Banks0123.asm:10379): a
+// black box of 28h x 8 at (6Ch,58h) with txtPause (word 586Ch = YYXX) on it, in the bitmap over the room.
+function redrawStatic() { draw(); if (paused) drawPause(); }
+function drawPause() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0x6C, 0x58, 0x28, 8);
+  drawText('PAUSE', 0x6C, 0x58);
 }
 
 // ---- Boot (the loop starts immediately; the first gesture unlocks audio) ----

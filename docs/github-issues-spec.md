@@ -1304,3 +1304,18 @@ Issue #166. Method and commands: [tools/z80-compare](tools/z80-compare.md).
 | Touch, punch | noted at the end of an iteration, handled by the enemy in the next |
 | Alarm | `SetAlertMode` per caller, `ChkAlarmEnd` counts one type, or all 16 places when the room has none |
 | Capture | `PutInPrison` keeps the direction; enemies go on during the scene |
+
+---
+
+# Batch 14 (2026-12-29): menus, exits and alarms beside the original (0.14.1)
+
+Issue #167.
+
+| Area | What the original does |
+| --- | --- |
+| `ControlHoldWait` | one byte for both menus and the radio; opening a screen does not set it |
+| `DrawBinocRoom` | its own iteration; `AddRoomItems`, `AddDoorsData` and `SetupEnemyRoom` (`ChkAlarmEnd`, `InitShooter`) for the shown room, also for Snake's own |
+| `RenderScreen` | empties the shot sprites, the grenade target too; `RenderPitfallP0` makes 40h into 3Fh |
+| `ChkDoorsActions` | a bomb in the first shot place, exploding, Snake not in the box |
+| Breaking a wall | `GAME_MODE_OPEN_DOOR` for 2 iterations |
+| `TextBoxExit` | runs too when F4 closes the radio during a text |

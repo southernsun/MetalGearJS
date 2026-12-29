@@ -122,10 +122,10 @@ const test = `
   {
     setText(1); textBox.cfg = 1; tickCounter = 0; const box = [];
     for (let i = 0; i < 24 && textBox.shown === 0; i++) { tick(); __calls.length = 0; drawTextWindow(); const c = __calls.find(c => c.m === 'fillRect'); box.push(c ? c.a.join() : '-'); }
-    __check('TW_Init draws nothing, then step 1 = 24x7 at (116,25)', box[0] === '-' && box[1] === '116,25,24,7', box.slice(0, 3).join(' | '));
+    __check('one more tick, TW_Init draws nothing, then step 1 = 24x7 at (116,25)', box.shift() === '-' && box[0] === '-' && box[1] === '116,25,24,7', box.slice(0, 3).join(' | '));
     __check('step 9 = 88x23 at (84,17)', box[9] === '84,17,88,23', box[9]);
     __check('step 18 is the full window, 160x41 at (48,8)', box[17] !== box[18] && box[18] === '48,8,160,41' && box[19] === box[18], box[18]);
-    __check('the first character comes on the first mask tick after that (24)', textBox.shown === 1 && box.length === 24, 'ticks='+box.length);
+    __check('the first character comes on the first mask tick after that (24)', textBox.shown === 1 && box.length === 23, 'ticks='+box.length);
     textBox = null; gameState = 'play'; setText(1); dismissText();
     __check('keys are ignored while the window grows', textBox !== null && textBox.page === 0 && !textBox.skipped);
     textBox = null; gameState = 'play';

@@ -117,7 +117,7 @@ const test = `
   // --- #107: ChkWaterTiles classifies the H tile (X-4) first; H shallow beats L deep ---
   reset(); currentRoom=70; snake.x=128; snake.y=100;            // room 70 is shallow-water tileset
   const wty=snake.y>>3, hcol=(snake.x-4)>>3, lcol=(snake.x+4)>>3, W=assets.collision.width;
-  const setT=(col,v)=>{ assets.collision.tiles[wty*W+col]=v; };
+  const setT=(col,v)=>{ assets.collision.tiles[wty*W+col]=v; invalidateCollision(); };
   setT(hcol,0x73); setT(lcol,0x75); snake.anim=ANIM_NORMAL; snake.invulnTimer=0; chkWater();
   __check('#107 H shallow + L deep -> SHALLOW (H wins, no deep drain)', snake.anim===ANIM_WATER);
   setT(hcol,0x00); setT(lcol,0x75); snake.invulnTimer=0; chkWater();

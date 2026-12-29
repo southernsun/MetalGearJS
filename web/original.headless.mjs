@@ -5,14 +5,14 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readGolden } from '../Tools/z80/golden.mjs';
 
-const PARTS = 6;
+const PARTS = 8;
 if (process.argv[2]) {
-  const { replay, randomKeys, checksum } = await import('../Tools/z80/compare.mjs'), part = +process.argv[2] - 1, out = [];
+  const { replay, keysOf } = await import('../Tools/z80/compare.mjs'), part = +process.argv[2] - 1, out = [];
   for (const [i, s] of readGolden().entries()) if (i % PARTS === part) {
     let at = -1, note = '';
-    s.keys = randomKeys(s.keySeed, s.n, { fire: 7, punch: s.odd ? 7 : 2 });
+    s.keys = keysOf(s);
     try { at = await replay(s, s.tick, s.rec); } catch (e) { note = e.stack.split('\n').slice(0, 2).join(' '); }
-    out.push([s.room, (s.room % 4) + 1, s.steps, at, note]);
+    out.push([s.room, s.run + (s.mode ? ' --' + s.mode : ''), s.steps, at, note]);
   }
   process.send(out);
 } else {
@@ -23,8 +23,8 @@ if (process.argv[2]) {
   })));
   const all = parts.flatMap((p) => p || []).sort((a, b) => a[0] - b[0]);
   for (const [room, seed, steps, at, note] of all)
-    console.log((at === 0 ? 'PASS' : 'FAIL') + ` room ${room} plays like the original for ${steps} steps` + (at === 0 ? '' : `  [${note || 'differs at step ' + at + ': node Tools/z80/run.mjs --rooms ' + room + ' --seeds ' + seed}]`));
+    console.log((at === 0 ? 'PASS' : 'FAIL') + ` room ${room} seed ${seed} plays like the original for ${steps} steps` + (at === 0 ? '' : `  [${note || 'differs at step ' + at + ': node Tools/z80/run.mjs --rooms ' + room + ' --seeds ' + seed}]`));
   const good = all.filter((r) => r[3] === 0).length;
-  console.log(`original.headless: ${good}/${all.length} rooms the same`);
-  process.exit(good === 220 && parts.every(Boolean) ? 0 : 1);
+  console.log(`original.headless: ${good}/${all.length} scenes the same`);
+  process.exit(good === readGolden().length && parts.every(Boolean) ? 0 : 1);
 }

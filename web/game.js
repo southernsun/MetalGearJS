@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.14.1';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -86,6 +86,7 @@ const crossesEdge = (dir, x, y) =>
 // north, 33 south, 36 west, 36 east and 13 for the elevator, up to SetDoorOpen. (#105) One line per ITERATION =
 // 2 ticks (a video of the original: 28px of a south door in 54 frames), after one iteration of InitOpenDoor.
 const DOOR_OPEN_TICKS_BY_TYPE = { 1: 50, 2: 66, 3: 72, 4: 72, 5: 26 };
+const WALL_BREAK_TICKS = 2;   // a wall: InitOpenDoor and then RestoreSavedTiles, all at once
 const DOOR_INIT_TICKS = 2;    // InitOpenDoor: sets the counter and plays the SFX, erases nothing yet
 const DOOR_OPEN_TICKS = 50;   // fallback / drawDoors progress denominator
 
@@ -373,7 +374,8 @@ let autoReplyDone = false;    // AutoReplyDone (latches an auto-reply until the 
 let radioLedCnt = 0;          // RadioLedCnt (0-12 lit LED cells)
 let radioLedDelay = 0;        // RadioLedDelay (0x10 before the first LED, then 2 per LED)
 let replyPerson = null;       // ReplyRadioPerson — the matched radiocalls entry
-let radioHoldWait = 8;        // ControlHoldWait for frequency tuning (8 then 2)
+let controlHoldWait = 0;      // ControlHoldWait: one byte for the radio and both menus, never set when they open
+const holdWait = () => (controlHoldWait = (controlHoldWait - 1) & 0xff) > 0;      // `dec (hl) / ret nz`
 let radioPersons = [];        // RadioPersonsDat: the current room's callers (UpdateRadio)
 let radiocallsData = null;    // radiocalls.json (idxRoomRadio flattened)
 let radioDirTrigger = null;   // latched left/right press for the next radio iteration
@@ -430,7 +432,6 @@ let selectIdx = 1;            // SelectIdx — 1-based slot on the menu grid (we
 let menuEntries = [];         // the compacted owned entries, snapshotted on open (CompactWeapons /
                               // CompactEquipment run once per open; the ROM works off that in-RAM
                               // list — consuming the last of an item zeroes its slot, no recompact)
-let menuHoldWait = 8;         // ControlHoldWait — ticks until a held direction repeats
 let menuDirTrigger = null;    // ControlsTrigger: direction pressed this frame (latched for menuTick)
 let menuFireTrigger = false;  // ControlsTrigger: Fire pressed this frame (latched for menuTick)
 let deadTimer = 0;            // counts down in the dead state (DeadTimer)
@@ -630,6 +631,7 @@ function setRoom(n) {
   assets.roomGoggles = r.goggles || null;
   assets.roomDark = r.dark || null;
   assets.collision = r.collision;
+  openBigBossDoor = false;                          // InitRoom2 (Banks0123.asm:11884)
   buildDoors(n);
   buildGuard(n);
   buildRoomItems(n);
@@ -659,14 +661,7 @@ function setRoom(n) {
   // InitShooter (rooms 88/90/91): the ambush shooters set the alarm directly (AlertMode=1 +
   // AlertRespawnTimer word 0x0A80 -> timer 0x80, budget 0x0A) WITHOUT transforming the shooters —
   // they run ShooterLogic until they self-transform. (Room 206's shooters do NOT raise the alarm.)
-  if ([88, 90, 91].includes(n) && actorsData && actorsData[n] &&
-      actorsData[n].guards.some((g) => g.shooter)) {
-    if (!alertMode) {
-      alertMode = true; redAlertFlag = devForceRed || redAlertBit(n); redAlertMusic = devForceRed; roomAlert = n;
-      playAlert();
-    }
-    alertRespawnTimer = 0x80; numRespawnGuards = 0x0A;        // InitShooter's 0x0A80, also when the alarm was on already
-  }
+  shooterAlarm(n);
   chkLorryMov(n);           // the moving-lorry ride (GameMode 5)
   chkMadnarMoved(n);
   // Actor init that reads the PLAYER's position must wait until the caller has placed Snake at the
@@ -707,7 +702,7 @@ function areaAlarm(n) {
 // SetAreaMusic (:1548): beating a boss, the Arnolds, Coward Duck or the four guards of room 150 ends the alarm.
 function areaAlarmReset() {
   if (alertMode) stopAlarm();
-  areaAlarm(currentRoom);
+  if (!binocPeeking) areaAlarm(currentRoom);
 }
 
 // ---- EnemyList: 16 places, 22 sprites -------------------------------------------------------
@@ -718,7 +713,7 @@ let extraActors = [];            // actors that take a place but are no object h
 const REMOVED_LATER = new Set([0x04, 0x05, 0x1E, 0x30]);      // GuardLogic / SentinelLogic: REMOVE_GUARD -> RemoveActor_
 const EXTRA_ALIVE = {
   0x01: () => roofBridges.length > 0, 0x03: () => helpmeActive, 0x11: () => mgAlive, 0x1D: () => !!dogSpawner, 0x23: () => lasers.length > 0,
-  0x27: () => !!shellSpawner, 0x28: () => !!elevSpawner, 0x2E: () => !!desertSecurity, 0x40: () => !alertMode,
+  0x27: () => !!shellSpawner, 0x28: () => !!elevSpawner, 0x2E: () => !!desertSecurity,
 };
 const roomActorLists = () => [guards, elevGuards, cameras, mines, gasClouds, barrels, jetpacks, dogs, scorpions, bullets, laserShots,
   boomerangs, prisoners, tankShells, pitfalls, midBosses, ftFlames, roofBridges || [], [powerSwitch, duck, hindD, boss, bigBoss, fakeMadnar].filter(Boolean),
@@ -741,6 +736,7 @@ function slotRoomActors(n) {     // SetupEnemyRoom: the room's own list, in orde
   for (const [id, x, y] of a.list) {
     const i = free.findIndex((o) => o.x === x && o.y === y);
     let o = i >= 0 ? free.splice(i, 1)[0] : EXTRA_ALIVE[id] && EXTRA_ALIVE[id]() ? { id, alive: EXTRA_ALIVE[id] } : null;
+    if (id === 0x40) { const e = o = { id, alive: () => !e.left }; }      // the sign of a sleeping guard
     if (!o && REMOVED_LATER.has(id)) { const e = o = { id, alive: () => !e.gone }; }        // he leaves in his first iteration
     if (!o) continue;                                   // DismissActor0 in his Init routine
     if (id === 0x23) {                                  // InitLaserRoom writes every beam into a place of its own
@@ -1150,10 +1146,12 @@ function setText(id, mode) {
   if (gameState === 'dead') return;
   const t = textsData ? textsData[id] : null;
   if (!t) { console.warn('No text', id); return; }
+  // While playing, an iteration takes two ticks: TW_Init comes after the second. The radio is light, one tick each.
+  const wait = gameState === 'radio' ? -1 : -2;
   textReturnState = gameState;
   gameState = 'text';
   textBox = { id, cfg: t.cfg, pages: t.pages, page: 0, shown: 0, wait: false, waitCnt: 0x60,
-              grow: -1, hold: 0, mode: mode || 0 };
+              grow: wait, hold: 0, mode: mode || 0 };
 }
 const pageChars = (t) => t.pages[t.page].reduce((n, l) => n + l.length, 0);
 const textCharAt = (t, i) => {              // i-th printable char of the current page
@@ -1181,6 +1179,7 @@ function closeText(t) {
       else if (t.id === 138) schneiderCaptured = true;
     }
     textBox = null; gameState = textReturnState;
+    if (gameState === 'play') redrawPitfalls();               // DrawOpenPitfalls, after the background is back
 }
 let jeniRocket = false, schneiderCaptured = false;   // JeniRocketF / SchneiderCaptured
 let switchOffMsx = false;   // SwitchOffMSXF — set on entering room 111 (ChkSwitchMsxOff); after this,
@@ -1192,7 +1191,7 @@ function updateTextBox() {
   // the next tick (TickInProgress) as it does while playing.
   const steps = textBoxEffect(t)[0];
   if (t.grow < steps) {                     // TW_Init, then TextBoxAppear: one window step per tick
-    if (++t.grow === steps) t.hold = 2;     // DrawTextBoxIn4 (finished), then TW_GetTextPage: a tick each
+    if (++t.grow === steps) t.hold = 1;     // DrawTextBoxIn4 (finished); then TW_GetTextPage takes a tick
     return;
   }
   if (t.closing) { if (--t.closing === 0) closeText(t); return; }
@@ -1312,6 +1311,16 @@ function buildPitfalls(n) {
 }
 
 // One iteration of the pitfall + help-me logic.
+// RenderPitfallP0: whenever the screen is drawn again a hole that is fully open (40h) becomes 3Fh, and so does its deadly part.
+function redrawPitfalls() { for (const p of pitfalls) if (p.size >= 0x40) p.size = 0x3F; }
+function shooterAlarm(n) {
+  if (![88, 90, 91].includes(n) || !actorsData || !actorsData[n] || !actorsData[n].guards.some((g) => g.shooter)) return;
+  if (!alertMode) {
+    alertMode = true; redAlertFlag = devForceRed || redAlertBit(n); redAlertMusic = devForceRed; roomAlert = n;
+    if (gameState !== 'binoculars') playAlert();
+  }
+  alertRespawnTimer = 0x80; numRespawnGuards = 0x0A;          // InitShooter's 0x0A80, also when the alarm was on already
+}
 function pitfallTick() {
   if (helpmeActive && extraHere(0x03) && --helpmeTimer <= 0) {
     helpmeTimer = 0xC0;                         // ChkSayHelpMe: re-cry delay
@@ -1480,7 +1489,7 @@ let desertSecurity = null, desertGuardTextShown = false;
 function buildDesertSecurity(n) {
   // InitDesertSecurity: an unconditional StopAlert on entering room 69 (clears the alert so the
   // uniform/"Come in" flow can run), then dismiss if Snake arrived from building 2 (room 73). (#97)
-  if (n === 69) stopAlarm();
+  if (n === 69) areaAlarmReset();                          // StopAlert ends in SetAreaMusic2: the transmitter starts it again
   desertSecurity = (n === 69 && previousRoom !== 73) ? { status: 0, timer: 0x10, doorStep: 0 } : null;
 }
 function desertSecurityTick() {
@@ -2425,6 +2434,8 @@ function buildMidBosses(n) {
                      phase: 0, timer: 0x30, dmgTable: DOZER_DMG,
                      ...shotBoxes(ID_BULLDOZER) });
     startBossMusic();
+  } else if (n === 71) {
+    areaAlarmReset();       // InitBulldozer -> DismissActor9 -> SetBulldozerKO -> SetAreaMusic: his empty room ends the alarm
   } else if (n === 83 && !card7Taken) {
     // ActorsRoom083: both at x 0x80 — the top row (y 0x2C) and the bottom row (0xB2).
     midBosses.push({ kind: 'arnold', x: 0x80, y: 0x2C, life: 0x28, anim: 0, status: 0,
@@ -3037,8 +3048,10 @@ const BB_SPEED = 4;                        // BigBossSetSpeed: SetWalkSpeedFast2
                                            // tick is 30Hz-gated, so this is the literal per-iteration step.
 const bbHoriz = (b) => b.y === 56 || b.y === 168;          // BBChkUpDownCorridors: in a horizontal corridor
 const bbCovered = (b) => bbHoriz(b) ? BB_COVER_X.includes(b.x) : BB_COVER_Y.includes(b.y);
-const bbNear = (b) => Math.abs(snake.x - b.x) <= 0x48 && Math.abs(snake.y - b.y) <= 0x48;  // BBChkPlayerNear
-const bbCanShoot = (b) => Math.abs(bbHoriz(b) ? snake.x - b.x : snake.y - b.y) <= 0x30;    // BBChkShoot
+// Byte arithmetic: a Snake at the far side of the room (more than 183 pixels away) wraps round and counts as near.
+const bbWithin = (d, r) => ((d + r) & 0xff) <= 2 * r;
+const bbNear = (b) => bbWithin(snake.x - b.x, 0x48) && bbWithin(snake.y - b.y, 0x48);      // BBChkPlayerNear
+const bbCanShoot = (b) => bbWithin(bbHoriz(b) ? snake.x - b.x : snake.y - b.y, 0x30);      // BBChkShoot
 const bbOpposite = (d) => ({ left: 'right', right: 'left', up: 'down', down: 'up' })[d];   // GetOppositeDir
 const bbRandWait = (b) => 1 + ((rndByte() ^ b.anim) & 0x1F);   // SetRandomWait1_20 (1..32)
 function bbAim(b) {                          // BBSetDirToPlayer: move ALONG the corridor toward Snake
@@ -4032,7 +4045,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (gameState === 'play') openRadio();
   else if (gameState === 'radio') closeRadio();
-  else if (gameState === 'text' && textReturnState === 'radio') { textBox = null; closeRadio(); }
+  else if (gameState === 'text' && textReturnState === 'radio') closeRadio();
 });
 
 // ---- Player control modes --------------------------------------------------
@@ -4195,6 +4208,7 @@ function blocked(x, y, dir, allowOff = false, probes = PROBES) {
 // The closed doorways are in it too (DrawDoors writes DoorClosedTiles), so a door stops him like any other tile;
 // that it OPENS is decided by where he stands (chkDoors), not by what he pushes against.
 let effSolid = null;          // Uint8Array, or null before the first build
+let effTiles = null;          // the tile numbers that go with it: a door that opened has tiles 1 (an exit), a closed one tiles 2
 let effSolidSrc = null;       // the collision object it was derived from (staleness guard)
 // Drop the derived map so the next read rebuilds it. Call this after mutating the ROOM's own solid
 // array in place — the staleness guard below only notices when the collision OBJECT is swapped
@@ -4207,11 +4221,15 @@ function rebuildCollision() {
   const c = assets.collision;
   if (!c || !c.solid) { effSolid = null; effSolidSrc = null; return; }
   effSolid = Uint8Array.from(c.solid);          // never mutate the room's own map (it is shared)
+  effTiles = c.tiles ? Array.from(c.tiles) : null;
   effSolidSrc = c;
   const stamp = (r, v) => {
     for (let ty = r.y >> 3; ty <= (r.y + r.h - 1) >> 3; ty++)
       for (let tx = r.x >> 3; tx <= (r.x + r.w - 1) >> 3; tx++)
-        if (tx >= 0 && ty >= 0 && tx < c.width && ty < c.height) effSolid[ty * c.width + tx] = v;
+        if (tx >= 0 && ty >= 0 && tx < c.width && ty < c.height) {
+          effSolid[ty * c.width + tx] = v;
+          if (effTiles) effTiles[ty * c.width + tx] = v ? 2 : 1;         // DoorClosedTiles / DoorOpenTiles
+        }
   };
   if (hindD && currentRoom === 50)              // ChkDrawHindD: his tiles are part of the room while he is there
     HIND_SOLID.forEach((row, ty) => { for (let k = 0; k < 16; k++) effSolid[ty * c.width + 8 + k] = +row[k]; });
@@ -4220,7 +4238,7 @@ function rebuildCollision() {
     if (wall) {
       // DrawWall: a CLOSED wall stamps its tile block, the free cells too (the edge of the wall of room 169). An OPEN (broken) one
       // stamps nothing — RestoreSavedTiles put the background back, and the background decides.
-      if (d.open || d.opening) continue;
+      if (d.open) continue;
       for (let ty = d.rect.y >> 3; ty <= (d.rect.y + d.rect.h - 1) >> 3; ty++)
         for (let tx = d.rect.x >> 3; tx <= (d.rect.x + d.rect.w - 1) >> 3; tx++) {
           if (tx < 0 || ty < 0 || tx >= c.width || ty >= c.height) continue;
@@ -4336,7 +4354,8 @@ const DEEP_WATER_ROOMS = new Set([105, 106, 211, 212]);
 function tileAt(tx, ty) {
   const c = assets.collision;
   if (!c || !c.tiles || tx < 0 || ty < 0 || tx >= c.width || ty >= c.height) return -1;
-  return c.tiles[ty * c.width + tx];
+  liveSolid();                                  // brings effTiles up to date
+  return effTiles[ty * c.width + tx];
 }
 const isLadder = (tx, ty) => tileAt(tx, ty) === 0x08;
 function isShallowWater(tx, ty) {
@@ -4364,7 +4383,8 @@ const ROOM_LOAD_SAME = 26, ROOM_LOAD_TILESET = [84, 60, 56, 34, 64, 62, 80];
 let roomLoadTicks = 0;
 function changeRoom(n) {
   const from = roomTileset(currentRoom);
-  setRoom(n);
+  nextRoomTick = 1;                      // NextRoomLogic is the next iteration's work
+  try { setRoom(n); } finally { nextRoomTick = 0; }
   roomLoadTicks = roomTileset(n) === from ? ROOM_LOAD_SAME : (ROOM_LOAD_TILESET[roomTileset(n)] || ROOM_LOAD_SAME);
 }
 const roomTileset = (n) => { const b = ROOM_TILESET_IDS[n >> 1] || 0; return (n & 1) ? (b & 0x0f) : (b >> 4); };
@@ -4501,9 +4521,9 @@ function openDoor(d) {
   if (d.type >= 7) playBuf(assets.wallBrokenBuf);
   else if (d.type >= 5) playElevatorDoor();
   else playDoor();
-  if (d.type === 6 || d.type >= 7) { d.open = true; keepDoorOpen(d); rebuildCollision(); return; }
+  if (d.type === 6) { d.open = true; keepDoorOpen(d); rebuildCollision(); return; }
   d.opening = true;
-  d.openTotal = DOOR_OPEN_TICKS_BY_TYPE[d.type] || DOOR_OPEN_TICKS;
+  d.openTotal = d.type >= 7 ? WALL_BREAK_TICKS : DOOR_OPEN_TICKS_BY_TYPE[d.type] || DOOR_OPEN_TICKS;
   d.openTimer = d.openTotal + DOOR_INIT_TICKS;
 }
 // GAME_MODE_OPEN_DOOR: the door he opens. (openTimer counts frames, an iteration is two.)
@@ -4521,7 +4541,7 @@ function chkDoors() {
   for (const d of activeDoors) {
     if (d.opening) continue;
     if (!d.open) {
-      if (canOpenDoor(d) || punchOpensDoor(d)) { openDoor(d); d.playerOpening = d.opening; return; }   // -> GAME_MODE_OPEN_DOOR (#105)
+      if (canOpenDoor(d) || bombOpensDoor(d) || punchOpensDoor(d)) { openDoor(d); d.playerOpening = d.opening; return; }   // -> GAME_MODE_OPEN_DOOR (#105)
       continue;
     }
     // ChkEnterDoor (enterdoor.asm:64-70): two "hidden" doors that are wired to room 204 in the
@@ -5566,12 +5586,13 @@ function openRadio() {
   radioCallFlag = 2;
   radioState = 1; radioCmd = 0; radioLedCnt = 0; radioLedDelay = 0;
   replyRequested = false; autoReplyDone = false; replyPerson = null;
-  radioHoldWait = 8; radioDirTrigger = null; radioUpTrigger = false;
+  radioDirTrigger = null; radioUpTrigger = false;
   playRadioNoise();
   roomLoadTicks = SCREEN_LOAD_RADIO;
 }
 // ExitRadio → RenderScreen: back to play.
 function closeRadio() {
+  if (gameState === 'text') closeText(textBox);      // TextBoxLogic: F4 while someone speaks closes the window too
   stopRadioNoise();
   startAreaMusic();                   // ExitRadio: RestoreSoundData brings the music back
   gameState = 'play';
@@ -5635,13 +5656,13 @@ function chgRadioFreq(trig) {
     // and the next contact needs its own SEND. (#76)
     autoReplyDone = false;
     replyRequested = false;
-    radioHoldWait = 8;
+    controlHoldWait = 8;
     dir = trig;
   } else {
     const h = currentDir();
     if (h !== 'left' && h !== 'right') return;
-    if (--radioHoldWait > 0) return;
-    radioHoldWait = 2;
+    if (holdWait()) return;
+    controlHoldWait = 2;
     dir = h;
   }
   const dec = (radioFreq >> 4) * 10 + (radioFreq & 15);      // BCD ± 1 with daa
@@ -5833,6 +5854,7 @@ const NO_ALERT_ROOMS = new Set([6, 9, 10, 20, 102, 103, 120, 173, 174, 175, 208,
 function stopAlarm() {
   alertMode = false; redAlertFlag = false; redAlertMusic = false; roomAlert = -1;
   alertRespawnTimer = 0; numRespawnGuards = 0;                 // disarm the reinforcements + budget
+  if (gameState === 'binoculars') return;                      // SetAreaMusic2 returns at once: the alarm music goes on
   stopAlert();                                                 // stop the alert music
   startAreaMusic();                                            // the area music returns
   // The guards are not touched: whoever was transformed stays an alarm guard until the room is left.
@@ -7281,7 +7303,8 @@ function chkTouchEnemies() {
     o.touched = false; o.punched = false;                      // `and 1Fh`: the marks of the previous iteration
     if (id === ID_PITFALL) {                                   // ChkPitfall / ChkTriggerPitfall
       const half = o.state === 'closed' ? 40 : o.size >> 1;
-      if (Math.abs(snake.y - o.y) >= half || Math.abs(snake.x - o.x) >= half) continue;
+      const mid = (v) => o.state === 'open' ? ((v - 31) & ~1) + half : v;     // RENDER_DX/DY (made even when open) + half the hole
+      if (Math.abs(snake.y - mid(o.y)) >= half || Math.abs(snake.x - mid(o.x)) >= half) continue;
       if (o.state === 'closed') { o.touched = true; continue; }
       snake.life = 0; enterDead(); return;                     // DecrementLife_B: no delay, no damage sound
     }
@@ -7798,22 +7821,19 @@ function explodeShot(b, medium) {
   if (gameState === 'play') chkAlertTrigger();         // explosions are loud
   // hitEnemies: the blast damages EVERY enemy whose body overlaps the box (the grenade and the bomb, #30).
   if (b.type === GRENADE_LAUNCHER) b.blast = true;
-  if (b.type === PLASTIC_BOMB) chkBombWalls(b);        // ChkBasementWall
 }
 
-// ChkBasementWall (logic/doors/opendoor.asm:332-348, the LOCK-16 dispatch entry): an
-// EXPLODING plastic bomb whose position sits in the wall's zone (ChkBombLocation — the
-// open area) opens it. The one lock-16 wall in the game's data: 166⇄167 (Ellen's cell).
-function chkBombWalls(b) {
-  for (const d of activeDoors) {
-    const lock = d.lock || 0;
-    if (d.open || d.opening || (lock !== 16 && lock !== 11)) continue;   // 11 = ChkDoorLorry (bomb only)
-    const t = doorTypes[String(d.type)];
-    if (!t) continue;
-    const dy = b.y - (d.y + t.openOffY), dx = b.x - (d.x + t.openOffX);
-    if (dy >= 0 && dy < t.openNY && dx >= 0 && dx < t.openNX) openDoor(d);
-  }
+// ChkBasementWall / ChkDoorLorry (logic/doors/opendoor.asm:165, :332), from ChkDoors: an EXPLODING plastic bomb whose position
+// sits in the open area opens it. They look at the first shot place only (PlayerShotsList).
+function bombOpensDoor(d) {
+  const lock = d.lock || 0, t = doorTypes[String(d.type)];
+  if ((lock !== 16 && lock !== 11) || !t || snake.anim === ANIM_BOX) return false;
+  const b = playerShots.find((s) => !s.slot && s.type === PLASTIC_BOMB && s.status === 2);
+  if (!b) return false;
+  const dy = fl8(b.y) - (d.y + t.openOffY), dx = fl8(b.x) - (d.x + t.openOffX);
+  return dy >= 0 && dy < t.openNY && dx >= 0 && dx < t.openNX;
 }
+const fl8 = (v) => Math.floor(v) & 0xff;
 
 // PlayerShotsLogic (weaponuse.asm:169) — per-type shot ticks in the shared pool.
 function updatePlayerShots() { movePlayerShots(); hitEnemies(); }      // for the tests; playIteration moves the enemies in between
@@ -8113,7 +8133,7 @@ function playIteration() {
     if (snake.life === 0) { enterDead(); return; }
   }
   // GAME_MODE_NEXT_ROOM: the other room is there in the next iteration.
-  if (pendingExit && gameState === 'play') { const [dir, to] = pendingExit; pendingExit = null; nextRoomTick = 1; transition(dir, to); nextRoomTick = 0; }
+  if (pendingExit && gameState === 'play') { const [dir, to] = pendingExit; pendingExit = null; transition(dir, to); }
   takePendingCheckpoint();   // snapshot once the entry position has settled (StoreGameStat)
 }
 // EnemiesLogic (Banks0123.asm:12612): the 16 places of EnemyList in order. Whoever gets a later place than the actor that
@@ -8130,7 +8150,12 @@ function enemiesLogic() {
   } finally { placeNow = -1; }
 }
 function runPlace() {
-  for (const e of extraActors) if (REMOVED_LATER.has(e.id) && e.slot === placeNow) e.gone = true;
+  for (const e of extraActors) {
+    if (e.slot !== placeNow) continue;
+    if (REMOVED_LATER.has(e.id)) e.gone = true;
+    // SnoringSymbolLogic: the sign goes in its own turn, when the alarm is on or the place before it is empty.
+    if (e.id === 0x40 && (alertMode || !roomActorLists().some((l) => l.some((a) => a.slot === placeNow - 1)))) e.left = true;
+  }
   updateGuard();        // the guards; before elevReliefTick, whose guards become normal ones in their own place
   bridgeTick();         // BridgeLogic
   mineTick();
@@ -8607,7 +8632,6 @@ function openMenu(mode) {
     for (let k = 0; k < slots; k++) if (!owned[k]) { empty = k + 1; break; }
     selectIdx = empty || 1;
   }
-  menuHoldWait = 8;
   menuDirTrigger = null; menuFireTrigger = false;
   roomLoadTicks = SCREEN_LOAD_MENU;
 }
@@ -8617,7 +8641,8 @@ function openMenu(mode) {
 const SCREEN_LOAD_MENU = 7, SCREEN_LOAD_RADIO = 14, SCREEN_LOAD_ROOM = 25;   // 6, 12 and 21 frames of 50 Hz
 function renderScreen() {
   playerShots.length = 0;
-  laserRoomCnt = 0;
+  laserRoomCnt = 0; targetSprite = false;           // SprShootsAtt is emptied too
+  redrawPitfalls();
   roomLoadTicks = SCREEN_LOAD_ROOM;
 }
 // Closing keeps the highlighted entry — it was already selected on the last cursor move.
@@ -8667,11 +8692,11 @@ function menuTick() {
   const fire = menuFireTrigger; menuFireTrigger = false;
   const trig = menuDirTrigger; menuDirTrigger = null;
   if (fire && menuMode === 'item') { chkUseItem(); return; }   // MenuEquipLogic: bit 4 -> ChkUseItem
-  if (trig) { menuHoldWait = 8; menuMove(trig); return; }      // trigger: move immediately
+  if (trig) { controlHoldWait = 8; menuMove(trig); return; }      // trigger: move immediately
   const dir = currentDir();                                    // ControlsHold direction
   if (!dir) return;
-  if (--menuHoldWait > 0) return;                              // delay for repeating the direction
-  menuHoldWait = 8;
+  if (holdWait()) return;                                      // delay for repeating the direction
+  controlHoldWait = 8;
   menuMove(dir);
 }
 
@@ -8817,7 +8842,22 @@ function enterBinoculars() {        // ExitEquipMenu -> GAME_MODE_BINOCULARS (Bi
   gameState = 'binoculars';
   held.clear();
   binocDirTrigger = null;
-  binoc = { home: currentRoom, mode: 'idle', timer: 0, lookDir: null, snap: binocSnapshot(currentRoom) };
+  binoc = { home: currentRoom, mode: 'idle', timer: 0, lookDir: null, snap: null, next: [currentRoom] };
+}
+// DrawBinocRoom sets the shown room up like any other. Snake's own enemies come back from EnemyListCopy, but the rest does not:
+//  - SetupEnemyRoom begins with ChkAlarmEnd, now with an empty EnemyList, so an alarm without reinforcements ends;
+//  - AddRoomItems and AddDoorsData do Snake's room again: a dropped item is gone, a ration he took is back, a door closes.
+function binocDraw(n, lookDir) {
+  if (alertMode && !transmiTaken) {
+    if (alertRespawnTimer === 0) stopAlarm();
+    else if (numRespawnGuards <= 0) { alertRespawnTimer = 0; roomAlert = n; }
+  }
+  alertSign = null;
+  if (n === currentRoom) { const latch = spawnedItemLatch; buildRoomItems(n); spawnedItemLatch = latch; buildDoors(n); }
+  shooterAlarm(n);                                 // InitShooter and InitDesertSecurity work here too
+  if (n === 69 && alertMode) stopAlarm();
+  binoc.snap = binocSnapshot(n, lookDir);
+  roomLoadTicks = ROOM_LOAD_SAME;                  // the room is drawn with the screen off, as at a room change
 }
 // ExitBinocularMode (Banks0123.asm:12402-12436) ends in SwitchGameMode with C = "Game mode to
 // restore (always 3 = equipment menu)" — F3 drops you back into the EQUIPMENT MENU, not into play.
@@ -8838,9 +8878,9 @@ function exitBinoculars() {
 // room). While a neighbour is shown the player is locked in until the timer returns the view home.
 function binocOnKey(key) {
   const d = DIR_KEYS[key];
-  if (d) { if (binoc && binoc.mode === 'idle') binocDirTrigger = d; }
+  if (d) { if (binoc && binoc.mode === 'idle' && !binoc.next) binocDirTrigger = d; }
   else if (key === 'Escape' || key === 'e' || key === 'E' || key === 'q' || key === 'Q') {
-    if (binoc && binoc.mode === 'idle') exitBinoculars();   // ExitBinocularMode (the ROM's F3)
+    if (binoc && binoc.mode === 'idle' && !binoc.next) exitBinoculars();   // ExitBinocularMode (the ROM's F3)
   }
 }
 
@@ -8848,16 +8888,17 @@ function binocOnKey(key) {
 // shows it for TIMER_BINOC, then returns. A dead-end direction does nothing (GetNextRoomNum FF).
 function binocularsTick() {
   if (!binoc) { gameState = 'play'; return; }
+  if (binoc.next) { const [n, d] = binoc.next; binoc.next = null; binocDraw(n, d); return; }   // BinoculStatus 0: the iteration after the choice
   if (binoc.mode === 'idle') {
     const d = binocDirTrigger; binocDirTrigger = null;
     if (!d) return;
     const nb = neighbor(d);        // GetNextRoomNum — relative to the player's room (currentRoom == home)
     if (nb == null) return;        // no room that way: abort the move (stay)
     binoc.mode = 'show'; binoc.lookDir = d; binoc.timer = TIMER_BINOC;
-    binoc.snap = binocSnapshot(nb, d);
+    binoc.next = [nb, d];
   } else if (--binoc.timer <= 0) {   // BinocularShowRoom: timer elapsed -> back to the player's room
     binoc.mode = 'idle'; binoc.lookDir = null;
-    binoc.snap = binocSnapshot(binoc.home);
+    binoc.next = [binoc.home];
   }
 }
 
@@ -8871,6 +8912,7 @@ function drawBinoculars() {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H + HUD_H);
   ctx.fillStyle = '#000'; ctx.fillRect(0, VIEW_H, VIEW_W, HUD_H);   // backdrop behind the bottom-strip banner/arrow
   const s = binoc.snap;
+  if (!s) return;                                  // not drawn yet: the first iteration only shows black
   if (s.img) ctx.drawImage(s.img, 0, 0, VIEW_W, VIEW_H);
   const sd = activeDoors, si = roomItems, sa = getRoomActors(), sr = currentRoom;
   const show = binoc.mode === 'show';

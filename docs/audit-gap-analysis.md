@@ -416,7 +416,12 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   register A in `ListenShotsChkTouch`), return addresses thrown away (`DrawAlertSign`), 8-bit wrap-around, or places and sprites
   that are not given back. Our suites could not show it either: 26 of 32 asserted our own reading and had to be corrected.
   Check: `Tools/z80` runs the real code; `web/original.headless.mjs` replays 220 rooms against a recording of it on every push.
-- **Not covered by that:** pictures, sound, texts, menus, radio, title, ending, and the real length of an iteration.
+- **Menus, telescope, walls, alarms (#167, v0.14.1).** Why not caught: the first comparison only WALKED. It pressed no menu key, seldom
+  reached a door, and always began without an alarm, so 600 routines of the original never ran (`Msx.seen`). 13 differences were behind
+  them, most in what a screen leaves behind (`TargetSpr`, `ControlHoldWait`, the size of a pitfall, the alarm after the telescope).
+  Check: `--menus`, `--exits` and `--story`, also in the recording: 426 scenes, 150,743 steps. Look at what never ran, not only at
+  what is the same.
+- **Not covered by that:** pictures, sound, title, demo, ending, and the real length of an iteration.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

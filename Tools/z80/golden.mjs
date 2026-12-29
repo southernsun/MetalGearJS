@@ -17,14 +17,20 @@ export function readGolden() {
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const C = await import('./compare.mjs'), m = C.original(), list = [], all = [];
+  // Every room once with a random walk; every third room also through a way out, with the menus and radio, and with an alarm.
+  const todo = [];
   for (let room = 0; room < 222; room++) {
-    const seed = 1 + room % 4, s = C.scene(m, room, seed); if (!s) continue;
-    C.enterOriginal(m, s); const tick = m.get('TickCounter'), record = [], r = await C.play(s, { record });
-    if (r.diff.length) { console.error(`room ${room} seed ${seed} differs at step ${r.step}: ${r.diff.join(' ')}`); process.exit(1); }
-    const { keys, ...rest } = s; list.push({ ...rest, tick, n: keys.length, keySeed: s.seed, odd: seed % 2, steps: record.length }); all.push(...record);
+    todo.push([room, 1 + room % 4, {}]);
+    todo.push([room, 1 + (room >> 2) % 4, [{ exits: true }, { menus: true }, { story: true }][room % 3]]);
+  }
+  for (const [room, seed, mode] of todo) {
+    const s = C.scene(m, room, seed, mode); if (!s) continue;
+    const record = [], r = await C.play(s, { record });
+    if (r.diff.length) { console.error(`room ${room} seed ${seed} ${Object.keys(mode)} differs at step ${r.step}: ${r.diff.join(' ')}`); process.exit(1); }
+    const { keys, ...rest } = s; list.push({ ...rest, tick: record.tick, run: seed, mode: Object.keys(mode)[0] || '', steps: record.length }); all.push(...record);
   }
   const head = Buffer.from(JSON.stringify(list)), len = Buffer.alloc(4); len.writeUInt32LE(head.length);
   const plane = (f) => Buffer.from(all.map(f));
   const z = zlib.gzipSync(Buffer.concat([len, head, plane((r) => r[0]), plane((r) => r[1]), plane((r) => r[2] & 255), plane((r) => r[2] >> 8)]), { level: 9 });
-  fs.writeFileSync(FILE, z); console.log(`${list.length} rooms, ${all.length} steps, ${z.length} bytes`);
+  fs.writeFileSync(FILE, z); console.log(`${list.length} scenes, ${all.length} steps, ${z.length} bytes`);
 }

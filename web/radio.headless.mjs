@@ -179,7 +179,7 @@ const test = `
   __check('clamped at 120.00', radioFreq === 0x00);
   radioFreq = 0x50;
   held.add('dir:right'); pushRecency('right');
-  radioHoldWait = 8;
+  controlHoldWait = 8;
   iter2(7);
   const heldFreq = radioFreq;
   iter2(1); iter2(2);
@@ -233,7 +233,7 @@ const test = `
 
   // ===== #76 a tune trigger clears ReplyRequested as well as AutoReplyDone =====
   // ChgRadioFreq2 (Banks0123.asm:10923-10929): "ld (hl),0 / inc hl / ld (hl),0" zeroes both.
-  autoReplyDone = true; replyRequested = true; radioHoldWait = 0;
+  autoReplyDone = true; replyRequested = true; controlHoldWait = 0;
   chgRadioFreq('right');
   __check('#76 tuning clears BOTH latches (a pending SEND does not carry over)',
     autoReplyDone === false && replyRequested === false,

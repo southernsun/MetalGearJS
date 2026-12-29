@@ -196,6 +196,7 @@ const test = `
   __check('bomb: only one set at a time', playerShots.length === 1);
   for (let i = 0; i < 0x30 * 2 && bomb.status !== 2; i++) updatePlayerShots();
   __check('bomb: the fuse runs out and it explodes (medium)', bomb.status === 2 && bomb.medium === true);
+  chkDoors(); while (activeDoors[0].opening) updateDoors();
   __check('bomb: the exploding bomb OPENS the lock-16 wall (ChkBasementWall)', activeDoors[0].open === true);
   __check('bomb: punching a lock-16 wall does nothing (no life counter)',
     (snake.controlMod = CONTROL_PUNCH, snake.dir = 'left', chkDoors(),

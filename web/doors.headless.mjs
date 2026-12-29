@@ -132,6 +132,8 @@ const test = `
           w60.rect.w === 32 && w60.rect.h === 48);
   __check('a CLOSED lock-16 bomb wall blocks movement (the derived map)', collisionSolidAt(wx, wy) === true);
   openDoor(w60);                                       // ChkBasementWall: an exploding bomb opens it
+  __check('#167 the wall still blocks while it breaks (GAME_MODE_OPEN_DOOR, 2 iterations)', w60.opening && collisionSolidAt(wx, wy) === true);
+  while (w60.opening) updateDoors();
   // Bombing it stops the WALL blocking, but does NOT blanket-open its rect: RestoreSavedTiles
   // redraws the saved background, so the room's own collision decides what is walkable. An open
   // wall must therefore not clear its rect the way an open doorWAY does — otherwise Snake walks
@@ -186,7 +188,7 @@ const test = `
   const life0 = prisonWall1Life;
   chkDoors();
   __check('#130 punching the wall decrements PrisonWall1Life', prisonWall1Life === life0 - 1);
-  prisonWall1Life = 1; chkDoors();
+  prisonWall1Life = 1; chkDoors(); while (w165.opening) updateDoors();
   __check('#130 the wall opens when its life hits 0 — the prison escape',
           w165.open === true && prisonWall1Life <= 0);
   snake.controlMod = CONTROL_NORMAL;
@@ -241,7 +243,7 @@ const test = `
   guards.length = 0; guard = null;
   snake.anim = ANIM_NORMAL; snake.controlMod = CONTROL_NORMAL;
   const w59c = activeDoors.find((x) => x.lock === 16);
-  openDoor(w59c);                                        // the plastic bomb breaks it
+  openDoor(w59c); while (w59c.opening) updateDoors();                                        // the plastic bomb breaks it
   snake.x = 40; snake.y = 76; snake.dir = 'left';        // tile rows 8-11 = the passage
   walkUntilStuck('left', 120);
   __check('#129 through the BOMBED wall: the middle passage is walkable',
@@ -274,8 +276,14 @@ const test = `
   snake.x = d11.x + t2.openOffX; snake.y = d11.y + t2.openOffY; // inside its open area
   chkDoors();
   __check('#103 punching a lock-11 wall does NOT open it', d11.open === false && d11.opening === false);
-  chkBombWalls({ x: d11.x + t2.openOffX, y: d11.y + t2.openOffY });   // an exploding plastic bomb in its zone
+  const bomb = { type: PLASTIC_BOMB, slot: 0, status: 1, x: d11.x + t2.openOffX, y: d11.y + t2.openOffY };
+  playerShots.length = 0; playerShots.push(bomb); chkDoors();
+  __check('a bomb that has not gone off yet does nothing', !d11.open && !d11.opening);
+  bomb.status = 2; snake.anim = ANIM_BOX; chkDoors();
+  __check('#167 nor does one that goes off while Snake is in the box (ChkDoorsActions)', !d11.open && !d11.opening);
+  snake.anim = ANIM_NORMAL; chkDoors();                          // an exploding plastic bomb in its zone
   __check('#103 a plastic bomb DOES open the lock-11 wall', d11.open === true || d11.opening === true);
+  playerShots.length = 0;
 
   // --- #104: the entry trigger uses the per-type DoorOpenEnterDat zone, not the collision footprint ---
   doorsData['999'] = [{ id: 0xAA, type: 1, lock: 0, dest: 0, x: 100, y: 50 }];

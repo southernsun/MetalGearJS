@@ -78,6 +78,8 @@ const test = `
   // --- enter (ExitEquipMenu -> GAME_MODE_BINOCULARS, BinoculStatus 0 / BinocularDir 1) ---
   currentRoom = 10; gameState = 'play';
   enterBinoculars();
+  __check('#167 the first iteration has no picture yet', binoc.snap === null && (drawBinoculars(), true));
+  binocularsTick();
   __check('enter: gameState binoculars', gameState === 'binoculars');
   __check('enter: idle on the home room', binoc && binoc.mode === 'idle' && binoc.home === 10);
 
@@ -97,6 +99,7 @@ const test = `
   // ...and closing that menu with the binoculars still selected puts you straight back in.
   selectedItem = SELECTED_BINOCULARS; currentRoom = 10;
   closeMenu();
+  binocularsTick();
   __check('telescope STAYS ACTIVE: closing the menu re-enters binoculars',
     gameState === 'binoculars' && binoc !== null, 'state=' + gameState);
   // Selecting something else is the way out.
@@ -111,9 +114,12 @@ const test = `
   connections = { '10': { up: null, left: 11, right: null, down: null } };
   rooms.set(11, { img: null });
   currentRoom = 10; gameState = 'play'; enterBinoculars();
+  binocularsTick();
   // dir key only latches a trigger while idle (ControlsTrigger)
   binocOnKey('ArrowLeft');
   __check('idle: a dir key latches binocDirTrigger', binocDirTrigger === 'left');
+  binocularsTick();
+  __check('#167 the other room is drawn an iteration later (BinoculStatus 0)', binoc.snap.room === 10 && binoc.next[0] === 11);
   binocularsTick();
   __check('peek: idle+trigger -> show, lookDir set, timer = TIMER_BINOC',
     binoc.mode === 'show' && binoc.lookDir === 'left' && binoc.timer === TIMER_BINOC && TIMER_BINOC === 0x80,
@@ -125,7 +131,7 @@ const test = `
   __check('show: dir keys do NOT latch (idle-only ControlsTrigger)', binocDirTrigger === null);
 
   // --- timer return: counts down, then snaps back to the home room ---
-  binoc.timer = 1; binocularsTick();
+  binoc.timer = 1; binocularsTick(); binocularsTick();
   __check('timer elapsed -> back to idle on the home room',
     binoc.mode === 'idle' && binoc.lookDir === null && binoc.snap.room === 10, 'mode='+binoc.mode);
 
@@ -196,9 +202,9 @@ const test = `
   rooms.set(5, { img: null }); rooms.set(6, { img: null }); rooms.set(1, { img: null });
   connections = { '5': { up: 6, down: 4, left: 1, right: 9 } };
   currentRoom = 5; previousRoom = 0; buildGuard(5); dogs = [];
+  binoc = null; gameState = 'play'; enterBinoculars(); binocularsTick();
   const liveGuards = guards, liveDoors = activeDoors;
-  binoc = null; gameState = 'play'; enterBinoculars();
-  binocDirTrigger = 'up'; binocularsTick();
+  binocDirTrigger = 'up'; binocularsTick(); binocularsTick();
   __check('#87 room 6 seen from room 5 holds its TWO dogs', binoc.snap.actors.dogs.length === 2,
     'dogs=' + binoc.snap.actors.dogs.length);
   let dogsDrawn = -1, roomDrawn = -1;
@@ -207,12 +213,28 @@ const test = `
   __check('#87 ...and the peek DRAWS them', dogsDrawn === 2 && roomDrawn === 6, dogsDrawn + ' in ' + roomDrawn);
   __check('#87 the live room is untouched by the peek',
     guards === liveGuards && dogs.length === 0 && currentRoom === 5 && activeDoors === liveDoors && enterDir === 0);
-  binoc = null; gameState = 'play'; enterBinoculars();
-  binocDirTrigger = 'left'; binocularsTick();
+  binoc = null; gameState = 'play'; enterBinoculars(); binocularsTick();
+  binocDirTrigger = 'left'; binocularsTick(); binocularsTick();
   __check('#87 room 1 seen looking LEFT shows 2 of its 3 guards (HideGuardRoom1 drops Y 18h)',
     binoc.snap.actors.guards.length === 2 && binoc.snap.actors.guards.every((g) => g.y !== 0x18),
     'n=' + binoc.snap.actors.guards.length);
   drawDogs = realDrawDogs;
+
+  // --- #167 what drawing the room does to Snake's own room and to the alarm (DrawBinocRoom, SetupEnemyRoom -> ChkAlarmEnd) ---
+  const alarm = (room, look, budget, timer) => {
+    binoc = null; gameState = 'play'; currentRoom = room; alertMode = false; enterBinoculars(); binocularsTick();
+    alertMode = true; roomAlert = room; alertRespawnTimer = timer; numRespawnGuards = budget; transmiTaken = false;
+    connections = { [room]: { left: look } }; rooms.set(look, { img: null }); binocDirTrigger = 'left'; binocularsTick();
+    const before = alertMode; binocularsTick(); return [before, alertMode, alertRespawnTimer, numRespawnGuards].join();
+  };
+  __check('#167 an alarm without reinforcements ends when another room is shown', alarm(5, 1, 0, 0) === 'true,false,0,0');
+  __check('#167 one with reinforcements stays', alarm(5, 1, 3, 9) === 'true,true,9,3');
+  __check('#167 the guards on the roof (room 90) set theirs: 10 men, 80h', alarm(89, 90, 3, 9) === 'true,true,128,10', alarm(89, 90, 3, 9));
+  alertMode = false; binoc = null; gameState = 'play';
+  // --- #167 a hole that is fully open is 1 smaller once the screen is drawn again (RenderPitfallP0) ---
+  pitfalls = [{ x: 128, y: 128, state: 'open', size: 0x40 }]; renderScreen();
+  __check('#167 an open pitfall is 3Fh after a menu', pitfalls[0].size === 0x3F);
+  pitfalls = []; roomLoadTicks = 0;
 })();
 `;
 

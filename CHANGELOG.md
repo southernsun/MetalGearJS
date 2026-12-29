@@ -19,6 +19,23 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.14.1 — 2026-12-29
+
+The comparison with the original now also opens the menus, the radio and the telescope, takes every way out of every room, and
+starts with alarms and random story progress. (#167)
+
+### Fixed
+- **Telescope:** looking into another room ends an alarm without reinforcements, and Snake's own room is set up again.
+- **Menus and radio:** the delay of a held direction is shared by all screens. Closing the radio during a message counts as read.
+- **Mines:** with the grenade launcher used before, a third mine is accepted again after a menu.
+- **Walls:** breaking a wall stops the game for a moment; a bomb does nothing to it while Snake is in the box.
+- **Guards** turn round at a door that was opened. **Dogs** wake at the right moment after a door.
+- **Big Boss** also shoots from the far side of the room. The door in his room closes again on every visit.
+- **Alarm** in rooms 69 and 71 starts again as in the original. The snoring sign in room 140 takes a place among the enemies.
+- **Pitfalls** that are open are a little smaller after a menu. **Texts** open and close at the right moment.
+
+---
+
 ## 0.14.0 — 2026-12-29
 
 The original now runs next to our game with the same keys and random numbers, and every room is compared step by step

@@ -139,7 +139,9 @@ const test = `
   __check('punching the WRONG direction does nothing (PunchWallDirs: LEFT)', !wall.open && prisonWall1Life === 1);
   snake.dir = 'left';
   chkDoors();
-  __check('the 40th punch breaks the wall open', wall.open === true);
+  __check('the 40th punch breaks the wall: GAME_MODE_OPEN_DOOR for 2 iterations, then it is open', wall.opening && !wall.open);
+  while (wall.opening) updateDoors();
+  __check('...and it is open', wall.open === true);
   snake.controlMod = CONTROL_NORMAL;
 
   // --- Grey Fox: room 164 is a REAL RoomsPrisoner room (prisoner.asm:43), rescue text 59 ---
@@ -207,7 +209,9 @@ const test = `
   playerShots.push({ type: PLASTIC_BOMB, status: 0, timer: 2,
                      x: bw.x + (doorTypes['14'].openOffX|0) + 4, y: bw.y + doorTypes['14'].openOffY + 4,
                      vx: 0, vy: 0 });
-  updatePlayerShots(); updatePlayerShots(); updatePlayerShots();   // fuse out, PBombExplode
+  playerShots[0].slot = 0;
+  for (let i = 0; i < 3 && !bw.opening; i++) { updatePlayerShots(); chkDoors(); }   // fuse out, PBombExplode
+  while (bw.opening) updateDoors();
   __check('a plastic bomb EXPLODING in its zone opens it (ChkBasementWall)', bw.open === true);
   // Ellen
   setRoom(167);

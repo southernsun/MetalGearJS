@@ -9,6 +9,9 @@ node Tools/z80/run.mjs                     every room, seeds 0-2 (about 25 secon
 node Tools/z80/run.mjs --seeds 1-8         other random runs
 node Tools/z80/run.mjs --rooms 60-63       a few rooms
 node Tools/z80/run.mjs --deep              1200 steps instead of 300, Snake cannot die, any side, any rank
+node Tools/z80/run.mjs --menus             visits to the menus, the radio and the telescope, with any inventory
+node Tools/z80/run.mjs --exits --seeds 1-7 the seed is a way out: every door, every wall to break, every open side
+node Tools/z80/run.mjs --story             an alarm that is on, bosses defeated or not, prisoners freed or not
 node Tools/z80/golden.mjs                  write the recording for the automatic test again
 ```
 
@@ -19,8 +22,8 @@ Output: `room 7 seed 1 step 406  (original | ours)  budget: 2 | 3; guard: 112,12
 `../MetalGear/MetalGear.lst`, the listing the assembler makes of the disassembly (not in git). Without it `run.mjs` says
 SKIPPED. No game data is stored in this repo.
 
-`web/original.headless.mjs` needs nothing: it replays our game against `golden.gz`, a recording of the original for 220 rooms
-and 64,379 steps. That file holds two flags, the frame counter and a 16-bit checksum of the state per step, no game data. It is
+`web/original.headless.mjs` needs nothing: it replays our game against `golden.gz`, a recording of the original for 426 scenes
+and 150,743 steps (every room walking, and each room once with a menu, an exit or an alarm). That file holds two flags, the frame counter and a 16-bit checksum of the state per step, no game data. It is
 part of `node Tools/test.mjs` and of the tests on GitHub. When it fails it names the `run.mjs` command that shows the difference.
 
 ## How it works
@@ -42,10 +45,10 @@ iteration takes on the real machine is not simulated; see "Slowdown in busy room
 [faithfulness-divergences](../faithfulness-divergences.md).
 
 **What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
-weapon, item, rank, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared: pictures, sound,
-texts, menus, the radio, the title and the ending.
+weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared: pictures, sound,
+the words of a text, the title, the demo and the ending.
 
 ## Results
 
 First run (v0.13.13): almost no room lasted 300 steps. Since v0.14.0: seeds 0-10 are the same in all 220 rooms, and so are two
-`--deep` runs (440 scenes, 493,487 steps). Rooms without a free spot are skipped (2 of 222).
+`--deep` runs (440 scenes, 493,487 steps). Since v0.14.1 also 880 `--menus`, 847 `--exits` and 660 `--story` scenes. Rooms without a free spot are skipped (2 of 222).

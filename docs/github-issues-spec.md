@@ -1285,4 +1285,6 @@ coverage number. It was read next to `web/game.js`; every range now has a status
 | #163 | pause picture and sound, whistle of the shells | 0.13.11 |
 | #164 | areas and bosses that end the alarm | 0.13.12 |
 
-Left: the ranges marked `not-compared` (menu and HUD drawing, sprite tables, title and demo, fading).
+| #165 | title and radio speed, order after a demo, shots gone after a menu, fade, weapon menu | 0.13.13 |
+
+With #165 the last ranges (menu and HUD drawing, sprite tables, title and demo, fading) are read as well.

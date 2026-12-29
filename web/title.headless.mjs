@@ -111,6 +111,11 @@ const test = `
   __check('texts drawn at the txtPushSpace rows (y 0x60 and 0x88)',
     glyphs.some((g) => g.a[6] === 0x60) && glyphs.some((g) => g.a[6] === 0x88));
 
+  // --- #165 the speed: one iteration per tick, the swoop two (98 + 256 + 24 + 1 + 12 ticks) ---
+  { titlePhase = 'konami-reveal'; titleCnt = 0; tickCounter = 0; const at = {}; let was = '';
+    for (let i = 1; i < 500 && titlePhase !== 'ready'; i++) { update(); if (titlePhase !== was) at[was = titlePhase] = i; }
+    __check('#165 Konami logo 98 + 256 ticks, then the swoop, then the menu within 40', at['konami-hold'] === 98 && at.swoop === 354 && at.ready - at.swoop >= 36 && at.ready - at.swoop <= 40, JSON.stringify(at)); }
+
   // --- ChkAnykeyStart: any key skips; Fire starts; arrows inert on ready ---
   titlePhase = 'konami-reveal'; titleCnt = 0; sfx.length = 0;
   titleSkip();
@@ -132,14 +137,14 @@ const test = `
 
   // ==== The intro scene (IntroSceneLogic, logic/introscene.asm) ============================
   iter(0x50);
-  __check('GS_StartGame: a BLACK beat (0x20) with the music up, Snake staged in room 121',
+  __check('GS_StartGame: a BLACK beat (0x44) with the music up, Snake staged in room 121',
     gameState === 'intro' && titlePhase === null && currentRoom === 121
       && snake.x === 0xC0 && snake.y === 0xB8 && snake.anim === ANIM_DEEP_WATER
-      && introStatus === -1 && introCnt === 0x20);
+      && introStatus === -1 && introCnt === 0x44);
   __calls.length = 0; draw();
   __check('the black beat draws ONLY the clear fill (no room, no HUD)',
     __calls.length === 1 && __calls[0].m === 'fillRect' && __calls[0].fillStyle === '#000');
-  iter(0x20);
+  iter(0x44);
   __check('the shore appears: IntroScene1 begins (cnt 0x40)',
     introStatus === 0 && introCnt === 0x40);
   __check('InitGame: the fresh start carries CIGARETTES, selected',
@@ -211,7 +216,11 @@ const test = `
   let guard = 0;
   while (demoActive && guard++ < 5000) { tickCounter = 0; demoControlTick(); }
   __check('the demo ends at 0xFF -> returns to the title', !demoActive && gameState === 'title');
+  __check('#165 at the Konami logo (ResetGameStat)', titlePhase === 'konami-reveal' && titleCnt === 0);
   __check('the cycle advances to the radio-tutorial scene (idx 1)', demoSceneIdx === 1);
+
+  demoActive = true; demoSceneIdx = 0; sfx.length = 0; endDemo(true);
+  __check('#165 a key during the demo goes to the menu with SFX 0x4A (GoToMenu)', titlePhase === 'ready' && sfx.includes('SFX4A'), titlePhase);
 
   // ==== Radio-tutorial demo scene (idx 1) ====
   startDemo();

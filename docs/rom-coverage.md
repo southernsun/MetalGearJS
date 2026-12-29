@@ -46,7 +46,7 @@ Honesty notes:
 
 ## The main file, `Banks0123.asm`
 
-877 routines, not part of the table above (some also appear there): **134 machine**, **513 compared**, **131 assets**, **99 not-compared**.
+877 routines, not part of the table above (some also appear there): **134 machine**, **612 compared**, **131 assets**.
 
 - `compared`: read next to `web/game.js` in the 2026-12 sweep. It says somebody looked, not that no mistake is left.
 - `assets`: decoding and drawing whose result is exported and checked by `Tools/`.
@@ -62,30 +62,30 @@ Honesty notes:
 | 1548-1775 | area music, areas that end the alarm, incoming calls | 16 | compared |
 | 1776-1823 | tile backgrounds | 3 | assets |
 | 1824-1924 | using up items | 4 | compared |
-| 1925-2378 | weapon and equipment screens, HUD boxes: drawing | 23 | not-compared |
+| 1925-2378 | weapon and equipment screens, HUD boxes: drawing | 23 | compared |
 | 2379-2496 | radio people per room | 7 | compared |
 | 2497-2914 | loading tilesets, sprites and other graphics | 25 | assets |
-| 2915-2936 | sprite palettes | 1 | not-compared |
+| 2915-2936 | sprite palettes | 1 | compared |
 | 2937-2988 | room palettes: dark rooms, goggles | 6 | compared |
 | 2989-3461 | colour tables, graphics loading, logo, room drawing | 31 | assets |
 | 3462-4433 | video memory, screen on/off, lines, copies | 42 | machine |
 | 4434-5273 | tile and font decoding | 48 | assets |
 | 5274-5404 | text decoding (dictionary) | 12 | assets |
-| 5405-5652 | Snake sprite tables: attributes, colours, patterns | 19 | not-compared |
+| 5405-5652 | Snake sprite tables: attributes, colours, patterns | 19 | compared |
 | 5653-5857 | laser rooms | 8 | compared |
-| 5858-6087 | copying enemy sprites to the screen | 13 | not-compared |
+| 5858-6087 | copying enemy sprites to the screen | 13 | compared |
 | 6088-6773 | actors: set-up, reinforcements, end of the alarm, guard types | 29 | compared |
 | 6774-7797 | patrol paths, waiting, speeds, sentinels, counting actors, aiming | 63 | compared |
 | 7798-8396 | text windows | 41 | compared |
 | 8397-10057 | Snake: control, punching, water, ladders, wind, room exits, rank, animation, grenade sight | 109 | compared |
-| 10058-10329 | title, demo and start of the game | 21 | not-compared |
+| 10058-10329 | title, demo and start of the game | 21 | compared |
 | 10330-10475 | playing, pause, game over | 8 | compared |
 | 10476-10616 | pause keys, ending and exit | 6 | compared |
-| 10617-10674 | any key to start | 2 | not-compared |
+| 10617-10674 | any key to start | 2 | compared |
 | 10675-11354 | radio | 43 | compared |
 | 11355-11502 | weapon menu | 10 | compared |
-| 11503-11638 | screen redraw after a menu, menu arrow | 11 | not-compared |
-| 11639-11759 | fading out | 9 | not-compared |
+| 11503-11638 | screen redraw after a menu, menu arrow | 11 | compared |
+| 11639-11759 | fading out | 9 | compared |
 | 11760-12344 | new game, entering a room, game modes | 37 | compared |
 | 12345-12401 | sprite refresh | 5 | machine |
 | 12402-12611 | telescope | 14 | compared |

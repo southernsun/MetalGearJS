@@ -412,6 +412,20 @@ S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash',
   S('audioCtx', null); S('running', false);
 }
 
+// ---- #165 the fade to black: every colour channel k levels down; menus: black while drawing, shots gone when closing ----
+{
+  S('gameState', 'capture'); S('captureFade', 2); draws.length = 0; G('drawCaptureFade')();
+  const f = draws.filter((c) => c.op === 'fillRect');
+  check('#165 fade step 2 takes 2/7 off every channel', f.length === 2 && f.every((c) => c.args.join() === '0,0,256,212'), JSON.stringify(f.map((c) => c.args)));
+  S('captureFade', 0); S('gameState', 'play'); S('currentRoom', 1); S('selectedItem', 0);
+  G('playerShots').push({ type: 5, x: 1, y: 1 }, { type: 6, x: 1, y: 1 }); S('laserRoomCnt', 3);
+  G('openMenu')('weapon'); check('#165 opening a menu: 7 ticks black, the shots stay for now', S && vm.runInContext('roomLoadTicks', sandbox) === 7 && G('playerShots').length === 2);
+  G('closeMenu')(); check('#165 closing it removes shots, bombs and mines and resets the lasers; 25 ticks black', vm.runInContext('playerShots.length === 0 && laserRoomCnt === 0 && roomLoadTicks === 25', sandbox));
+  vm.runInContext("equipRemoved = true; selectedWeapon = 0; weapons.clear(); weapons.set(1, 9); weapons.set(6, 9); openMenu('weapon')", sandbox);
+  check('#165 captured: an empty menu, the arrow behind the two weapons he had', vm.runInContext('menuEntries.length === 0 && selectIdx === 3', sandbox));
+  vm.runInContext("equipRemoved = false; weapons.clear(); gameState = 'play'; roomLoadTicks = 0", sandbox);
+}
+
 let pass = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.extra ? '  [' + r.extra + ']' : ''));

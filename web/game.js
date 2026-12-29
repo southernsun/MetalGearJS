@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.12';
+const APP_VERSION = '0.13.13';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -3683,7 +3683,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'F5') { e.preventDefault(); continueArmed = true; }
     return;
   }
-  if (demoActive) { e.preventDefault(); endDemo(); return; }   // a key aborts the attract demo
+  if (demoActive) { e.preventDefault(); endDemo(true); return; }   // a key aborts the attract demo
   if (gameState === 'ending') { e.preventDefault(); return; }  // the ending cinematic ignores input
   if (gameState === 'intro') { e.preventDefault(); return; }  // CONTROL_INTRO ignores the player
   if (gameState === 'menu') return;                  // menu handles its own input
@@ -4712,8 +4712,10 @@ function drawSwoopStep(cnt) {            // LogoScroll: METAL at (0x20,Y), GEAR 
 }
 function drawLogoParked() { drawSwoopStep(1); }   // EraseLogoRests draws at MGLogoYpos[0]
 
+// The title is light work, so an iteration takes one tick (measured in a video of the original: PLAY START blinks 4 frames
+// on, 4 off). Only LogoScroll takes two: it waits for the VDP to copy the first word before it can copy the second.
 function titleTick() {
-  if ((tickCounter & 1) !== 0) return;            // ROM iteration boundary
+  if (titlePhase === 'swoop' && (tickCounter & 1) !== 0) return;
   switch (titlePhase) {
     case 'konami-reveal':                         // one line per two iterations
       // GS_KonamiLogo (Banks0123.asm:10104-10105) ends with `xor a / jp NextSubstatusT`, seeding
@@ -4859,7 +4861,8 @@ function demoTutorialTick() {         // GameDemoLogic tutorial: LED climb -> te
   }
   endDemo();                         // text 36 closed (back to radio) -> demo over
 }
-function endDemo() {
+// EndDemoMode, or Snake dead: ResetGameStat, back to the Konami logo. `abort`: a key was pressed, GoToMenu.
+function endDemo(abort) {
   demoMusic = false;          // release the SetDemoPlay3 music override (#45)
   demoActive = false;
   demoSceneIdx = (demoSceneIdx + 1) % DEMO_SCENES.length;   // SetupDemoPlay cycles the scene
@@ -4867,8 +4870,13 @@ function endDemo() {
   stopAreaMusic(); stopAlert(); stopBossMusic(); stopRadioNoise();
   alertMode = false; redAlertFlag = false;
   textBox = null;                                          // aborted mid-tutorial: drop text 36 (#10)
-  gameState = 'title'; titlePhase = 'ready'; titleIdle = 0;
-  titleClear(); drawLogoParked();                          // restore the parked title screen
+  resetGameStat();
+  if (abort) titleSkip();
+}
+// ResetGameStat (Banks0123.asm:10227): GameStatus 0, the Konami logo again.
+function resetGameStat() {
+  gameState = 'title'; titlePhase = 'konami-reveal'; titleCnt = 0; titleIdle = 0;
+  roomLoadTicks = 0;
 }
 
 // ---- The intro scene (IntroSceneLogic, logic/introscene.asm; init Banks0123.asm:8422) -------
@@ -4891,8 +4899,8 @@ function startIntro() {
   snake.controlMod = CONTROL_NORMAL;
   // GS_StartGame: ClearScreen + InitGame — the music starts ("set Theme of Tara music",
   // Banks0123.asm:10305) while the screen is still BLACK; the shore appears only after
-  // the screen-off tileset/room load. Status -1 models that beat (~0x20 iterations).
-  introStatus = -1; introCnt = 0x20; introRadio = false;
+  // the screen-off tileset/room load. Status -1 is that time: 113 frames in a 50 Hz video, so 0x44 iterations.
+  introStatus = -1; introCnt = 0x44; introRadio = false;
   // InitGame (Banks0123.asm:11775-11780): a fresh start carries CIGARETTES, selected
   // (Equipment slot 0 + SelectedItem + CigarsTaken/units 1). Dev-hook boots bypass this
   // like they bypass the whole intro.
@@ -5462,8 +5470,12 @@ function drawCaptureGuards() {
 }
 function drawCaptureFade() {
   if (captureFade <= 0) return;
-  ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, captureFade / 7) + ')';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
+  // FadeOutColors: red, green and blue of every colour one level (of 7) down, not below 0: max(c, k) - k.
+  const k = Math.round(Math.min(7, captureFade) * 255 / 7);
+  ctx.save();
+  ctx.fillStyle = `rgb(${k},${k},${k})`;
+  for (const op of ['lighten', 'difference']) { ctx.globalCompositeOperation = op; ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H); }
+  ctx.restore();
 }
 
 // ---- Elevators (logic/nextroom.asm + logic/elevatorroom.asm + Banks0123.asm) ----------------
@@ -5663,17 +5675,18 @@ function openRadio() {
   replyRequested = false; autoReplyDone = false; replyPerson = null;
   radioHoldWait = 8; radioDirTrigger = null; radioUpTrigger = false;
   playRadioNoise();
+  roomLoadTicks = SCREEN_LOAD_RADIO;
 }
 // ExitRadio → RenderScreen: back to play.
 function closeRadio() {
   stopRadioNoise();
   startAreaMusic();                   // ExitRadio: RestoreSoundData brings the music back
   gameState = 'play';
+  renderScreen();
 }
 
-// One radio iteration (every other 60Hz tick — the ROM-iteration gate).
+// One radio iteration: one tick (nothing else runs; measured: a lamp per 2 frames).
 function radioTick() {
-  if ((tickCounter & 1) !== 0) return;
   if (demoActive) { demoTutorialTick(); return; }   // the attract radio-tutorial (scripted, no input)
   const up = radioUpTrigger; radioUpTrigger = false;
   const trig = radioDirTrigger; radioDirTrigger = null;
@@ -7467,8 +7480,7 @@ function enterGameOver() {
 function rebootToTitle() {
   stopAreaMusic(); stopAlert(); stopBossMusic(); stopRadioNoise();
   alertMode = false; redAlertFlag = false;
-  gameState = 'title'; titlePhase = 'ready'; titleIdle = 0;
-  titleClear(); drawLogoParked();
+  resetGameStat();
 }
 
 // DeadLogic end / RestoreGameStat: continue from the last checkpoint. The ROM reverts the whole
@@ -8541,8 +8553,7 @@ function playEndingMusic() {                            // SetSoundEntry 0x41 (R
 function endEnding() {
   escaped = false; endingRadio = false; captureFade = 0;
   stopAreaMusic();
-  gameState = 'title'; titlePhase = 'ready'; titleIdle = 0;
-  titleClear(); drawLogoParked();
+  resetGameStat();                                         // RebootGame
 }
 // EndingLogic (logic/ending.asm). GS_Ending runs from the 60Hz interrupt, and InterruptTick only skips a
 // frame when the previous iteration overran; with one sprite and no actors this one fits, so an iteration
@@ -8678,21 +8689,32 @@ function openMenu(mode) {
   // Captured (EquipRemoved): the menus render EMPTY and any move selects 0 — the inventory
   // arrays keep their contents for the bag recovery (DrawWeaponMenu/DrawEquipMenu,
   // Banks0123.asm:1974/2171; MenuWeaponMove :11469).
-  menuEntries = equipRemoved ? [] : (mode === 'weapon' ? ownedWeaponIds() : [...items.keys()]);
+  const owned = mode === 'weapon' ? ownedWeaponIds() : [...items.keys()];
+  menuEntries = equipRemoved ? [] : owned;               // the cursor below does look at the kept arrays
   // GetMenuCursor (Banks0123.asm:11571-11604): with something selected the cursor lands on it;
   // with NOTHING selected (`and a / jr z, GetMenuCursor4`) it walks the slots and stops at the
   // first EMPTY one, falling back to slot 1 if every slot is full. (Was always slot 1 — #89.)
   const sel = mode === 'weapon' ? selectedWeapon : selectedItem;
-  const i = menuEntries.indexOf(sel);
+  const i = owned.indexOf(sel);
   if (i >= 0) selectIdx = i + 1;
   else {
     const slots = mode === 'weapon' ? 7 : 25;              // the menu grids the ROM walks
     let empty = 0;
-    for (let k = 0; k < slots; k++) if (!menuEntries[k]) { empty = k + 1; break; }
+    for (let k = 0; k < slots; k++) if (!owned[k]) { empty = k + 1; break; }
     selectIdx = empty || 1;
   }
   menuHoldWait = 8;
   menuDirTrigger = null; menuFireTrigger = false;
+  roomLoadTicks = SCREEN_LOAD_MENU;
+}
+// RenderScreen (Banks0123.asm:11503): back from the weapon menu, the equipment menu or the radio. It empties
+// PlayerShotsList, so whatever Snake fired, planted or buried is gone, and puts the moving lasers of room 72 at their first
+// pattern. The room is drawn again with the screen off; that time is measured, like ROOM_LOAD_SAME.
+const SCREEN_LOAD_MENU = 7, SCREEN_LOAD_RADIO = 14, SCREEN_LOAD_ROOM = 25;   // 6, 12 and 21 frames of 50 Hz
+function renderScreen() {
+  playerShots.length = 0;
+  laserRoomCnt = 0;
+  roomLoadTicks = SCREEN_LOAD_ROOM;
 }
 // Closing keeps the highlighted entry — it was already selected on the last cursor move.
 function closeMenu() {
@@ -8703,6 +8725,7 @@ function closeMenu() {
   // selected enters binoculars mode — unless this is an isolated room (ChkIsolatedRoom: disabled).
   if (wasItem && selectedItem === SELECTED_BINOCULARS && !roomIsolated(currentRoom)) { enterBinoculars(); return; }
   gameState = 'play';
+  renderScreen();
 }
 // Faithful menu slot geometry (DrawWeaponMenu Banks0123.asm:1968 / DrawEquipMenu :2165, plus the cursor
 // tables data/weaponcursorxy.asm + data/itemcursorxy.asm). Native SCREEN-5 pixels; the owned entries are
@@ -9034,7 +9057,8 @@ function drawMenu() {
     const id = list[i];
     if (!id) continue;                     // emptied slot (last unit consumed) — a gap until next open
     const p = menuSlotPos(menuMode, slotOf(id, i));
-    drawHudIcon(isWeapon ? 'w' : 'i', id, p.ix, p.iy);          // 32x16 / 16x16 icon (hud-icons.png)
+    // WeaponGfxXY: from the plastic bomb on the icons are 16x16 (SX odd) and stand 8 px further, in the middle of the 32.
+    drawHudIcon(isWeapon ? 'w' : 'i', id, p.ix + (isWeapon && id >= 5 ? 8 : 0), p.iy);
     drawText(nameMap[id] || '', p.nameX, p.iy);                // name to the right (same DY as the icon)
     if (isWeapon && id !== SUPRESSOR) {                        // 3-digit ammo (suppressor shows none)
       drawText(ammo3(weapons.get(id) || 0), p.ammoX, p.ammoY); // real inventory ammo
@@ -9078,7 +9102,7 @@ function drawRadioScreen() {
   if (radioBgImg) ctx.drawImage(radioBgImg, 48, 24);
   if (snakePortraitImg) ctx.drawImage(snakePortraitImg, 200, 40);
   if (textBox && (textBox.id === 10 || textBox.id === 155)) {            // Snake is talking
-    const it = (tickCounter >> 1) & 0x1C;
+    const it = tickCounter & 0x1C;                       // DrawSnakeFrame: TickCounter, one per tick in a text
     const f = it === 0 ? 1 : (it & 4) ? 2 : 0;
     if (snakeTalkImgs[f]) ctx.drawImage(snakeTalkImgs[f], 208, 48);
   }

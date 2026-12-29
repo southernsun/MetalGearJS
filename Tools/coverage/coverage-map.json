@@ -2749,7 +2749,7 @@
     }
   ],
   "mainBank": {
-    "_note": "Every routine of Banks0123.asm, by line range (first line of the range -> next range). compared = read line by line next to web/game.js in the 2026-12 sweep (#153-#164); assets = decoding or drawing whose RESULT is exported by Tools/ and checked there; machine = VDP, banks, keyboard, sound start: no counterpart needed; not-compared = nobody has read it next to the port yet.",
+    "_note": "Every routine of Banks0123.asm, by line range (first line of the range -> next range). compared = read line by line next to web/game.js in the 2026-12 sweep (#153-#165); assets = decoding or drawing whose RESULT is exported by Tools/ and checked there; machine = VDP, banks, keyboard, sound start: no counterpart needed; not-compared = nobody has read it next to the port yet.",
     "ranges": [
       [
         1,
@@ -2788,7 +2788,7 @@
       ],
       [
         1925,
-        "not-compared",
+        "compared",
         "weapon and equipment screens, HUD boxes: drawing"
       ],
       [
@@ -2803,7 +2803,7 @@
       ],
       [
         2915,
-        "not-compared",
+        "compared",
         "sprite palettes"
       ],
       [
@@ -2833,7 +2833,7 @@
       ],
       [
         5405,
-        "not-compared",
+        "compared",
         "Snake sprite tables: attributes, colours, patterns"
       ],
       [
@@ -2843,7 +2843,7 @@
       ],
       [
         5858,
-        "not-compared",
+        "compared",
         "copying enemy sprites to the screen"
       ],
       [
@@ -2868,7 +2868,7 @@
       ],
       [
         10058,
-        "not-compared",
+        "compared",
         "title, demo and start of the game"
       ],
       [
@@ -2883,7 +2883,7 @@
       ],
       [
         10617,
-        "not-compared",
+        "compared",
         "any key to start"
       ],
       [
@@ -2898,12 +2898,12 @@
       ],
       [
         11503,
-        "not-compared",
+        "compared",
         "screen redraw after a menu, menu arrow"
       ],
       [
         11639,
-        "not-compared",
+        "compared",
         "fading out"
       ],
       [

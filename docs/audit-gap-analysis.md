@@ -405,6 +405,11 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
 - **Areas that end the alarm (#164).** `SetAreaMusic5` writes AlertMode. By its name it is a music routine, and only its music
   half and its transmitter half had been ported; the branch that writes 0 was described in our own comment as "exempts".
   `capture` even asserted an alarm in room 164, where the original ends it. Check: `alarm` walks rooms of each kind.
+- **Speed of the title and the radio, shots after a menu (#165).** "One iteration is two ticks" was applied everywhere, though it
+  only holds while playing: light screens finish within one tick. `title` forced `tickCounter` to an even value before every
+  step, so it could not see the speed. `RenderScreen` was read as drawing only; it also empties `PlayerShotsList`.
+  Check: `title` and `radio` count real ticks, `render` closes a menu with bombs planted.
+  The weapon menu's icon offset and dash were found by putting its picture next to the video: `menu` tested slots, not icons.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

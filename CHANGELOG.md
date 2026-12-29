@@ -19,6 +19,19 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.13 — 2026-12-29
+
+### Fixed
+- **Title and radio** run at the original's speed, which is twice as fast. After a demo, game over or the ending the game starts
+  again at the Konami logo. (#165)
+- **Closing a menu or the radio** removes everything Snake has fired, planted or buried, as in the original. The screen is black
+  for a moment when a menu opens or closes. (#165)
+- **Fade to black** lowers every colour step by step. (#165)
+- **Weapon menu:** the bomb, mine, missile and silencer icons stand 8 pixels further right, and "L-MAIN" and "P-BOMB" have their
+  dash. (#165)
+
+---
+
 ## 0.13.12 — 2026-12-29
 
 ### Fixed

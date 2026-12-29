@@ -93,6 +93,13 @@ const test = `
   const fontAt = (y) => __calls.some(c => c.m==='drawImage' && c.a[0]===fontImg && c.a[6]===y);
   const arrowDrawn = __calls.some(c => c.m==='drawImage' && c.a[0]===fontImg && c.a[1]===ARROW_SX);
   const hudStrip = __calls.some(c => c.m==='fillRect' && c.a[1]===VIEW_H && c.a[3]===HUD_H);
+  { const w = new Map(weapons), sup = invSuppressor, keep = drawHudIcon, at = {};
+    weapons.clear(); for (const id of [1, 6, 5, 7, 3, 2]) weapons.set(id, 10); invSuppressor = true;
+    drawHudIcon = (k, id, x, y) => { if (k === 'w' && y < 190) at[id] = x + ',' + y; };
+    gameState = 'play'; openMenu('weapon'); drawMenu(); drawHudIcon = keep;
+    __check('#165 small weapon icons (WeaponGfxXY, SX odd) stand 8 px further', at[1] === '24,40' && at[6] === '32,64' && at[5] === '32,88' && at[7] === '32,112' && at[3] === '136,40' && at[2] === '136,64' && at[8] === '104,168', JSON.stringify(at));
+    __check('#165 the names have their dash (font 0x40)', names.weapons[5] === 'P@BOMB' && names.weapons[6] === 'L@MAIN', names.weapons[5]);
+    weapons.clear(); for (const [k, v] of w) weapons.set(k, v); invSuppressor = sup; gameState = 'play'; openMenu('weapon'); }
   __check('weapon title row drawn at y=16', fontAt(16));
   __check('weapon OPTION label drawn at y=144', fontAt(144));
   __check('weapon arrow cursor glyph drawn', arrowDrawn);

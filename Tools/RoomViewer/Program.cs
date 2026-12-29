@@ -278,7 +278,7 @@ internal static class Program
             if (t == "0") { sb.Append(' '); continue; }                 // bare 0 = space between words
             break;                                                       // #ff / 0FFh / other -> terminator
         }
-        return sb.ToString().Replace('@', ' ').Trim();                   // @ separator -> space
+        return sb.ToString().Trim();                                     // @ stays: font char 0x40 is the dash
     }
 
     private static void RenderHeadless(GameData data, string[] args)

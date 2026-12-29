@@ -144,12 +144,14 @@ const test = `
   iter2(10);                                          // pending call ticking
   stops = 0;
   openRadio();
+  __check('#165 the screen is off while the radio is drawn', roomLoadTicks === 14); iter2(14);
   __check('opening the radio stops the incoming call (DrawRadio: flag 2)',
     gameState === 'radio' && radioCallFlag === 2 && stops === 1 && noiseOn === 1);
   iter2(1);                                           // idle -> ChkRadioReceiv matches
   __check('auto-reply starts the signal (state 2, LED delay 0x10)',
     radioState === 2 && radioLedDelay === 0x10, 'state='+radioState);
-  iter2(0x10 + 11 * 2);                               // first LED after 0x10, then 2 each
+  { const seen = []; let last = 0; tickCounter = 2; for (let i = 1; i <= 38; i++) { update(); if (radioLedCnt !== last) seen.push(i); last = radioLedCnt; }
+    __check('#165 the radio runs once per tick: first lamp after 16, then one per 2 ticks', seen.join() === [...Array(12).keys()].map((k) => 16 + 2 * k).join(), seen.join()); }
   __check('all 12 LEDs lit -> reply state', radioLedCnt === 12 && radioState === 3, 'leds='+radioLedCnt);
   iter2(1);
   __check('reply opens Big Boss text 3 over the radio (noise muted)',
@@ -169,7 +171,7 @@ const test = `
   __check('back on 120.85: the auto-reply rings again', radioFreq === 0x85 && radioState === 2);
 
   // --- frequency clamps + hold repeat (ChgRadioFreq) ---
-  closeRadio(); openRadio();                          // reset to idle (openRadio needs 'play')
+  closeRadio(); openRadio(); roomLoadTicks = 0;                          // reset to idle (openRadio needs 'play')
   radioFreq = 0x99; radioDirTrigger = 'right'; iter2(1);
   __check('clamped at 120.99', radioFreq === 0x99);
   radioFreq = 0x00; radioDirTrigger = 'left'; iter2(1);
@@ -189,9 +191,9 @@ const test = `
   __check('no caller on 120.52: idle', radioState === 1);
 
   // --- wait-call (room 4): answers only after SEND ---
-  closeRadio(); gameState = 'play';
+  closeRadio(); roomLoadTicks = 0; gameState = 'play';
   setRoom(4);                                         // no auto-tune entry: RadioFreq persists
-  openRadio();
+  openRadio(); roomLoadTicks = 0;
   radioFreq = 0x85;                                   // the player tunes to Big Boss
   iter2(10);
   __check('wait-call entry ignores RECV idling', radioState === 1);
@@ -205,7 +207,7 @@ const test = `
   iter2(0x10 + 11 * 2 + 1);
   __check("room 4's reply is Big Boss text 3", gameState === 'text' && textBox && textBox.id === 3);
   textBox.grow = 99; dismissText(); dismissText();
-  closeRadio();
+  closeRadio(); roomLoadTicks = 0;
   __check('closing the radio stops the noise and resumes play', gameState === 'play' && noiseOff > 0);
 
   // ================= ChkRadioReply gates =================

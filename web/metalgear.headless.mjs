@@ -45,14 +45,14 @@ const test = `
   bomb(1); bomb(1); bomb(2);                       // three WRONG bombs first
   __check('wrong-order bombs leave it standing (the buffer just shifts)', mgAlive===true);
   for (const s of PLAY) bomb(s);
-  // #162 DestroyMetalG: 35 iterations of explosions before the wreck and the text
-  __check('the FULL 16-bomb sequence destroys Metal Gear: it explodes first', mgAlive===false && mgBlast===0 && !mgDestroyed && cameras.every((c)=>c.life===0));
+  // #162 DestroyMetalG: 36 iterations of explosions before the wreck and the text
+  __check('the FULL 16-bomb sequence destroys Metal Gear: it explodes first', mgAlive===false && mgBlast===-1 && !mgDestroyed && cameras.every((c)=>c.life===0));
   { const white=[]; let wreck=0, text=0, first=null; snake.x=100; snake.y=170; snake.controlMod=CONTROL_NORMAL; held.clear(); held.add('dir:left'); dirRecency.length=0; dirRecency.push('left');
     let moved=0; tickCounter=1; for (let i=1;i<=40&&!text;i++) { for (let k=0;k<2;k++) update(); if (i===1) first=[destructionOn, destructTimer, openedDoorIds.has(99)];
       if (snake.x!==100) moved=i; if (mgWhite()) white.push(mgBlast); if (mgDestroyed&&!wreck) wreck=i; if (gameState==='text') text=i; }
     __check('#162 step 1 starts the countdown at 3000 and opens door 99', first.join()==='true,3000,true', first.join());
-    __check('#162 the wreck comes at step 33, the EMERGENCY text at step 35', wreck===33 && text===35 && textBox.id===150, wreck+' '+text);
-    __check('#162 colour 15 is white in steps 1, 4, 5, 8, 9 ... 33', white.join()==='1,4,5,8,9,12,13,16,17,20,21,24,25,28,29,32,33', white.join());
+    __check('#162 the wreck comes at step 34, the EMERGENCY text at step 36', wreck===34 && text===36 && textBox.id===150, wreck+' '+text);
+    __check('#162 colour 15 is white in counts 0, 1, 4, 5, 8, 9 ... 33', white.join()==='0,1,4,5,8,9,12,13,16,17,20,21,24,25,28,29,32,33', white.join());
     __check('#162 Snake cannot move meanwhile', !moved && snake.x===100, 'moved at '+moved);
     __check('#162 the explosion sprites sit where ExplosionMG..MG6 put them', MG_EXPLOSION.map((e)=>e.until+':'+e.parts.map((p)=>p.join(' ')).join('|')).join(';')===
       '5:s 0 -8 -48|s 0 0 -16;10:s 1 -8 -48|s 1 0 -16|s 0 -16 -32;15:s 2 -8 -48|s 2 0 -16|s 1 -16 -32|b 0 0 -56;20:s 2 -16 -32|b 1 0 -56|b 0 -8 -32;25:w 4 -8 -64|w 5 8 -64|w 6 -8 -48|w 7 8 -48|b 1 -8 -32;33:w 4 -16 -40|w 5 0 -40|w 6 -16 -24|w 7 0 -24');

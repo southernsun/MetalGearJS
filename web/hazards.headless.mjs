@@ -380,7 +380,40 @@ const test = `
   desertSecurity.timer=0; desertSecurity.status=1; selectedItem=SELECTED_UNIFORM;
   iter2(desertSecurityTick, 1);     // doorStep 0 -> "Come in"
   iter2(desertSecurityTick, 1);     // doorStep 1 -> open the door
-  __check('wearing the uniform opens the lock-12 building-2 door', doorBuild2Open===true && desertSecurity===null);
+  __check('wearing the uniform opens the lock-12 building-2 door', doorBuild2Open===true);
+  // DesertSecurityLogic: DOOR_STATUS stays 2, the actor stays. Take the uniform off and the alarm still goes.
+  __check('#168 he stays on guard after "Come in"', desertSecurity!==null && desertSecurity.doorStep===2);
+  gameState='play'; iter2(desertSecurityTick, 5); __check('#168 nothing happens while the uniform stays on', alertMode===false && gameState==='play');
+  selectedItem=0; iter2(desertSecurityTick, 1); __check('#168 the uniform off again: alarm', alertMode===true && desertSecurity===null);
+  gameState='play';
+
+  // ==== #168 found by the bot ====
+  // ParachuteLogic + ChkExitRoom: the bottom of the room is Y 186.
+  currentRoom=204; snake.controlMod=CONTROL_PARACHUTE; parachuteCnt=2; snake.y=184; parachuteControl();
+  __check('#168 the parachute is still in the room at Y 185', snake.y===185 && currentRoom===204);
+  parachuteControl(); __check('#168 and goes on at Y 186', snake.y===0x30 && parachuteCnt===1);
+  // ChkWeaponShot (weaponuse.asm:13-15): no weapon in room 204
+  { const w=selectedWeapon, inv=weapons.get(HAND_GUN); selectedWeapon=HAND_GUN; weapons.set(HAND_GUN,10); snake.anim=ANIM_NORMAL; playerShots.length=0;
+    currentRoom=204; fireQueued=true; chkWeaponShot(); __check('#168 no shooting from the parachute', playerShots.length===0);
+    currentRoom=0; fireQueued=true; chkWeaponShot(); __check('#168 (and in room 0 the same trigger does shoot)', playerShots.length===1);
+    // PlayerShotsLogic leaves the status of a shot behind, also after the shot is gone
+    playerShots[0].status=2; playerShots[0].timer=1; const slot=playerShots[0].slot; movePlayerShots();
+    __check('#168 the status of a shot stays behind until the room changes', playerShots.length===0 && shotStatus[slot]!==0, shotStatus.join());
+    selectedWeapon=w; if (inv==null) weapons.delete(HAND_GUN); else weapons.set(HAND_GUN,inv); }
+  snake.controlMod=CONTROL_NORMAL;
+  // EnemiesLogic: a stunned guard only bounces; ChkActorExitRoom comes after he wakes up.
+  { const g={x:255,y:100,dir:'right',state:'alert',stunnedCnt:3,life:4,anim:0,slot:0,nspr:2,punchesCnt:0}; guards=[g]; tickCounter=0; updateGuard();
+    __check('#168 a stunned guard at the edge stays in the room', guards.includes(g)); guards=[]; guard=null; }
+  // ChkKillPunching replaces the logic of the false Dr. Madnar, MoveActor goes on: he keeps sinking.
+  { fakeMadnar={x:128,y:96,status:3,timer:9,anim:0,id:ID_FAKE_MADNAR,life:9,stunnedCnt:0,punchesCnt:0,punched:true,slot:0,nspr:2}; tickCounter=0; fakeMadnarTick();
+    __check('#168 the false Dr. Madnar sinks on while he is punched', fakeMadnar && fakeMadnar.y===97 && fakeMadnar.timer===9); fakeMadnar=null; }
+  // AddEnemy5: a sprite at Y 0E0h counts as free, and at Y 16 the six at the top of the tank are drawn there.
+  { const keep=[midBosses,tankShells,cameras,mines]; cameras=[]; mines=[]; tankShells=[]; const tank={kind:'tank',x:128,y:16,drawnY:16,slot:0,nspr:20}; midBosses=[tank];
+    const got=(y)=>{ tank.drawnY=y; return takeSlot({}, ID_TANK_SHELL_BOSS); }, need=NUM_SPR_ENEMIES[ID_TANK_SHELL_BOSS-1]; tank.nspr=23-need;
+    __check('#168 no sprites left for a shell', got(17)===false, need);
+    __check('#168 but at Y 16 the tank lends him six', got(16)===true);
+    [midBosses,tankShells,cameras,mines]=keep; }
+  currentRoom=69;
   previousRoom=70; doorBuild2Open=false; alertMode=false; buildDesertSecurity(69);
   desertSecurity.timer=0; desertSecurity.status=1; selectedItem=0;
   iter2(desertSecurityTick, 1);

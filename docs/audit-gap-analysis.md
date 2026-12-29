@@ -421,6 +421,11 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   them, most in what a screen leaves behind (`TargetSpr`, `ControlHoldWait`, the size of a pitfall, the alarm after the telescope).
   Check: `--menus`, `--exits` and `--story`, also in the recording: 426 scenes, 150,743 steps. Look at what never ran, not only at
   what is the same.
+- **Metal Gear, gate guard, parachute, stunned guards (#168, v0.14.2).** Why not caught: keys at random never lay 16 bombs in the right
+  order, jump from the roof or reach the gate in uniform, so Big Boss, bombs on walls, the parachute and the ladders never ran beside
+  the original. Our own suite even asserted that the gate guard was gone after "Come in", and it called `forceOpenDoor` where the
+  original only sets a byte for later visits.
+  Check: `--hunt` (a bot with a goal) and `--missions` (63 places in the story), in the recording too: 527 scenes, 269,717 steps.
 - **Not covered by that:** pictures, sound, title, demo, ending, and the real length of an iteration.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has

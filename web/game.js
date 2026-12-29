@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.14.1';
+const APP_VERSION = '0.14.2';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -669,7 +669,7 @@ function setRoom(n) {
   // but setRoom() runs first here. Flushed by flushRoomEntryInit() ahead of the first actor tick.
   roomEntryInitPending = true;
   targetSprite = false;     // InitRoom2 frees the shots' sprites
-  playerShots.length = 0;   // room change clears any in-flight player shots
+  playerShots.length = 0; shotStatus.fill(0);   // room change clears any in-flight player shots
   updateAreaMusic();        // SetAreaMusic6: the RoomsMusic nibble picks the track
 
   // SetAreaMusic6 (Banks0123.asm:1609-1612): entering a room first cuts a playing ring SFX.
@@ -719,13 +719,17 @@ const roomActorLists = () => [guards, elevGuards, cameras, mines, gasClouds, bar
   boomerangs, prisoners, tankShells, pitfalls, midBosses, ftFlames, roofBridges || [], [powerSwitch, duck, hindD, boss, bigBoss, fakeMadnar].filter(Boolean),
   extraActors.filter((e) => e.alive())];
 function takeSlot(o, id) {
-  const used = new Set(); let left = 22, slot = 0;
-  for (const l of roomActorLists()) for (const a of l) if (a !== o && a.slot != null) { used.add(a.slot); left -= a.nspr; }
+  const used = new Set(); let left = 22, slot = 0, lent = 0;
+  for (const l of roomActorLists()) for (const a of l) if (a !== o && a.slot != null) { used.add(a.slot); left -= a.nspr - (a.lent || 0); lent += a.lent || 0; }
+  // AddEnemy5 takes a sprite for free when its Y is 0E0h. The six at the top of the tank are drawn there while he is at Y 16
+  // (16 - 48 = 0E0h), so a shell or a bullet can get them although they are his.
+  const tank = midBosses.find((b) => b.kind === 'tank' && b.drawnY === 16);
+  lent = tank ? 6 - lent : 0; left += lent;
   for (const e of extraActors) if (e.gone) left -= e.nspr;       // ROM quirk: a guard who leaves on entry keeps his sprites
   while (used.has(slot)) slot++;
   const need = NUM_SPR_ENEMIES[id - 1] || 0;
   if (slot > 15 || need > left) return false;
-  o.slot = slot; o.nspr = need;
+  o.slot = slot; o.nspr = need; o.lent = Math.min(need, lent);
   return true;
 }
 function slotRoomActors(n) {     // SetupEnemyRoom: the room's own list, in order
@@ -1147,7 +1151,8 @@ function setText(id, mode) {
   const t = textsData ? textsData[id] : null;
   if (!t) { console.warn('No text', id); return; }
   // While playing, an iteration takes two ticks: TW_Init comes after the second. The radio is light, one tick each.
-  const wait = gameState === 'radio' ? -1 : -2;
+  // MessageLogic: the EMERGENCY text first clears the sprites in both buffers, two iterations (MetalGear_KO 1 -> 3).
+  const wait = (gameState === 'radio' ? -1 : -2) - (id === 150 ? 2 : 0);
   textReturnState = gameState;
   gameState = 'text';
   textBox = { id, cfg: t.cfg, pages: t.pages, page: 0, shown: 0, wait: false, waitCnt: 0x60,
@@ -1506,9 +1511,9 @@ function desertSecurityTick() {
   if (selectedItem !== SELECTED_UNIFORM) {                   // DesertSecurity2: no uniform -> alarm
     raiseAlarm(currentRoom, false, 0x1E); desertSecurity = null; return;   // DesertSecurity2: `ld a,1Eh`
   }
+  if (ds.doorStep === 2) return;                             // he stays on guard: the warning may still come, and so may the alarm
   if (ds.doorStep === 0) { ds.doorStep = 1; setText(127, 2); return; }   // DesertSecurity3: "Come in"
-  doorBuild2Open = true;                                     // DesertSecurity4: DoorBuild2LockedF
-  desertSecurity = null;
+  doorBuild2Open = true; ds.doorStep = 2;                    // DesertSecurity4: DoorBuild2LockedF
 }
 
 // ---- Elevator-guard relieve ceremony (guardelevator.asm / elevatorguardspawner.asm; room 3) -
@@ -1988,7 +1993,7 @@ function parachuteControl() {
   snake.y += 1;
   snake.x += (romTicks() & 16) ? -1 : 1;
   snake.state = 'idle';
-  if (snake.y >= 0xB8) {                           // NextParachuteRoom
+  if (snake.y >= 186) {                            // ChkExitRoom -> NextParachuteRoom
     if (--parachuteCnt > 0) { changeRoom(204); snake.y = 0x30; return; }  // SetParachuteStartY (X keeps the drift)
     const room = PARACHUTE_LANDING[parachuteJumpId] || 10;
     changeRoom(room);
@@ -2499,6 +2504,7 @@ function midBossTick() {
     if (b.life <= 0) { midBossKill(b, i); continue; }
     b.anim = (b.anim + 1) & 0xff;
     if (b.kind === 'tank') {
+      b.drawnY = Math.floor(b.y);                            // his sprites follow an iteration later
       if (Math.abs(snake.x - b.x) < 5 && b.cannon === 1) {     // cannon column: PlayerX-X+4 < 9 unsigned = ±4 (#102)
         const s = { x: b.x, y: b.y + 4 };
         if (takeSlot(s, ID_TANK_SHELL_BOSS)) { tankShells.push(s); playBuf(assets.rocketBuf); }                          // shell shot
@@ -2927,17 +2933,17 @@ function chkMetalGearBomb(b) {
 // 0x53), and OPEN door 99 (118<->119: DoorOpenArray+62h=0 — open from now on, no push). `silent`
 // skips the unskippable EMERGENCY text 150 — used by the ?mgko dev shortcut. OpenBigBossDoor is kept
 // as the ChkBigBossDoor fallback.
-// It takes 35 iterations (mgBlastTick), in which Snake cannot move (PlayModeLogic skips PlayerControlLogic).
+// It takes 36 iterations (mgBlastTick), in which Snake cannot move (PlayModeLogic skips PlayerControlLogic).
 function destroyMetalGear(silent) {
-  if (silent) { cameras = []; for (mgBlast = 0; mgBlast != null;) mgBlastTick(true); return; }
-  mgAlive = false; mgBlast = 0;                  // KillActor: COLLISION_CFG 0, then DestroyMetalG
+  if (silent) { cameras = []; for (mgBlast = -1; mgBlast != null;) mgBlastTick(true); return; }
+  mgAlive = false; mgBlast = -1;                 // KillActor sets ANIM_CNT to 0 in the next iteration and runs DestroyMetalG at once
   for (const c of cameras) c.life = 0;           // both laser cameras explode along with it
   playBuf(assets.guardDeadBuf);                  // KillActor: SFX 0x16
 }
 function mgBlastTick(silent) {
   if (mgBlast == null || !extraHere(0x11) || (!silent && (tickCounter & 1) !== 0)) return;
   switch (++mgBlast) {
-    case 1:                                      // BossDefeatedLogic, first iteration
+    case 0:                                      // BossDefeatedLogic, first iteration
       mgAlive = false;
       destructionOn = true;
       destructTimer = 3000;                      // 0x3000 BCD = 3000 decimal units
@@ -2955,7 +2961,7 @@ function mgBlastTick(silent) {
 // DestroyMetalG sets palette entry 15 to white (ANIM_CNT bit 1 clear) or black, its normal colour. That entry is in the
 // room, Snake, the shots and the HUD icons. Colours 0 and 15 are both black, so the room needs the exported mask; in
 // the sheets colour 0 is transparent, so there every black pixel is colour 15.
-const mgWhite = () => mgBlast > 0 && (mgBlast & 2) === 0;
+const mgWhite = () => mgBlast != null && mgBlast >= 0 && (mgBlast & 2) === 0;
 const whiteSheets = new Map();
 function flash15(img) {
   if (!mgWhite() || !img || !img.width) return img;
@@ -2978,7 +2984,7 @@ const MG_EXPLOSION = [
   { until: 0x21, parts: [['w', 4, -16, -40], ['w', 5, 0, -40], ['w', 6, -16, -24], ['w', 7, 0, -24]] },
 ];
 function drawMgBlast() {
-  if (!mgBlast) return;
+  if (mgBlast == null || mgBlast < 0) return;
   const e = MG_EXPLOSION.find((x) => mgBlast < x.until);
   if (!e) return;                                // EmptySprColx6: the sprites are gone from 21h on
   const sheets = { s: explosionSSheet, b: explosionBSheet, w: explosionBWSheet };
@@ -3199,7 +3205,10 @@ function fakeMadnarTick() {
   if (f.stunnedCnt > 0) { f.stunnedCnt--; stunnedBounce(f); return; }
   if (f.life <= 0) { fakeMadnar = null; playBuf(assets.guardDeadBuf); return; }   // KillEnemy: gone, and his trap with him
   f.anim = (f.anim + 1) & 0xff;
-  if (f.punched) { if (chkKillPunching(f)) { fakeMadnar = null; playBuf(assets.guardDeadBuf); } return; }
+  if (f.punched) {                                 // ChkKillPunching in place of his logic; MoveActor goes on
+    if (chkKillPunching(f)) { fakeMadnar = null; playBuf(assets.guardDeadBuf); } else if (f.status === 3) f.y += 1;
+    return;
+  }
   // FakeMadnadLogic's staging (fakemadnar.asm): touch -> the freed pose; the NEXT
   // iteration speaks (text 109, gameplay pauses); the pitfall is added — with its open
   // SFX — only on the iteration AFTER the text closes; then he SINKS into it
@@ -4457,9 +4466,7 @@ let doorBuild2Open = false, jeniOpenDoor = false, openBigBossDoor = false;
 // Metal Gear's death opens door 99 (+62h), Big Boss's death opens door 107 (+6Ah).
 const openedDoorIds = new Set();
 function forceOpenDoor(id) {
-  openedDoorIds.add(id);
-  const d = activeDoors.find((x) => x.id === id);
-  if (d && !d.open) openDoor(d);
+  openedDoorIds.add(id);                         // DoorOpenArray: for the next visits. In the room now, OpenBigBossDoor opens it (doorLockAllows).
 }
 
 // PunchWallDirs (logic/doors/opendoor.asm:380): the facing required to punch wall render
@@ -4523,6 +4530,7 @@ function openDoor(d) {
   else playDoor();
   if (d.type === 6) { d.open = true; keepDoorOpen(d); rebuildCollision(); return; }
   d.opening = true;
+  // Divergence: for type 12 the original's EraseDoorDummy never ends this mode, the game hangs (docs/faithfulness-divergences.md).
   d.openTotal = d.type >= 7 ? WALL_BREAK_TICKS : DOOR_OPEN_TICKS_BY_TYPE[d.type] || DOOR_OPEN_TICKS;
   d.openTimer = d.openTotal + DOOR_INIT_TICKS;
 }
@@ -6275,8 +6283,9 @@ let devShowCollision = false;// ?collision dev hook: tint solid tiles to inspect
 function updateGuard() {
   for (const g of [...guards]) {
     if (!here(g)) continue;
+    const stunned = g.stunnedCnt > 0;               // EnemiesLogic: only the bounce then, no ChkActorExitRoom
     updateGuardOne(g);
-    if (g.state === 'alert' && leftRoom(g) && guards.includes(g)) guards.splice(guards.indexOf(g), 1);   // only chasers get there
+    if (!stunned && g.state === 'alert' && leftRoom(g) && guards.includes(g)) guards.splice(guards.indexOf(g), 1);   // only chasers get there
   }
   guard = guards[0] || null;
 }
@@ -7642,7 +7651,7 @@ const shotSlot0Free = () => !playerShots.some((p) => p.slot === 0);
 function chkWeaponShot() {
   const trig = fireQueued; fireQueued = false;
   if (!selectedWeapon) return;
-  if (currentRoom >= 224) return;
+  if (currentRoom >= 224 || currentRoom === 204) return;     // lifts and ladders, and hanging from the parachute
   if (snake.anim === ANIM_WATER || snake.anim === ANIM_DEEP_WATER || snake.anim === ANIM_BOX) return;
   switch (selectedWeapon) {
     case HAND_GUN:         if (trig) fireBullet(HAND_GUN, 0); break;
@@ -7855,6 +7864,7 @@ function hitEnemies() {
   }
 }
 function movePlayerShots() {
+  for (const s of playerShots) if (s.slot != null) shotStatus[s.slot] = shotRomStatus(s);      // stays behind for listenShotsChkTouch
   const c = assets.collision;
   const solidAt = (x, y) => {
     const tx = (x & 0xFF) >> 3, ty = (y & 0xFF) >> 3;
@@ -8640,7 +8650,7 @@ function openMenu(mode) {
 // pattern. The room is drawn again with the screen off; that time is measured, like ROOM_LOAD_SAME.
 const SCREEN_LOAD_MENU = 7, SCREEN_LOAD_RADIO = 14, SCREEN_LOAD_ROOM = 25;   // 6, 12 and 21 frames of 50 Hz
 function renderScreen() {
-  playerShots.length = 0;
+  playerShots.length = 0; shotStatus.fill(0);
   laserRoomCnt = 0; targetSprite = false;           // SprShootsAtt is emptied too
   redrawPitfalls();
   roomLoadTicks = SCREEN_LOAD_ROOM;

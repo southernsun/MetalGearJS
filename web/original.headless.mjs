@@ -10,9 +10,9 @@ if (process.argv[2]) {
   const { replay, keysOf } = await import('../Tools/z80/compare.mjs'), part = +process.argv[2] - 1, out = [];
   for (const [i, s] of readGolden().entries()) if (i % PARTS === part) {
     let at = -1, note = '';
-    s.keys = keysOf(s);
+    s.keys ||= keysOf(s);
     try { at = await replay(s, s.tick, s.rec); } catch (e) { note = e.stack.split('\n').slice(0, 2).join(' '); }
-    out.push([s.room, s.run + (s.mode ? ' --' + s.mode : ''), s.steps, at, note]);
+    out.push([s.mission ?? s.room, s.run + (s.mode ? ' --' + s.mode + (s.mode === 'mission' ? 's' : '') : ''), s.steps, at, note]);
   }
   process.send(out);
 } else {

@@ -1,9 +1,12 @@
 // Runs the original game (msx.mjs) and web/game.js side by side: same room, same place, same keys, same random numbers,
 // and compares their state after every iteration. See docs/tools/z80-compare.md.
+import { readFileSync } from 'node:fs';
 import { Msx } from './msx.mjs';
 import { loadPort } from '../trace/port-trace.mjs';
 import { DIR_NUM, portGameMode } from '../trace/vars.mjs';
 
+const DOORS = JSON.parse(readFileSync(new URL('../../web/assets/doors.json', import.meta.url), 'utf8'));
+const DOOR_TYPES = JSON.parse(readFileSync(new URL('../../web/assets/door-types.json', import.meta.url), 'utf8'));
 const ACT = 0x80, DIRS = ['up', 'down', 'left', 'right'];
 export const rng = (seed) => { let s = seed >>> 0 || 1; return (n) => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s % n; }; };
 
@@ -34,12 +37,13 @@ export function enterOriginal(m, s) {
   m.load(m.start); m.set('PreviousRoom', s.from ?? 0); m.set('Room', s.room);
   m.set('Class', s.cls ?? 3); m.set('MaxLife', [0x18, 0x20, 0x28, 0x30][s.cls ?? 3]); m.set('Life', s.life ?? 0x30);
   for (let i = 0; i < 0x20; i++) m.set('Weapons', 0, i);
-  (s.weapons || []).forEach(([id, n], i) => { m.set('Weapons', id, i * 4); m.set('Weapons', bcd(n % 100), i * 4 + 1); m.set('Weapons', n / 100 | 0, i * 4 + 2); m.set('WeaponsTaken', 1, id - 1); });
+  (s.weapons || []).forEach(([id, n], i) => { m.set('Weapons', id, i * 4); m.set('Weapons', bcd(n % 100), i * 4 + 1); m.set('Weapons', n / 100 | 0, i * 4 + 2); if (id < 5) m.set('WeaponsTaken', 1, id - 1); });          // SetItemAsTaken: bombs, mines and missiles can be taken again
   m.set('SelectedWeapon', s.weapon || 0); m.set('WeaponInUse', s.weapon || 0);
   for (let i = 0; i < 0x70; i++) m.set('Equipment', 0, i);
   (s.items || []).forEach(([id, n], i) => { m.set('Equipment', id, i * 4); m.set('Equipment', bcd(n), i * 4 + 1); m.set('ItemsTaken', 1, id - 1); });
   m.set('SelectedItem', s.item || 0); m.set('NextRoomDirect', s.dir ?? 0); m.set('RadioCallFlag', 2);
   if (s.flags) for (const [k, v] of Object.entries(s.flags)) m.set(k, v);
+  for (const id of s.doors || []) m.set('DoorOpenArray', 0, id);
   for (const l of ['SetRadioArea', 'UpdateRadio', 'SetAreaMusic2', 'AddDoorsData']) m.call(l);
   m.set('PlayerX', s.x); m.set('PlayerY', s.y); m.set('PlayerXdec', 0); m.set('PlayerYdec', 0); m.set('PlayerDirection', s.face || 2);
   m.set('PlayerControlMod', 0); m.set('PlayerAnimation', 0); m.set('GameMode', 0);
@@ -53,12 +57,14 @@ export async function enterPort(tick, s, random) {
   S('gameState', 'play'); S('currentRoom', s.from ?? 0);
   snake.class = s.cls ?? 3; snake.maxLife = G('RANK_MAX_LIFE')[s.cls ?? 3]; snake.life = s.life ?? 0x30;
   snake.x = s.x; snake.y = s.y; snake.dir = DIRS[(s.face || 2) - 1]; snake.controlMod = 0; snake.invulnTimer = 0; snake.anim = 0; snake.state = 'idle';
-  G('weapons').clear(); for (const [id, n] of s.weapons || []) { G('weapons').set(id, n); G('weaponsTaken').add(id); }
+  G('weapons').clear(); for (const [id, n] of s.weapons || []) { G('weapons').set(id, n); if (id < 5) G('weaponsTaken').add(id); }
   S('selectedWeapon', s.weapon || 0);
   G('items').clear(); for (const [id, n] of s.items || []) { G('items').set(id, n); G('itemsTaken').add(id + 8); }
   S('selectedItem', s.item || 0); S('enterDir', s.dir ?? 0);
   S('tickCounter', (tick * 2 + 1) & 255);
   for (const [n, v] of s.port || []) S(n, v);
+  for (const id of s.doors || []) G('openedDoorIds').add(id);
+  S('card7Taken', (s.items || []).some(([i]) => i === 0x14));                  // InitArnold looks at it; taking the card sets it
   if (s.freq != null) { S('poisoned', !!s.poisoned); S('transmiTaken', s.items.some(([i]) => i === 0x17)); }
   G('setRoom')(s.room); S('roomLoadTicks', 0); if (s.freq != null) S('radioFreq', s.freq); G('flushRoomEntryInit')();
   return sb;
@@ -80,7 +86,7 @@ function panelOriginal(m, mode, ctl) {
   if (mode === 2 || mode === 3) t += ' cursor ' + m.get('SelectIdx');
   if (mode === 4) t += ' radio ' + [m.get('RadioFreq').toString(16), m.get('EquipRadioStatus'), m.get('RadioLedCnt')];
   if (ctl === 2) t += ' lift ' + m.get('ElevatorY');
-  if (m.get('DestructionTimerOn')) t += ' count ' + (dec(m.get('DestructTimerH')) * 100 + dec(m.get('DestructTimer')));
+  if (m.get('DestructionTimerOn') && (m.get('DestructTimerH') || m.get('DestructTimer'))) t += ' count ' + (dec(m.get('DestructTimerH')) * 100 + dec(m.get('DestructTimer')));
   return t;
 }
 function panelPort(G, mode, ctl) {
@@ -101,6 +107,7 @@ export function stateOriginal(m) {
     const g = (o) => m.get('EnemyList', i * ACT + o), id = g(0);
     if (!id) continue;
     const k = GUARDS.has(id & 127) ? 'guard' : NAMES[id & 127]; if (!k || (id & 128)) continue;
+    if (id === 0x11 && !g(13)) continue;                         // Metal Gear is destroyed, his explosions begin in the next iteration
     if (id === 7 && !g(13)) continue;                            // a mine that goes off
     if ([4, 5, 0x1E, 0x30].includes(id) && g(0x45)) continue;          // REMOVE_GUARD: hidden at the entrance, gone in his first logic
     (a[k] ||= []).push({ x: g(5), y: g(3), id, status: g(1), wait: g(0x12), life: g(13), anim: g(12), dir: g(0x11), slot: i, stun: g(0x1F) });
@@ -192,11 +199,22 @@ function story(s, r) {
 const WALL_DIRS = [2, 2, 3, 4, 3, 1, 2, 3, 4, 1, 4, 4, 1, 3];     // PunchWallDirs (opendoor.asm)
 export function waysOut(m) {
   const spots = freeSpots(m), out = [];
+  // Where to stand to lay a bomb against a wall: the bomb (a step ahead of him) has to be inside the wall's area.
+  const bombSpot = (type, x, y) => {
+    const t = DOOR_TYPES[type], l = [];
+    for (const [a, b] of spots) for (const [dir, [ox, oy]] of [[1, [0, -8]], [2, [0, 4]], [3, [-12, 0]], [4, [12, 0]]].filter(() => t)) {
+      const dx = a + ox - x - t.openOffX, dy = b + oy - y - t.openOffY;
+      if (dx >= 2 && dy >= 2 && dx < t.openNX - 2 && dy < t.openNY - 2) l.push([Math.abs(dx - t.openNX / 2) + Math.abs(dy - t.openNY / 2), dir, a, b]);
+    }
+    return l.sort((p, q) => p[0] - q[0])[0];
+  };
   const near = (x, y, dir) => { const up = dir < 3; return spots.map(([a, b]) => [Math.abs(a - x) * (up ? 4 : 1) + Math.abs(b - y) * (up ? 1 : 4), a, b]).sort((a, b) => a[0] - b[0])[0]; };
   for (let i = 0; i < 8; i++) {
     const g = (o) => m.get('DoorsList', i * 16 + o), id = g(0), lock = g(2) & 31, type = g(3); if (!id || !type || type > 20) continue;
     const dir = type < 5 ? type : type === 5 ? 1 : type === 6 ? 4 : WALL_DIRS[type - 7], size = type < 3 || type === 5 ? 16 : 4;
-    const b = near(g(6) + size, g(5) + (type === 1 || type === 5 ? 32 : type === 2 ? 0 : 32), dir); if (b) out.push({ dir, wall: type >= 7, item: lock >= 2 && lock <= 9 ? 11 + lock : 0, at: [b[1], b[2]] });
+    const b = near(g(6) + size, g(5) + (type === 1 || type === 5 ? 32 : type === 2 ? 0 : 32), dir); const bs = type >= 7 && [11, 16].includes(lock) && bombSpot(type, g(6), g(5));
+    if (bs) out.push({ id, dir, wall: true, bomb: bs[1], item: 0, at: [bs[2], bs[3]] });
+    else if (b) out.push({ id, dir, wall: type >= 7, item: lock >= 2 && lock <= 9 ? 11 + lock : 0, at: [b[1], b[2]] });
   }
   for (const [dir, x, y] of [[1, 128, 0], [2, 128, 191], [3, 0, 100], [4, 255, 100]]) {
     const side = spots.filter(([a, b]) => (dir === 1 ? b < 60 : dir === 2 ? b > 150 : dir === 3 ? a < 40 : a > 210)); if (!side.length) continue;
@@ -214,7 +232,39 @@ export function keysOf({ seed, play: [kind, a, b] }) {
   if (kind === 'walk') return randomKeys(seed, a, b);
   return [...Array.from({ length: 140 }, (_, i) => (b && i % 6 === 5 ? 32 : 1 << (a - 1))), ...randomKeys(seed, 260, { punch: 3 })];      // out through that side; a wall needs punches
 }
-export function scene(m, room, seed, { deep = false, story: tale = false, exits = false, menus = false, steps = deep ? 1200 : 300 } = {}) {
+// Places in the story where Snake has to do something special to see what comes next. The room number of a scene is its place in
+// this list. set: what he has with him; go: what he aims for (hunter).
+const COUNTDOWN = [{ DestructionTimerOn: 1, DestructTimerH: 0x25 }, [['destructionOn', true], ['destructTimer', 2500]]];
+const LIFTS = [3, 15, 27, 39, 53, 63, 72, 81, 88, 95, 109, 115, 154, 205, 206, 207];
+export const MISSIONS = [
+  { name: 'big boss', room: 119, steps: 1500, flags: { BigBossStat: 2, ...COUNTDOWN[0] }, port: [['bigBossSpeechDone', true], ...COUNTDOWN[1]] },
+  { name: 'metal gear', room: 118, steps: 2600, weapon: 5, go: 'metal gear' },
+  { name: 'time is up', room: 119, steps: 400, flags: { DestructionTimerOn: 1, DestructTimer: 0x10, DestructTimerH: 0x01 }, port: [['destructionOn', true], ['destructTimer', 110]] },
+  { name: 'ladders', room: 119, steps: 2500, flags: { BigBossStat: 3, ...COUNTDOWN[0] }, doors: [107], port: [['bigBossSpeechDone', true], ['bigBossDead', true], ...COUNTDOWN[1]], go: 'way' },
+  { name: 'bag', room: 168, flags: { EquipRemoved: 1 }, port: [['equipRemoved', true]], go: 'item' },
+  { name: 'uniform', room: 69, item: 0x18, go: 'spot' },
+  { name: 'gate guards', room: 69, go: 'spot' },
+  ...[45, 46, 117].map((room) => ({ name: 'parachute', room, item: 0x0C, go: 'way' })),
+  ...[58, 59, 60, 61, 63, 93, 96, 100, 108, 112, 115, 166, 167, 169, 5, 127, 128].map((room) => ({ name: 'bomb wall', room, weapon: 5, go: 'way' })),
+  ...[164, 165].map((room) => ({ name: 'prison wall', room, go: 'way' })),
+  { name: 'switch guard', room: 16, steps: 2500, go: 'nothing' }, { name: 'relief', room: 3, steps: 3000, go: 'nothing' },
+  ...[130, 137, 151, 185].map((room) => ({ name: 'first weapon', room, none: true, go: 'item' })),
+  ...[129, 164, 167, 180, 182, 193].map((room) => ({ name: 'rank', room, steps: 600, flags: { RescuedCnt: 4 }, port: [['rescuedCnt', 4]], go: 'enemy' })),
+  ...[141, 153, 191, 205].map((room) => ({ name: 'barrels', room, go: 'spot' })),
+  { name: 'empty gun', room: 0, empty: true }, { name: 'empty gun', room: 60, empty: true },
+  ...LIFTS.map((room) => ({ name: 'lift', room, steps: 1500, go: 'lift' })),
+];
+export function scene(m, room, seed, { mission = false, ...o } = {}) {
+  if (!mission) return sceneOf(m, room, seed, o);
+  const q = MISSIONS[room], s = q && sceneOf(m, q.room, seed, { hunt: true, steps: q.steps || 1200 }); if (!s) return null;
+  if (q.weapon) { s.weapon = q.weapon; s.cls = 3; s.weapons = [...s.weapons.filter(([i]) => i !== q.weapon), [q.weapon, MAX_AMMO[3][q.weapon - 1]]]; }
+  if (q.none) { s.weapon = 0; s.weapons = []; }
+  if (q.empty) { s.weapon = 1 + seed % 7; s.weapons = [1, 2, 3, 4].map((i) => [i, i === s.weapon ? 0 : 5]); if (s.weapon > 4) s.weapon = 2; }
+  if (q.item) { s.item = q.item; if (!s.items.some(([i]) => i === q.item)) s.items.push([q.item, 1]); }
+  s.name = q.name; s.doors = q.doors; s.flags = { ...s.flags, ...q.flags }; s.port = [...(s.port || []), ...(q.port || [])];
+  s.bot = hunter(m, rng(s.seed * 17 + 9), q.go); return s;
+}
+function sceneOf(m, room, seed, { deep = false, story: tale = false, exits = false, menus = false, hunt = false, steps = deep || hunt ? 1200 : 300 } = {}) {
   const s = { room, seed: room * 17 + seed * 1009 + 1, x: 100, y: 100 };
   if (seed) {
     const r = rng(s.seed * 3 + 11);
@@ -223,6 +273,12 @@ export function scene(m, room, seed, { deep = false, story: tale = false, exits 
     s.item = ITEMS[r(ITEMS.length)]; s.items = s.item ? [[s.item, 1]] : [];
   }
   if (tale) story(s, rng(s.seed * 7 + 5));
+  if (hunt) {                                     // he goes after things on purpose: items, prisoners, guards, doors, the ways out
+    const r = rng(s.seed * 11 + 3); s.immortal = true; s.cls = r(4);
+    s.weapons = [1, 2, 3, 4, 5, 6, 7].filter((i) => i === s.weapon || r(2)).map((i) => [i, MAX_AMMO[s.cls][i - 1]]);
+    s.items = Array.from({ length: 25 }, (_, i) => i + 1).filter((i) => ![0x16, 0x17].includes(i) && r(2)).map((i) => [i, 1]);
+    s.item = s.items.length ? s.items[r(s.items.length)][0] : 0; if (s.item === 0x12) s.item = 0;
+  }
   if (exits) {                                    // the seed counts the ways out: he takes one and walks on at random behind it
     enterOriginal(m, s);
     const way = waysOut(m)[seed - 1]; if (!way) return null;
@@ -234,6 +290,7 @@ export function scene(m, room, seed, { deep = false, story: tale = false, exits 
   enterOriginal(m, s);
   const spots = freeSpots(m); if (!spots.length) return null;
   [s.x, s.y] = spots[rng(room * 31 + 5 + seed * 77)(spots.length)];
+  if (hunt) { s.keys = new Array(steps).fill(0); s.bot = hunter(m, rng(s.seed * 13 + 7)); return s; }
   s.play = menus ? ['menus'] : ['walk', steps, seed ? { fire: 7, punch: seed % 2 ? 7 : 2 } : {}]; s.keys = keysOf(s);
   if (menus) {
     s.immortal = true; const r = rng(s.seed * 5 + 1);
@@ -244,6 +301,71 @@ export function scene(m, room, seed, { deep = false, story: tale = false, exits 
     if (m.get('NumRadioPersons') && r(4)) s.freq = m.get('RadioPersonsDat', 0x20 * r(m.get('NumRadioPersons')));          // someone who can answer in this room
   }
   return s;
+}
+// Chooses the next key by looking at the original: the shortest way to a target, then punch, shoot, or walk on through a door.
+const BOMBS = [2, 2, 1, 2, 1, 1, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2];     // PlasticBombOrder from the first bomb on: 1 = left leg, 2 = right
+function hunter(m, r, want) {
+  let goal = null, left = 0, stuck = 0, last = '', noise = 0, noiseKey = 0, n = 0;
+  const targets = () => {
+    const l = [], px = m.get('PlayerX'), py = m.get('PlayerY');
+    for (let i = 0; i < 3; i++) if (m.get('ItemsInTheRoom', i * 16)) l.push({ kind: 'item', at: () => [m.get('ItemsInTheRoom', i * 16 + 3) + 8, m.get('ItemsInTheRoom', i * 16 + 2) + 16] });
+    for (let i = 0; i < 16; i++) { const id = m.get('EnemyList', i * ACT); if (id && id < 128) l.push({ kind: 'enemy', id, slot: i, at: () => (m.get('EnemyList', i * ACT) === id ? [m.get('EnemyList', i * ACT + 5), m.get('EnemyList', i * ACT + 3)] : null) }); }
+    for (const w of waysOut(m)) l.push({ kind: 'way', lift: (DOORS[m.get('Room')] || []).some((d) => d.id === w.id && d.dest >= 240), dir: w.dir, wall: w.wall, bomb: w.bomb, at: () => w.at });
+    const free = freeSpots(m); if (free.length) { const f = free[r(free.length)]; l.push({ kind: 'spot', at: () => f }); }
+    const f = want === 'lift' ? l.filter((g) => g.lift) : l.filter((g) => g.kind === want), pick = f.length && r(4) ? f : l;
+    return pick.length ? pick[r(pick.length)] : null;
+  };
+  let hold = 0, holdKey = 0;
+  const walk = (tx, ty) => {                      // first step of the shortest way over free tiles, or straight at it
+    const px = m.get('PlayerX'), py = m.get('PlayerY'), free = new Set(freeSpots(m).map(([x, y]) => (y >> 3) * 32 + (x >> 3)));
+    const near = (x, y) => { let b = -1, d = 1e9; for (const f of free) { const e = Math.abs((f & 31) * 8 - x) + Math.abs((f >> 5) * 8 - y); if (e < d) { d = e; b = f; } } return b; };
+    const from = near(px, py), to = near(tx, ty), straight = () => (Math.abs(tx - px) > Math.abs(ty - py) ? (tx < px ? 4 : 8) : ty < py ? 1 : 2);
+    if (from < 0 || from === to) return Math.abs(tx - px) < 2 && Math.abs(ty - py) < 2 ? 0 : straight();
+    const prev = new Map([[to, -1]]), q = [to];    // from the target back, so prev is the way on
+    while (q.length && !prev.has(from)) { const c = q.shift(); for (const d of [-32, 32, -1, 1]) if (free.has(c + d) && !prev.has(c + d)) { prev.set(c + d, c); q.push(c + d); } }
+    if (!prev.has(from)) return straight();
+    const next = prev.get(from), nx = (next & 31) * 8, ny = (next >> 5) * 8, up = Math.abs(next - from) === 32;
+    if (up && Math.abs(nx - px) > 1) return nx < px ? 4 : 8; if (!up && Math.abs(ny - py) > 1) return ny < py ? 1 : 2;
+    return up ? (next < from ? 1 : 2) : next < from ? 4 : 8;
+  };
+  // The 16 bombs in the order that destroys Metal Gear (PlasticBombOrder holds it from the last to the first).
+  let done = 0, laid = false;
+  const bombs = () => {
+    if (m.get('PlayerShotsList')) { laid = true; return 0; }
+    if (laid) { laid = false; done++; }
+    const leg = BOMBS[done % 16], px = m.get('PlayerX'), py = m.get('PlayerY'), tx = leg === 1 ? 112 : 144;
+    const spot = freeSpots(m).map(([x, y]) => [Math.abs(x - tx) + Math.abs(y - 136), x, y]).sort((a, b) => a[0] - b[0])[0];
+    if (Math.abs(px - spot[1]) > 3 || Math.abs(py - spot[2]) > 3) return walk(spot[1], spot[2]);
+    return m.get('PlayerDirection') !== 1 ? 1 : n % 2 ? 16 : 0;
+  };
+  return () => {
+    n++; const mode = m.get('GameMode');
+    if (mode !== 0 && mode !== 5) return n % 6 ? 0 : 32;         // a text: read on
+    const ctl = m.get('PlayerControlMod');
+    if (ctl === 2) { if (hold-- <= 0) { hold = 30 + r(want === 'lift' ? 500 : 200); holdKey = [1, 2, 1, 2, 8][r(5)]; } return holdKey; }                  // in a lift
+    if (ctl === 6 || ctl === 7) { if (hold-- <= 0) { hold = 10 + r(60); holdKey = ctl === 7 ? [1, 1, 1, 2][r(4)] : [4, 8, 1, 5, 9][r(5)]; } return holdKey; }      // the ladders at the end
+    if (want === 'metal gear' && m.get('Room') === 118 && !m.get('MetalGear_KO')) return bombs();
+    if (want === 'nothing' && n % 600 < 560) return 0;
+    if (noise-- > 0) return noiseKey;
+    if (left-- <= 0 || !goal || !goal.at()) { goal = targets(); left = 60 + r(120); stuck = 0; if (!goal) return 1 << r(4); }
+    const px = m.get('PlayerX'), py = m.get('PlayerY'), at = goal.at(); if (!at) return 0;
+    const here = px + ',' + py; stuck = here === last ? stuck + 1 : 0; last = here;
+    if (stuck > 12) { stuck = 0; noise = 4 + r(16); noiseKey = 1 << r(4); if (r(3) === 0) left = 0; }
+    const dx = at[0] - px, dy = at[1] - py, key = walk(...at);
+    if (goal.bomb && m.get('SelectedWeapon') === 5) {            // go there, face the wall, lay the bomb, wait for the bang
+      if (m.get('PlayerShotsList')) return 0;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) return key;
+      return m.get('PlayerDirection') !== goal.bomb ? 1 << (goal.bomb - 1) : n % 2 ? 16 : 0;
+    }
+    if (goal.kind === 'way' && Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      return goal.wall && n % 6 === 5 ? 32 : 1 << (goal.dir - 1);
+    }
+    if (goal.kind === 'enemy') {
+      if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && n % 7 === 0) return 32;
+      if ((Math.abs(dx) < 8 || Math.abs(dy) < 8) && n % 9 === 0) return key | 16;
+    }
+    return key | (r(60) === 0 ? 16 : 0);
+  };
 }
 const FREQS = [0x85, 0x13, 0x79, 0x26, 0x48, 0x00, 0x99, 0x10];
 
@@ -300,7 +422,7 @@ export async function play(s, { skip, stop = true, onStep, record } = {}) {
   if (start.length && stop) return { step: 0, diff: start, m, sb };
   const frame = () => { try { m.frame(); return true; } catch (e) { if (m.get('Room') === 255) return false; throw e; } };      // he walked off the map
   for (let i = 0; i < s.keys.length; i++) {
-    let heal = 0; rnd.next(); const k = s.keys[i], light = [2, 3, 4, 8, 10].includes(m.get('GameMode'));
+    let heal = 0; rnd.next(); if (s.bot) s.keys[i] = s.bot(); const k = s.keys[i], light = [2, 3, 4, 8, 10].includes(m.get('GameMode'));
     if (s.immortal && m.get('GameMode') === 0) { heal = 8; m.set('Life', m.get('MaxLife')); G('snake').life = G('snake').maxLife; }
     m.press(BIT.filter((_, b) => k & (1 << b)));
     if (!frame()) { record?.push([4, 0, 0]); return { step: i, diff: [], ended: true }; }

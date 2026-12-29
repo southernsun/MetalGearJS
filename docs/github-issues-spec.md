@@ -1319,3 +1319,17 @@ Issue #167.
 | `ChkDoorsActions` | a bomb in the first shot place, exploding, Snake not in the box |
 | Breaking a wall | `GAME_MODE_OPEN_DOOR` for 2 iterations |
 | `TextBoxExit` | runs too when F4 closes the radio during a text |
+
+# Batch 15 (2026-12-29): goals and missions beside the original (0.14.2)
+
+Issue #168.
+
+| Area | What the original does |
+| --- | --- |
+| `DestroyMetalG` | `OpenBigBossDoor` at count 22h opens the door (mode 7) first; the text follows at 23h, after two iterations that clear the sprites |
+| `DesertSecurity4` | `DOOR_STATUS` stays 2; the actor stays and keeps looking at the uniform |
+| `ParachuteLogic`, `ChkWeaponShot` | next stretch at Y 186; no weapon in room 204 |
+| `EnemiesLogic` | a stunned actor only bounces: no `ChkActorExitRoom` |
+| `ChkKillPunching` | takes the place of the actor's logic, `MoveActor` still follows |
+| `AddEnemy5` | a sprite at Y 0E0h counts as free, also the tank's upper six at Y 16 |
+| `PlayerShotsLogic` | the status byte of a shot stays behind until the room changes |

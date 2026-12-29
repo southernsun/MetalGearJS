@@ -19,6 +19,19 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.14.2 — 2026-12-29
+
+The comparison with the original now has a bot that goes after items, enemies and doors, and 63 "missions": Big Boss, Metal Gear, walls
+to blow up, the parachute, the lifts, the ladders at the end. (#168)
+
+### Fixed
+- **Metal Gear:** the door to Big Boss opens before the EMERGENCY text, not after it. The explosion starts one step later.
+- **Desert gate (room 69):** the guard stays on watch after "Come in". Take the uniform off and he still raises the alarm.
+- **Parachute:** no shooting while falling, and each stretch of the fall is 2 pixels longer.
+- **Guards:** a stunned guard at the edge of the room no longer disappears. A shot that just ended can still wake a sleeping guard.
+- **False Dr. Madnar:** he keeps sinking into the pit while he is punched.
+- **Tank:** when all sprites are in use he can still fire while he stands at the top.
+
 ## 0.14.1 — 2026-12-29
 
 The comparison with the original now also opens the menus, the radio and the telescope, takes every way out of every room, and

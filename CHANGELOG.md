@@ -19,6 +19,18 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.13.6 — 2026-12-29
+
+First results of going through the original's shared enemy rules.
+
+### Fixed
+- **Alarmed guards become the room's own type.** In 15 of the rooms with guards that is the red type: he keeps his distance and
+  shoots twice. He also reacts at once, and killing him counts towards the end of the alarm. The guards placed in rooms
+  108, 183 and 216 are red from the start. (#153)
+- **Shooters and red guards take twice as many bullets**, as in the original. (#154)
+
+---
+
 ## 0.13.5 — 2026-12-29
 
 ### Fixed

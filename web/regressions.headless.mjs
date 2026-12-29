@@ -209,8 +209,8 @@ const test = `;(function () {
     C('Snake swaps walk frames every 6 iterations = 12 ticks (SetSprWalk2)', at[1] - at[0] === 12 && at[2] - at[1] === 12, at.join()); }
 
   // #22 only reinforcement kills spend the budget
-  enter(4); { numRespawnGuards = 3; guards[0].respawnKill = false; killGuard(guards[0]); const a = numRespawnGuards;
-    guards[0].respawnKill = true; killGuard(guards[0]); C('#22 a patrol guard costs nothing, a reinforcement 1', a === 3 && numRespawnGuards === 2, a + ',' + numRespawnGuards); numRespawnGuards = 0; }
+  enter(4); { numRespawnGuards = 3; killGuard(guards[0]); const a = numRespawnGuards;
+    guards[0].id = ID_GUARD_ALERT; killGuard(guards[0]); C('#22 a patrol guard costs nothing, a reinforcement 1', a === 3 && numRespawnGuards === 2, a + ',' + numRespawnGuards); numRespawnGuards = 0; }
 
   // #23 a camera waits R>>1 (0-127, at least 1)
   { const waits = [0, 0.004, 0.999].map((r) => { Math.random = () => r; const c = { moving: true, pt: 0, path: [{ x: 5, y: 5 }, { x: 9, y: 5 }], x: 5, y: 5 }; camPatrol(c); return c.wait; });

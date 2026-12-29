@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.13.5';
+const APP_VERSION = '0.13.6';
 const APP_BUILD = '2026-12-29';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -102,6 +102,8 @@ const ID_JETPACK_TAKEOFF = 0x14;
 const ID_CAMERA = 0x06, ID_JETPACK_SWITCH = 0x15, ID_JETPACK = 0x16, ID_DOG = 0x19, ID_DOG_BASEMENT = 0x1B;
 const ID_SCORPION = 0x1F, ID_FLAME = 0x25, ID_HIND_D = 0x26, ID_POWER_SWITCH = 0x2C, ID_CAMERA_LASER = 0x35;
 const ID_TANK = 0x09, ID_BULLDOZER = 0x12, ID_ARNOLD = 0x1A, ID_FIRE_TROOPER = 0x24;
+const ID_GUARD_MEDIUM = 0x05, ID_GUARD_FAST = 0x1E, ID_GUARD_ALERT = 0x0A, ID_GUARD_REDALERT = 0x0B, ID_SHOOTER = 0x0D;
+const ID_GUARD_ELEVATOR = 0x0E, ID_GUARD_EXIT_LORRY = 0x13, ID_GUARD_SWITCH = 0x18, ID_LORRY_SHOOTER = 0x1C, ID_SENTINEL = 0x30;
 const ID_GUARD_SLOW = 0x04, ID_LAND_MINE = 0x07, ID_GUARD_SILENCER = 0x39, ID_PRISONER1 = 0x31;
 const ID_BIG_BOSS = 0x20, ID_MACH_GUN_KID = 0x22, ID_COWARD_DUCK = 0x29;
 const ID_SGUNNER_SHOT = 0x2B, ID_GUARD_BULLET = 0x2F, ID_BULLET_HORIZ = 0x3A, ID_BULLET_VERT = 0x3B;
@@ -1486,8 +1488,8 @@ function elevRandomDir(g) {                                 // GuardRandomDir: l
   g.dir = ELEV_DIR_STR[a + 1];
 }
 function elevTransform(g) {                                 // TransformAlertGuard: -> real chaser
-  const ng = makeGuard({ x: g.x, y: g.y, dir: g.dir, speed: SPEED / 2 });
-  enterAlert(ng);
+  const ng = makeGuard({ x: g.x, y: g.y, dir: g.dir, speed: SPEED / 2, id: ID_GUARD_ELEVATOR });
+  transformAlertGuard(ng);
   guards.push(ng);
   g.remove = true;
 }
@@ -5819,16 +5821,9 @@ function chkAlarmEnd() {
   // when no enemy of the room's alert/reinforcement type remains, NOT when every actor is dead.
   // TransformAlertGuard (Banks0123.asm:6726) re-IDs a patrolling guard to that respawn type the
   // INSTANT it alerts, so CountEnemyType then includes every alerted guard — not only the spawned
-  // reinforcements. The port's equivalent of "transformed to the alert type" is state 'alert', so
-  // the count is the alerted guards PLUS the reinforcements (respawnKill). A room with no respawn
-  // entry has no respawn type, so fall back to "all guards cleared".
-  //   - Counting ONLY respawnKill ended a normal-sighting alarm the SAME tick it was raised in any
-  //     room that merely HAS a RespawnInfo entry (e.g. room 1, id 0x0A): stopAlarm then teleported
-  //     the guard back to its patrol start every frame — the "alerts, runs at me, then jumps back to
-  //     a previous spot" of #110.
-  //   - Counting ALL guards (guards.length) kept red-alert rooms armed forever — #22.
+  // reinforcements (#110, #22). A room with no respawn entry has no respawn type, so fall back to "all guards cleared".
   const info = respawnData && respawnData[roomAlert];
-  const remaining = info ? countRespawnType(info.id) : guards.length;
+  const remaining = currentRoom === 216 ? countRespawnType(ID_GUARD_REDALERT) : info ? countRespawnType(info.id) : guards.length;
   if (remaining === 0) { stopAlarm(); return; }                // alert room cleared of its alert enemies
 }
 
@@ -5876,8 +5871,7 @@ function makeGuard(g) {
     path: (g.path && g.path.length ? g.path : [[g.x, g.y]]),
     target: 1, state: 'patrol', animTimer: 0, walkPhase: 0, stepping: false,
     // ACTOR.LIFE / ActorTouchDamage seeded per actor ID from the ROM tables (SetupActor; issue #48).
-    // Most guards are ID_GUARD_SLOW (life 2, touch 2); the room-150 suppressor guard is
-    // ID_GUARD_SILENCER (life 4, touch 4) — issue #33.
+    // The id also decides who drops items, who can be punched and who counts for the reinforcement limit.
     id: g.id || ID_GUARD_SLOW,
     life: actorLife(g.id || ID_GUARD_SLOW),
     touchDmg: actorTouchDmg(g.id || ID_GUARD_SLOW),
@@ -5891,12 +5885,7 @@ function makeGuard(g) {
     // FIRST awake span; GuardSleeping seeds 0C0h for every later one.
     awakeTimer: g.sleepAwake ? SLEEPY_FIRST_AWAKE[rndByte() & 1] : SLEEPY_AWAKE_TICKS, sleepTimer: SLEEPY_SLEEP_TICKS, zzzFrame: 0, zzzTimer: 0,
     alertSpawn: !!g.alert,                     // ID_GUARD_ALERT/REDALERT: born chasing
-    redalert: !!g.redalert,                    // ID_GUARD_REDALERT: keeps its distance + double-shoots
-    // DecRespawnGuards (Banks0123.asm:13214) spends a reinforcement from the kill budget ONLY when
-    // the killed actor is a reinforcement type — ID_GUARD_ALERT/REDALERT, ID_SHOOTER, ID_JETPACK —
-    // NOT a plain patrol guard. Tag those (+ respawnTick's reinforcements) so the budget tracks the
-    // ROM and the alarm becomes clearable (issue #22).
-    respawnKill: !!g.alert || !!g.shooter || !!g.reinforcement,
+    redalert: g.id === ID_GUARD_REDALERT,      // ID_GUARD_REDALERT: keeps its distance + double-shoots
     silencer: !!g.silencer,                    // the room-150 suppressor counter
     // Sentinel (SentinelLogic): a STATIONARY guard cycling its look direction through a
     // per-actor list every SENTINEL_WAIT iterations; the alarm transforms it into a
@@ -5945,6 +5934,17 @@ function setDirToPoint(x, y, destX, destY) {
   const c = x === destX ? 0 : (x > destX ? 2 : 3);
   return ROM_DIR_NAMES[b | c];
 }
+// The ROM actor id of an exported guard (actorsinrooms.asm; export-actors.mjs keeps it as flags and a speed).
+function guardIdOf(r) {
+  if (r.silencer) return ID_GUARD_SILENCER;
+  if (r.alert) return r.redalert ? ID_GUARD_REDALERT : ID_GUARD_ALERT;
+  if (r.sentinel) return ID_SENTINEL;
+  if (r.lorry) return ID_GUARD_EXIT_LORRY;
+  if (r.lorryShooter) return ID_LORRY_SHOOTER;
+  if (r.shooter) return ID_SHOOTER;
+  if (r.switch) return ID_GUARD_SWITCH;
+  return r.speed === 0.75 ? ID_GUARD_FAST : r.speed === 0.625 ? ID_GUARD_MEDIUM : ID_GUARD_SLOW;
+}
 function guardDefsFor(n) {
   const demo = guardsData[String(n)];
   if (demo) return [demo];
@@ -5966,7 +5966,7 @@ function guardDefsFor(n) {
       }
       defs.push({
         x: r.x, y: r.y, dir,
-        id: r.silencer ? ID_GUARD_SILENCER : ID_GUARD_SLOW,   // ROM actor ID -> life/touch (#48/#33)
+        id: guardIdOf(r),
         // Guard variants: slow/silencer 0.5, medium 0.75, fast/alert 1.0 (per type);
         // ALERT/REDALERT types spawn already chasing; SILENCER guards feed the room-150
         // suppressor drop (DismissActor8); SENTINELS stand still cycling look dirs.
@@ -6011,7 +6011,7 @@ function highestCardOwned() {     // SetAlertMode2: scan Card8..Card1 for the hi
 const ID_GUARD_ALERT_R = 10, ID_GUARD_REDALERT_R = 11, ID_JETPACK_R = 22;
 function countRespawnType(id) {
   return id === ID_JETPACK_R ? jetpacks.filter((j) => j.mode === 'fly' && j.dying == null).length   // only id 16h, not 14h / 15h
-                             : guards.filter((g) => g.state === 'alert' || g.respawnKill).length;
+                             : guards.filter((g) => g.id === id).length;
 }
 function respawnTick() {
   if ((tickCounter & 1) !== 0) return;             // ROM iteration boundary
@@ -6029,8 +6029,7 @@ function respawnTick() {
   // including ones still on patrol. Patrolling guards therefore ate the cap and far fewer
   // reinforcements arrived than the ROM sends.
   // TransformAlertGuard (Banks0123.asm:6726) re-IDs a guard to the respawn type the instant it
-  // alerts, so the ROM's count = alerted originals + reinforcements. `state === 'alert' ||
-  // respawnKill` is exactly that set (the same predicate chkAlarmEnd uses).
+  // alerts, so the count includes them.
   const id = info.id;
   const cap = (id === ID_GUARD_REDALERT_R || id === ID_JETPACK_R) ? 3 : 4;
   // CountEnemyType (Banks0123.asm:7411) compares the FULL id byte, and KillActor sets bit 7 on a
@@ -6046,9 +6045,7 @@ function respawnTick() {
     jetpackMove(j); jetpacks.push(j);
     setRespawnTime();                              // the roof of building 2: a new timer and 10 more each time
   } else {
-    const g = makeGuard({ x, y, dir: 'down', speed: SPEED, path: [[x, y]],
-                          redalert: id === ID_GUARD_REDALERT_R,   // the TYPE, not the room's bit
-                          reinforcement: true });  // ID_GUARD_ALERT/REDALERT: spends the kill budget
+    const g = makeGuard({ x, y, dir: 'down', speed: SPEED, path: [[x, y]], id });   // life 2 (ALERT) or 4 (REDALERT)
     guards.push(g);
     enterAlert(g);                                 // reinforcements arrive chasing (red = stand-off)
     guard = guards[0] || null;
@@ -6093,7 +6090,7 @@ function buildGuard(n) {
   buildGuardRaw(n);
   hideGuardsOnEntry(n);                   // HideGuards: cull the entry-edge guard
   if (alertMode && currentRoom === roomAlert)
-    for (const g of guards) if (g.state !== 'alert') enterAlert(g);
+    for (const g of guards) if (g.state !== 'alert') transformAlertGuard(g);
 }
 
 // The guard is a ~16px-wide actor on the floor like Snake, so it reuses Snake's collision
@@ -6200,6 +6197,21 @@ function setAlertSign(g, red) {
 }
 function chkEraseAlertSign() {                       // ChkEraseAlertSign (:12749), once per iteration
   if (alertSign && (tickCounter & 1) === 0 && --alertSign.timer <= 0) alertSign = null;
+}
+// TransformAlertGuard (Banks0123.asm:6726): the alarm turns a guard who is already in the room into the type that
+// RespawnInfo gives for this room, ordinary or red. He keeps his life points, stands still for one iteration and then
+// decides at once. TransformAlertGuard2 is the same with a given id (shooters: ALERT; silencer guards keep theirs).
+// InitGuardAlert, and with it SetRespawnTime, is only for guards who START as alarm guards: see enterAlert.
+function transformAlertGuard(g, id) {
+  const info = respawnData && currentRoom < 188 && respawnData[currentRoom];
+  if (id == null && info && info.id !== ID_JETPACK_R) id = info.id;
+  if (id != null) g.id = id;
+  g.redalert = g.id === ID_GUARD_REDALERT;
+  g.state = 'alert'; g.status = 'walk'; g.counter = 1; g.moving = false;
+  g.x = Math.floor(g.x) & ~1; g.y = Math.floor(g.y) & ~1;
+  g.dir = dirToPlayer(g).far;
+  g.animTimer = 0; g.walkPhase = 0;
+  playAlert();
 }
 function enterAlert(g) {
   if (lorryGuardExitDismiss()) {                 // ChkDismissGuard: this lorry soldier already left
@@ -6308,8 +6320,8 @@ function updateGuardOne(guard) {
 
   // An alarm raised anywhere pulls this guard into the chase; LOS discovery raises the global alarm AND
   // alerts THIS guard (the seer), so the guard that actually spotted Snake is the one that reacts. (#110)
-  if (alertMode && guard.state !== 'alert') enterAlert(guard);
-  else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom, false, null, guard); enterAlert(guard); }
+  if (alertMode && guard.state !== 'alert') transformAlertGuard(guard);
+  else if (guard.state !== 'alert' && guardSeesSnake(guard)) { raiseAlarm(currentRoom, false, null, guard); transformAlertGuard(guard); }
 
   if (guard.state === 'alert') {
     guardAlertLogic(guard);                 // GuardAlertLogic state machine (chase / shoot / avoid)
@@ -6967,7 +6979,7 @@ const SIL_MOVE = { up: [0, -2], down: [0, 2], left: [-2, 0], right: [2, 0] };
 function silencerLogic(g) {
   if ((tickCounter & 1) !== 0) return;                  // ROM iteration rate
   const horiz = (g.y & 0x80) === 0;                     // bit7 Y: upper move L/R, lower U/D
-  if (horiz ? Math.abs(snake.y - g.y) < 0x21 : Math.abs(snake.x - g.x) < 0x21) { enterAlert(g); return; }
+  if (horiz ? Math.abs(snake.y - g.y) < 0x21 : Math.abs(snake.x - g.x) < 0x21) { transformAlertGuard(g, ID_GUARD_SILENCER); return; }
   g.stepping = false;
   const rnd = (n) => 1 + ((Math.random() * n) | 0);
   const move = () => { const [dx, dy] = SIL_MOVE[g.dir]; g.x += dx; g.y += dy; g.stepping = true; };
@@ -7055,7 +7067,7 @@ function lorryGuardLogic(g) {
       g.lorryStat = 2; g.target = 0; g.lorryVisited = 0;   // GetPathPoint_: first destination is point 0
       return;
     case 2:                                             // GuardLorryWalk: patrol the path once
-      if (alertMode) { enterAlert(g); return; }          // out + alarm -> TransformAlertGuard
+      if (alertMode) { transformAlertGuard(g); return; }          // out + alarm -> TransformAlertGuard
       if (g.path.length < 2) { g.lorryStat = 3; g.lorryWait = 8; g.dir = 'up'; return; }
       {
         const t = g.path[g.target], dx = t[0] - g.x, dy = t[1] - g.y;
@@ -7094,11 +7106,11 @@ function setGuardExitedLorry(idx, val) {                  // Guard1/2/3ExitedLor
 const shRandWait = () => 1 + (rndByte() & 0x3F);         // SetRandomWait: r&0x3F + 1
 function shooterLogic(g) {
   if ((tickCounter & 1) !== 0) return;                   // ROM iteration rate
-  if (Math.abs(snake.y - g.y) < 0x11) { enterAlert(g); return; }   // player vertically close -> chase
+  if (Math.abs(snake.y - g.y) < 0x11) { transformAlertGuard(g, ID_GUARD_ALERT); return; }   // player vertically close -> chase
   switch (g.shStat) {
     case 0:                                              // ShooterWait
       if (--g.shWait > 0) return;
-      if (--g.shTransform <= 0) { enterAlert(g); return; }          // after 3 cycles -> alert guard
+      if (--g.shTransform <= 0) { transformAlertGuard(g, ID_GUARD_ALERT); return; }          // after 3 cycles -> alert guard
       g.shStat = 1; g.moving = true; g.shWait = 0x0A;
       g.shWalkDir = Math.random() < 0.5 ? 'left' : 'right'; g.dir = g.shWalkDir;
       return;
@@ -7126,9 +7138,8 @@ function shooterLogic(g) {
 
 function killGuard(g = guard) {
   playBuf(assets.guardDeadBuf);
-  // DecRespawnGuards spends from the budget ONLY for reinforcement-type kills (not a plain patrol
-  // guard punched/shot dead) — see makeGuard's respawnKill. (Was: EVERY kill spent — issue #22.)
-  if (g.respawnKill && numRespawnGuards > 0) numRespawnGuards--;
+  // DecRespawnGuards: alarm guards (also the ones the alarm transformed) and shooters count, patrolling guards do not.
+  if ((g.id === ID_GUARD_ALERT || g.id === ID_GUARD_REDALERT || g.id === ID_SHOOTER) && numRespawnGuards > 0) numRespawnGuards--;
   const i = guards.indexOf(g);
   if (i >= 0) guards.splice(i, 1);
   guard = guards[0] || null;

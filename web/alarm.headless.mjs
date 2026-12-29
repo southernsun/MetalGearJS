@@ -465,8 +465,8 @@ const test = `
   guard = guards[0];
   raiseAlarm(7, false, 0x1E); numRespawnGuards = 99;
   guards.forEach((g) => { g.state = 'patrol'; });   // keep them on patrol for the test
-  for (let t = 0; t < 400; t++) { tickCounter = (tickCounter + 2) & 0xff; guards.forEach((g) => { if (!g.respawnKill) g.state = 'patrol'; }); respawnTick(); }
-  const reinf = guards.filter((g) => g.respawnKill).length;
+  for (let t = 0; t < 400; t++) { tickCounter = (tickCounter + 2) & 0xff; respawnTick(); }
+  const reinf = guards.filter((g) => g.id === ID_GUARD_ALERT).length;
   __check('#128 guards still on patrol do not consume the reinforcement cap',
     reinf === 4, 'reinforcements=' + reinf + ' total=' + guards.length);
   // id 22 (ID_JETPACK) -> a flying trooper, cap 3. Rooms 40/41/42/44/48/89/92.
@@ -484,10 +484,28 @@ const test = `
     alertMode === false, 'alert=' + alertMode);
   // ...but a room below 188 keeps it while an alerted guard remains.
   reset(7); currentRoom = 7; guards = [makeGuard({ x: 40, y: 40, path: [[40,40]] })];
-  guard = guards[0]; guard.state = 'alert';
+  guard = guards[0]; transformAlertGuard(guard);
   raiseAlarm(7); alertRespawnTimer = 0; roomAlert = 7;
   chkAlarmEnd();
   __check('#128 a room < 188 holds the alarm while its alert enemies live', alertMode === true);
+
+  // ===== #153 / #154: guard types and the alarm transformation =====
+  actorsData = __actors;
+  const T = (room) => { reset(room); currentRoom = room; assets.collision = C(); buildGuardRaw(room); return guards; };
+  const ids = (room) => T(room).map((g) => g.id.toString(16) + ':' + g.life).join(' ');
+  __check('#154 placed guards carry the ROM id and its life', ids(1) === '5:2 4:2 5:2' && ids(108) === 'b:4 b:4 b:4' && ids(216) === 'b:4 b:4 b:4' && ids(127) === 'a:2' && ids(90).startsWith('d:4') && ids(150) === '39:4 39:4 39:4 39:4',
+    [1, 108, 216, 127, 90, 150].map(ids).join(' | '));
+  { T(22); const g = guards[0]; g.x = 101; g.y = 61; g.life = 1; snake.x = 100; snake.y = 150; raiseAlarm(22); numRespawnGuards = 5; tickCounter = 1; updateGuardOne(g);
+    __check('#153 in room 22 the alarm makes a RED guard of him: even coordinates, facing Snake, his life kept', g.id === ID_GUARD_REDALERT && g.redalert && g.life === 1 && g.x === 100 && g.y === 60 && g.dir === 'down' && !g.moving, JSON.stringify([g.id, g.redalert, g.life, g.x, g.y, g.dir, g.moving]));
+    tickCounter = 2; updateGuardOne(g); __check('#153 ...and he decides in the next iteration (it was 20 later)', g.status !== 'walk' || g.counter > 1, g.status + ' ' + g.counter);
+    killGuard(g); __check('#153 killing a transformed guard spends one from the limit', numRespawnGuards === 4, 'left=' + numRespawnGuards); }
+  { T(1); const g = guards[0]; numRespawnGuards = 5; killGuard(g); __check('#153 killing a guard on patrol does not', numRespawnGuards === 5);
+    raiseAlarm(1); transformAlertGuard(guards[0]); __check('#153 room 1 gives the ordinary alarm guard', guards[0].id === ID_GUARD_ALERT && !guards[0].redalert); }
+  { reset(88); currentRoom = 88; const g = makeGuard({ x: 100, y: 60, shooter: true, id: ID_SHOOTER, path: [[100, 60]] }); guards = [g]; alertRespawnTimer = 0x80; numRespawnGuards = 7; transformAlertGuard(g, ID_GUARD_ALERT);
+    __check('#153 a transformation leaves the reinforcement timer alone (SetRespawnTime is InitGuardAlert only)', alertRespawnTimer === 0x80 && numRespawnGuards === 7 && g.id === ID_GUARD_ALERT && g.life === 4); }
+  { reset(150); currentRoom = 150; const g = makeGuard({ x: 100, y: 60, silencer: true, id: ID_GUARD_SILENCER, path: [[100, 60]] }); guards = [g]; numRespawnGuards = 3; transformAlertGuard(g, ID_GUARD_SILENCER); killGuard(g);
+    __check('#153 a silencer guard keeps his id and does not count', g.id === ID_GUARD_SILENCER && numRespawnGuards === 3); }
+  { const r = spawnRun(24, 400); __check('#154 red reinforcements have 4 life points', r.guards === 3 && guards.every((g) => g.life === 4 && g.redalert)); }
 })();
 `;
 

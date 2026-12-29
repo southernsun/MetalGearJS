@@ -371,6 +371,16 @@ Found by replaying 37:41-39:07 of the recorded playthrough.
 - **Rule:** when a routine of the general actor loop is ported, go through all lists: guards, jetpacks, dogs, scorpions, bosses, bullets.
   Scorpions turn back before the edge (`ChkScorpionLimits`), so they need nothing.
 
+### 2026-12: sweep of the shared enemy rules (0.13.6 and later)
+
+After three bugs in a row from the general actor loop, every shared rule in `Banks0123.asm` and `logic/{damagetoenemy,punchenemy,
+touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch damage, death type, damage per weapon).
+
+- **Guard types (#153, #154).** The port kept a guard's type as loose flags (`alert`, `redalert`, `respawnKill`) and gave everybody
+  the id SLOW, so each rule that asks for the id had its own approximation. Nobody saw it because the tests set those flags
+  by hand (`ag.redalert = true`) and never asked how a guard gets them. Fix: guards carry the ROM id, `transformAlertGuard` changes
+  it, and the rules read it. Check: `alarm` builds real rooms and lets the alarm go off.
+
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 
 The `tests` action failed on v0.11.6 while all 30 suites passed locally.

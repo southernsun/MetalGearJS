@@ -144,6 +144,7 @@ for (let room = 0; room < roomActorLabels.length; room++) {
         speed: a.id === 'ID_GUARD_SLOW' || a.id === 'ID_GUARD_SILENCER' ? 0.5
              : a.id === 'ID_GUARD_MEDIUM' ? 0.625 : 0.75,
         alert: a.id === 'ID_GUARD_ALERT' || a.id === 'ID_GUARD_REDALERT' || undefined,
+        redalert: a.id === 'ID_GUARD_REDALERT' || undefined,
         silencer: a.id === 'ID_GUARD_SILENCER' || undefined,
         path: paths ? pathFor(room, guardSlot) : null,
       });

@@ -923,11 +923,12 @@ internal static class Program
     ///    drawn at (200,40)) and snake-talk0/1/2.png â€” the 16x16 mouth/eye frames SnakePicture0-2
     ///    (DrawSnakeFrame draws them at (208,48); ids 0x30-0x32 = gfxSnakePortrait2).
     ///  - freq-digits.png: gfxFreqDigits (13 1bpp digit tiles, loaded RED by LoadFont) as a strip.
-    /// Palette = RadioPalette overrides (SetRadioPal, data/palettes.asm) on the default palette.
+    /// Palette = RadioPalette overrides (SetRadioPal, data/palettes.asm) on the live base palette (PalMenuWeapon: red 8 is 7,0,0).
     /// </summary>
     private static void ExportRadio(GameData data, string outDir)
     {
         var pal = new Render.Palette();
+        pal.ApplyOverrides(data.BasePaletteBlock());
         pal.ApplyOverrides(data.Asm.Bytes("RadioPalette"));
         byte[] colTiles = data.Asm.Bytes("ColorsTileset");
         byte[] colSnake = data.Asm.Bytes("ColSnakePic");

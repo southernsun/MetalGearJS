@@ -34,9 +34,9 @@ function phasePort(G) {
 }
 // name: 'title' (the logo and all four demos) or 'start' (a key in the demo, a key on the title, the intro, the first steps).
 // record: an array that gets [flags, TickCounter, checksum] for every step. replay: such a list; then our game plays alone.
-export async function screens(name, { all = false, log = console.log, record, replay } = {}) {
+export async function screens(name, { all = false, log = console.log, record, replay, screen, look } = {}) {      // look: called after every step, for pictures.mjs
   const r = rng(77); let R = 1; const m = replay ? null : new Msx(); if (m) m.random = () => R;
-  const sb = await loadPort({ random: () => (R + 0.5) / 128 }), G = sb.__G, S = sb.__S; G('resetGameStat')();
+  const sb = await loadPort({ random: () => (R + 0.5) / 128, screen }), G = sb.__G, S = sb.__S; if (screen) S('WALK_LEAD', 0); G('resetGameStat')();
   const end = replay ? replay.length : name === 'title' ? 9000 : 2600;
   const key = name === 'title' ? () => 0 : (i) => (i === 700 || i === 800 ? 16 : i > 1300 && i % 90 === 0 ? 32 : i > 1800 ? [0, 1, 8, 4, 2][(i >> 5) % 5] : 0);
   let last = '';
@@ -44,7 +44,7 @@ export async function screens(name, { all = false, log = console.log, record, re
     R = r(128); const k = key(i), before = i ? key(i - 1) : 0; let flags, tick, sum;
     if (m) {
       const was = phaseOriginal(m), radio = was === 'demo' && !(m.get('DemoPlayId') & 1), first = was === 'demo' && !m.get('GameSubstatus');
-      const light = first || radio || !(['play', 'demo', 'swoop'].includes(was) || was.startsWith('intro')) || (was !== 'swoop' && LIGHT.includes(m.get('GameMode')));
+      const light = first || radio || !(['play', 'demo', 'swoop'].includes(was) || was.startsWith('intro')) || (was !== 'swoop' && [...LIGHT, 9].includes(m.get('GameMode')));          // 9: he is dead
       m.press(['up', 'down', 'left', 'right', 'fire', 'punch'].filter((_, b) => k & (1 << b))); m.frame(); tick = m.get('TickCounter');
       flags = (light ? 1 : 0) | (phaseOriginal(m) === 'intro 0' ? 4 : 0) | (m.get('GameMode') === 1 ? 2 : 0) | (phaseOriginal(m) === 'demo' && m.get('GameSubstatus') && !(m.get('DemoPlayId') & 1) ? 8 : 0);
       if (flags & 2) m.frame();
@@ -61,6 +61,7 @@ export async function screens(name, { all = false, log = console.log, record, re
     }
     if (flags & 2) newRoomPort(sb);
     if (phasePort(G) === 'intro -1') { if (flags & 4) S('introStatus', 0); S('introCnt', 0x40); }      // the loading time of the first room is measured, not compared
+    look?.(m, sb, i, m && phaseOriginal(m), phasePort(G));
     const view = (phase, state, radio) => {
       if (flags & 8) return { text: phase + ' ' + radio().join() };
       if (!/^(play|demo)$/.test(phase) && !phase.startsWith('intro') || phase === 'intro -1') return { text: phase === 'intro -1' || phase === 'start' ? 'playstart' : phase };      // the black screen before the intro

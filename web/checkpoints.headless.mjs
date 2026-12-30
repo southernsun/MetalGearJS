@@ -12,11 +12,11 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const recCtx = new Proxy({ fillStyle: 0, strokeStyle: 0, lineWidth: 1 }, {
   get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => (t[k] = v, true),
 });
-const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{add(){},remove(){}}, style:{}, blur(){}, width:0, height:0 });
+const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{add(){},remove(){},toggle(){}}, style:{}, blur(){}, focus(){}, select(){}, append(){}, setAttribute(){}, toDataURL: () => 'data:,', width:0, height:0 });
 const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
-  document: { getElementById: () => el(), addEventListener(){} },
+  document: { getElementById: (id) => (sandbox.els[id] = sandbox.els[id] || el()), createElement: () => el(), addEventListener(){} }, els: {},
   setTimeout: () => 0, clearTimeout() {}, keys: [], store: {},
   localStorage: { getItem: (k) => (k in sandbox.store ? sandbox.store[k] : null), setItem: (k, v) => { sandbox.store[k] = String(v); } },
   window: { addEventListener(t, f){ if (t === 'keydown') sandbox.keys.push(f); }, AudioContext: undefined, webkitAudioContext: undefined },
@@ -194,13 +194,40 @@ const test = `
   draw = () => {}; running = true; gameState = 'play'; textBox = null; mgDestroyed = false; roomEntryInitPending = false;
   const press = (k) => { let stop = false; const e = { key: k, preventDefault(){}, stopImmediatePropagation(){ stop = true; } }; for (const f of keys) { if (stop) break; f(e); } };
   const word = (w) => { press('p'); for (const c of w) press(c); const st = gameState; press('p'); return st; };
-  let said = ''; bugToast = (m) => { said = m; };
-  setRoom(121); word('load'); __check('#170 LOAD without a saved game says so', /No saved game/.test(said) && currentRoom === 121, said);
-  snake.class = 2; snake.x = 88; const during = word('save');
-  __check('#170 typing SAVE while paused saves, and opens no menu', during === 'play' && gameState === 'play' && !paused && said === 'Game saved' && !!store['metalgear.save'], during + ' ' + said);
-  setRoom(64); snake.class = 0; snake.x = 10; checkpointSnapshot = { room: 11 }; word('LOAD');
-  __check('#170 LOAD brings the room, place and rank back', currentRoom === 121 && snake.class === 2 && snake.x === 88 && said === 'Game loaded', currentRoom + ' ' + snake.x + ' ' + said);
-  __check('#170 after LOAD a continue goes back to the loaded game', checkpointSnapshot.room === 121);
+  setRoom(121); snake.class = 2; snake.x = 88; const during = word('save');
+  __check('#170 typing SAVE while paused opens no menu, but the saved games', during === 'play' && gameState === 'play' && savesOpen && paused, during);
+  const xOpen = snake.x; press('e'); press('p'); press('ArrowLeft');
+  __check('#171 no key reaches the game while the saved games are open', gameState === 'play' && paused && savesOpen && !held.size);
+  press('Escape'); __check('#171 Esc closes them and the game goes on', !savesOpen && !paused);
+  press('p'); press('F5'); const f5 = savesOpen; press('Escape'); const still = paused; press('F4'); const f4 = savesOpen; press('Escape'); press('p');
+  __check('#171 F5 and F4 open them while paused (PauseMode), and the pause stays', f5 && f4 && still && !paused);
+  // #171 more than one saved game
+  for (const k of Object.keys(store)) delete store[k];
+  __check('#171 no saved games at first', savedGames().length === 0 && loadGame(1) === false);
+  setRoom(121); snake.class = 2; snake.x = 88; const okA = saveGame('Shore');
+  setRoom(64); snake.class = 1; snake.x = 40; const okB = saveGame('');
+  const id = (n) => (savedGames().find((e) => e.name === n) || {}).id;
+  __check('#171 two saves stand next to each other', okA && okB && savedGames().length === 2 && id('Shore') !== id('Game 1'), savedGames().map((e) => e.name).join());
+  checkpointSnapshot = { room: 11 }; alertMode = true; textBox = { x: 1 }; loadGame(id('Shore'));
+  __check('#170 loading brings the room, place and rank back', currentRoom === 121 && snake.class === 2 && snake.x === 88 && gameState === 'play');
+  __check('#171 nothing of the running game stays (alarm, text)', !alertMode && !textBox);
+  __check('#170 after loading a continue goes back to the loaded game', checkpointSnapshot.room === 121);
+  loadGame(id('Game 1')); __check('#171 the other save has its own state', currentRoom === 64 && snake.class === 1 && snake.x === 40);
+  snake.x = 44; saveGame('', id('Shore')); loadGame(id('Shore'));
+  __check('#171 saving over one replaces only that one and keeps its name', savedGames().length === 2 && currentRoom === 64 && snake.x === 44);
+  gameState = 'title'; titlePhase = 'gate'; const no = saveGame('x'); loadGame(id('Shore'));
+  __check('#171 loading works on the title, saving does not', no === false && gameState === 'play' && currentRoom === 64);
+  demoActive = true; const demo = saveGame('x'); demoActive = false; mgBlast = 5; const blast = saveGame('x'); mgBlast = null;
+  __check('#171 no saving in a demo or while Metal Gear explodes', !demo && !blast);
+  deleteSave(id('Shore')); __check('#171 deleting takes one away', savedGames().length === 1 && savedGames()[0].name === 'Game 1');
+  // the last checkpoint is kept too; the start of a new game does not wipe it
+  setRoom(64); previousRoom = 11; pendingCheckpoint = true; takePendingCheckpoint();
+  setRoom(121); pendingCheckpoint = true; takePendingCheckpoint();
+  __check('#171 the last checkpoint is stored, on top, once', savedGames().length === 2 && savedGames()[0].auto && savedGames()[0].s.room === 64);
+  const full = localStorage.setItem; localStorage.setItem = () => { throw new Error('full'); };
+  __check('#171 a browser that stores nothing: saving says no, a checkpoint does not crash', saveGame('x') === false && (pendingCheckpoint = true, setRoom(64), takePendingCheckpoint(), checkpointSnapshot.room === 64)); localStorage.setItem = full;
+  delete store['metalgear.saves']; store['metalgear.save'] = JSON.stringify(serializeProgress());
+  __check('#171 the one save of older versions is still there', savedGames().length === 1 && loadGame(savedGames()[0].id) && saveGame('new') && savedGames().length === 2);
   maxAmmoCheat = false; const m = word('intruder'); __check('#170 the R of INTRUDER does not open the radio', maxAmmoCheat && m === 'play', m);
 })();
 `;

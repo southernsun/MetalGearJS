@@ -210,6 +210,12 @@ const test = `
     __check('#82 a normal text still blips per character', blips > 0, 'blips='+blips);
     playBuf = realPlay; textBox = null; gameState = 'play';
   }
+  { // DrawSnakeFrame runs with every character; TW_TextEnd closes his mouth
+    setText(10); opened(); textBox.pages = [['ABCDEFGH']]; textBox.shown = 0; textBox.wait = false; tickCounter = 0; const seen = new Set();
+    for (let k = 0; k < 200 && !textBox.wait; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); if (!textBox.wait) seen.add(textBox.talk || 0); }
+    __check('#172 Snake moves his mouth while his text appears, and closes it when it stands there', seen.size > 1 && textBox.wait && textBox.talk === 0, [...seen].join());
+    textBox = null; gameState = 'play';
+  }
 })();
 `;
 

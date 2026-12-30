@@ -91,6 +91,28 @@
     padding:5px 14px;color:var(--ink);font-family:inherit;font-size:12px;cursor:pointer}
   #report-form button:hover{border-color:var(--accent);color:var(--accent)}
   #report-form #report-submit{border-color:var(--accent);color:var(--accent)}
+  #saves{position:absolute;inset:0;display:flex;background:rgba(4,8,4,.94);z-index:6;line-height:1.4}
+  #saves.hidden,#saves-new.hidden{display:none}
+  #saves .sv-box{display:flex;flex-direction:column;gap:8px;width:100%;padding:14px 16px;min-height:0}
+  #saves .sv-head,#saves-new{display:flex;gap:8px;align-items:center}
+  #saves .sv-head b{flex:1;color:var(--accent);font-size:14px;letter-spacing:.04em}
+  #saves .rf-info{font-size:12px;color:var(--dim)}
+  #saves .rf-info.bad{color:#ff6b6b}
+  #saves .rf-info:empty{display:none}
+  #saves-name{flex:1;min-width:0;background:#060a06;border:1px solid #1c2a1c;border-radius:5px;color:var(--ink);
+    font-family:inherit;font-size:13px;padding:5px 8px}
+  #saves button,#saves-open{background:#13201360;border:1px solid #1c2a1c;border-radius:6px;padding:4px 12px;color:var(--ink);
+    font-family:inherit;font-size:12px;cursor:pointer}
+  #saves-open{font-size:13px;padding:5px 14px}
+  #saves button:hover,#saves-open:hover,#saves button:focus-visible,#saves-name:focus{border-color:var(--accent);color:var(--accent);outline:none}
+  #saves button.sure{border-color:#ff6b6b;color:#ff6b6b}
+  #saves-list{overflow-y:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+  .save-row{display:flex;gap:10px;align-items:center;background:#0c130c;border:1px solid #1c2a1c;border-radius:6px;padding:6px}
+  .save-pic{width:96px;height:72px;flex:none;background:#000;image-rendering:pixelated}
+  .save-txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;font-size:12px;color:var(--dim)}
+  .save-txt b{color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .save-btns{display:flex;gap:6px;flex-wrap:wrap}
+  .row{display:flex;gap:8px}
   #report-form .rf-hint{font-size:10px;color:var(--dim);text-align:right}
 </style>
 </head>
@@ -100,6 +122,17 @@
     <canvas id="screen" width="256" height="192"></canvas>
     <div id="gate" class="hidden"></div><!-- the canvas boots into the title; first key unlocks audio -->
     <div id="report-toast"></div><!-- bug-report feedback (B key) -->
+    <div id="saves" class="hidden" role="dialog" aria-label="Saved games"><!-- saved games (button, or F4/F5 while paused) -->
+      <div class="sv-box">
+        <div class="sv-head"><b>Saved games</b><button id="saves-close" type="button">Close</button></div>
+        <div id="saves-new">
+          <input id="saves-name" type="text" maxlength="24" aria-label="Name of the new saved game" autocomplete="off" spellcheck="false">
+          <button id="saves-save" type="button">Save as new</button>
+        </div>
+        <div class="rf-info" id="saves-msg" role="status"></div>
+        <div id="saves-list"></div>
+      </div>
+    </div>
     <div id="report-form" class="hidden"><!-- bug-report description prompt (B key) -->
       <div class="rf-box">
         <div class="rf-title">File a bug report</div>
@@ -127,13 +160,17 @@
   </div>
   <details class="help" id="save-help">
     <summary>Saving and loading</summary>
-    <p><b>Save:</b> press <kbd>P</kbd> to pause, type <kbd>S</kbd><kbd>A</kbd><kbd>V</kbd><kbd>E</kbd> and press <kbd>P</kbd> again.</p>
-    <p><b>Load:</b> start a game and wait until you can move Snake. Press <kbd>P</kbd>, type <kbd>L</kbd><kbd>O</kbd><kbd>A</kbd><kbd>D</kbd> and press <kbd>P</kbd> again.</p>
-    <p>You don't see the letters while you type. After the second <kbd>P</kbd>, a message tells you if it worked.</p>
-    <p>There is one saved game, and saving again replaces it. It is kept in this browser on this computer, so it is gone if you clear the site's data. You can't pause, and so can't save, in elevators, on the escape ladders or during the parachute jump.</p>
-    <p><b>Game over?</b> Press <kbd>F5</kbd> on the GAME OVER screen to continue from the last checkpoint. The game sets checkpoints by itself, but they are lost when you close the page.</p>
+    <p>Click <b>Saved games</b> below, or press <kbd>P</kbd> to pause and then <kbd>F5</kbd> (save) or <kbd>F4</kbd> (load), like on the MSX.</p>
+    <p><b>Save:</b> give it a name and click <b>Save as new</b>. You can keep as many games as you like. <b>Save here</b> replaces an older one.</p>
+    <p><b>Load:</b> click <b>Load</b>. This works at any moment, also on the title screen. What you did since your last save is lost.</p>
+    <p>You can save as soon as you can move Snake, but not in elevators, on the escape ladders or during the parachute jump.</p>
+    <p><b>Last checkpoint</b> is saved by the game itself, and is still there after you close the page. On the GAME OVER screen <kbd>F5</kbd> continues from it.</p>
+    <p>Everything is kept in this browser on this computer, so it is gone if you clear the site's data.</p>
   </details>
-  <button id="pause">⏸ Pause</button>
+  <div class="row">
+    <button id="pause">⏸ Pause</button>
+    <button id="saves-open" type="button">Saved games</button>
+  </div>
   <div id="err"></div>
   <a id="gh-link" href="https://github.com/southernsun/MetalGearJS" target="_blank" rel="noopener" title="Source code on GitHub">
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>

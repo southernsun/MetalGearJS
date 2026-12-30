@@ -154,6 +154,7 @@ export class Msx {
   picture(sprites = true) {
     const v = this.vdp, out = new Int16Array(256 * 212), page = (v.reg[2] >> 5) & 3, sc = v.reg[23], pal = [];
     for (let c = 0; c < 16; c++) pal.push(((v.pal[c * 2] >> 4) & 7) << 6 | (v.pal[c * 2 + 1] & 7) << 3 | (v.pal[c * 2] & 7));
+    if (!(v.reg[8] & 32)) pal[0] = pal[v.reg[7] & 15];                                      // colour 0 is transparent: the backdrop
     if (sprites !== 'only' && !(v.reg[1] & 0x40)) return out;                                // screen off
     for (let y = 0; y < 212; y++) for (let x = 0; x < 256; x++) out[y * 256 + x] = sprites === 'only' ? -1 : pal[v.get(x, (page << 8) + ((y + sc) & 255))];
     if (!sprites || (v.reg[8] & 2)) return out;

@@ -501,6 +501,21 @@ Shot Gunner / MGK / Bulldozer / Big Boss status flags and their area-music resto
 dispatch table is an exhaustive list — every actor is in it exactly once, so nothing can be
 "not thought of". Contrast the grep-by-name approach that missed #132.
 
+## The comparison had an edge (2026-12-30, #172)
+
+A player saw Snake lie still under water in the opening scene, and once stand upright there. v0.15.0 had caused it, one day after 7,000
+pictures had been compared.
+
+- **Why didn't we catch it?** `pictures.mjs` compared only scenes that start in play; `screens.mjs` did run the opening, but compared the
+  state, and the figure of Snake is not in the state. Moving `AnimatePlayer` into `normalControl` broke its other caller
+  (`IntroSceneControls`), and nothing drew the opening. The upright Snake was a leftover of the last game: `clearGameVars` is tested with
+  the values of a checkpoint, and the figure is not one of them.
+- **What the same check found once it covered the edge:** GEAR 8 lines too high (the exporter was right, the empty 8 lines above it on page
+  1 were not known), the red of the radio (exported on `DefaultPalette`, not on the live `PalMenuWeapon`), four things one step early.
+- **Now:** pictures of the logo, title, demos, opening, menus and radio are compared too, and 680 of them are checked on every push
+  (`web/original.headless.mjs`). `title.headless.mjs` starts its game with a leftover figure.
+- **Rule:** when code moves into one caller, look for the other callers of the ROM routine (`grep AnimatePlayer`, `SetPlayerSpr_`).
+
 ## Actions
 
 | # | Action | State |

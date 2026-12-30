@@ -35,11 +35,11 @@ This is the **whole game**, running in your browser:
 - **The bosses** — Hind D, the Tank, Bulldozer, the Arnolds, Fire Trooper, Machine Gun Kid,
   the Shotgunner, and Big Boss.
 
-**How faithful?** Constants, formulas and state machines come straight from the `.asm`
-(each port cites its source routine). Coverage is **91% strict / 96% blended** of the in-scope
-ROM gameplay routines with **zero `todo`s** — everything is `done` or a documented `partial`
-divergence ([`docs/rom-coverage.md`](docs/rom-coverage.md)), and behaviour is pinned by ~750
-assertions across 26 headless test suites.
+**How faithful?** Constants, formulas and state machines come straight from the `.asm` (each port cites its source routine).
+The original game's own code also runs next to this one, with the same keys and random numbers, and a tool compares every step and
+the pictures ([`docs/tools/z80-compare.md`](docs/tools/z80-compare.md)). Every room, the boss fights, the menus, the title and the
+opening play the same; what differs on purpose is listed in [`docs/faithfulness-divergences.md`](docs/faithfulness-divergences.md).
+Sound has not been compared that way yet. 33 test suites with about 2,000 checks guard all this.
 
 ## Play it
 
@@ -177,8 +177,10 @@ parsed from the disassembly:
 
 ### Saving and loading
 
-Pause with **P**, type `SAVE` or `LOAD`, and press **P** again (LOAD works once you can move Snake in a running game). There is one
-saved game, kept in the browser. **F5** on the GAME OVER screen continues from the last checkpoint.
+Click **Saved games** below the game, or pause with **P** and press **F5** (save) or **F4** (load), like on the MSX. You can keep
+several games, each with a name. Saving works as soon as you can move Snake (not in elevators, on the escape ladders or during the
+jump); loading works at any moment. The last checkpoint is kept by itself. Everything is stored in the browser. **F5** on the GAME OVER
+screen continues from the last checkpoint.
 
 ### In-game bug reporter (dev/QA)
 

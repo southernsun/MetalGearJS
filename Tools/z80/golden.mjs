@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Records what the original does (Tools/z80/golden.gz), so web/original.headless.mjs can check our game against it without the
 // original at hand: for every step two flags, the frame counter and a checksum of the state. No data of the game itself.
-//   node Tools/z80/golden.mjs        write it again (only after `node Tools/z80/run.mjs` finds no differences)
+//   node Tools/z80/golden.mjs           write it again (only after `node Tools/z80/run.mjs` finds no differences)
+//   node Tools/z80/golden.mjs screens   only the title and the start, with their pictures
 import fs from 'node:fs';
 import os from 'node:os';
 import zlib from 'node:zlib';
@@ -27,7 +28,23 @@ export function readScreens() {
   const b = zlib.gunzipSync(fs.readFileSync(SCREENS)), n = b.readUInt32LE(0), rec = Array.from({ length: b.length / 4 - 1 }, (_, i) => [b[4 + i * 4], b[5 + i * 4], b.readUInt16LE(6 + i * 4)]);
   return { title: rec.slice(0, n), start: rec.slice(n) };
 }
+// Of some of those steps also a checksum of the picture: { title: [[step, checksum]...], start: [...] } (screen-pics.gz).
+const PICS = fileURLToPath(new URL('./screen-pics.gz', import.meta.url));
+export const readPics = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(PICS)));
+async function writePics() {
+  const { screens } = await import('./screens.mjs'), P = await import('./pictures.mjs'), out = {}; let left = 0;
+  for (const [name, every] of [['title', 23], ['start', 9]]) {
+    const scr = P.screen(), rec = out[name] = [];
+    await screens(name, { screen: scr, look(m, sb, i, phase, ours) {
+      if (phase !== ours || i % every) { sb.__G('drawFigures')(); return; }
+      const a = P.pictureSum(P.pictureOriginal(m, P.figuresIn(phase, sb)));
+      if (a === P.pictureSum(P.picturePort(sb, scr))) rec.push([i, a]); else left++;       // what still differs: pictures.mjs --title, --start
+    } });
+  }
+  fs.writeFileSync(PICS, zlib.gzipSync(JSON.stringify(out), { level: 9 })); console.log(`${out.title.length + out.start.length} pictures of the title and the start, ${left} left out`);
+}
 export async function writeScreens() {
+  await writePics();
   const { screens } = await import('./screens.mjs'), out = {};
   for (const name of ['title', 'start']) { const record = out[name] = [], q = await screens(name, { record }); if (q.diff) throw new Error(name + ' differs at step ' + q.step + ': ' + q.diff); }
   const all = [...out.title, ...out.start], b = Buffer.alloc(4 + all.length * 4); b.writeUInt32LE(out.title.length);
@@ -36,7 +53,7 @@ export async function writeScreens() {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  if (!process.argv[2]) await writeScreens();
+  if (!process.argv[2] || process.argv[2] === 'screens') await writeScreens(); if (process.argv[2] === 'screens') process.exit(0);
   const C = await import('./compare.mjs'), m = C.original(), part = +process.argv[2] || 0;
   // Every room once with a random walk; every third room also through a way out, with the menus and radio, and with an alarm.
   // Then the missions, and the bot in every sixth room (and two where a guard is stunned at the edge).

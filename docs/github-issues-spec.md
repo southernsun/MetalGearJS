@@ -1364,3 +1364,19 @@ Issue #170.
 | `SnoringSymbolLogic` | the sign goes away in an alarm |
 | `SetVertScroll` | the lorry moves the whole page, status bar included |
 | typed letters | while paused they only fill the password buffer; LOAD also becomes the checkpoint |
+
+# Batch 18 (2026-12-30): saved games, the opening and the title (0.16.0)
+
+Issues #171 and #172.
+
+| Area | What the original does |
+| --- | --- |
+| `PauseMode`, `LoadSaveLogic` | F5 = SAVE MODE, F4 = LOAD MODE, a file name of up to 6 characters, the last checkpoint to or from tape |
+| `IntroSceneControls`, `NextIntroScene` | end in `AnimatePlayer`, so swimming, waves and climbing are animated in the opening |
+| `InitPlayerVars` | `SnakeSprId` = 25h, the first swimming figure |
+| `SetSprLadder2` | `ret nz`: the figure he came with stays until the counter reaches 6 |
+| `SetMetalGearLogo`, `DrawMG_Logo` | GEAR is at Y 70h of page 1; lines 68h-87h are copied to Y + 8 |
+| `GS_PlayStart3` | an iteration of its own; PUSH SPACE KEY stays until the next one |
+| `PalMenuWeapon`, `RadioPalette` | the radio is drawn on the first, with the second over it: red is 7,0,0 |
+| `DrawSnakeFrame`, `TW_TextEnd` | the mouth moves with every character and closes at the end |
+| `DemoControler` | also runs in every iteration while Snake dies |

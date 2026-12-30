@@ -256,12 +256,12 @@ const test = `
   snake.class=2; snake.life=40; currentRoom=118; snake.x=0x42; snake.y=0x55; snake.dir='left';
   weapons.set(1,0x40); weapons.set(5,3); items.set(SELECTED_CARD1,1);
   openedDoorIds.clear(); openedDoorIds.add(99); tankKO=true; bigBossDead=true; rescuedCnt=3; invSuppressor=true;
-  saveGame();
-  __check('SAVE writes the progress to storage', !!localStorage.getItem('metalgear.save'));
+  gameState='play'; saveGame('Test');
+  __check('SAVE writes the progress to storage', savedGames().length===1 && savedGames()[0].name==='Test');
   // wipe everything, then LOAD
   reset(); snake.class=0; snake.life=24; weapons.clear(); items.clear(); openedDoorIds.clear();
   tankKO=false; bigBossDead=false; rescuedCnt=0; invSuppressor=false;
-  loadGame();
+  loadGame(savedGames()[0].id);
   __check('LOAD restores room/class/inventory/doors/kill-flags',
     currentRoom===118 && snake.class===2 && snake.life===40 && weapons.get(1)===0x40 && weapons.get(5)===3 &&
     items.get(SELECTED_CARD1)===1 && openedDoorIds.has(99) && tankKO===true && bigBossDead===true &&

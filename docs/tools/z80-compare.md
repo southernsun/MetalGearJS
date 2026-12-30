@@ -52,7 +52,7 @@ iteration takes on the real machine is not simulated; see "Slowdown in busy room
 [faithfulness-divergences](../faithfulness-divergences.md).
 
 **What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
-weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared here: pictures (see below),, sound,
+weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared here: pictures (see below), sound,
 the words of a text and saving on tape.
 
 ## Pictures
@@ -60,13 +60,17 @@ the words of a text and saving on tape.
 ```
 node Tools/z80/pictures.mjs --rooms 60-63 --seeds 1-3 --every 5 --out folder
 node Tools/z80/pictures.mjs --missions --every 12        also --hunt, --story and --exits, as with run.mjs
+node Tools/z80/pictures.mjs --menus                      the menus, the radio and the telescope
+node Tools/z80/pictures.mjs --title --every 9            the logo, the title and the four demos
+node Tools/z80/pictures.mjs --start                      a new game: PLAY START, the opening, the first steps
 ```
 
 It plays the same scenes, makes a picture of the original from its video memory, sprites and palette, lets `web/game.js` draw on
 `canvas.mjs`, and lists every step where a pixel differs: `room 16 seed 2 step 41 all 54,85 16x32 (12)` = place, size and number of
-pixels. With `--out` it saves original, ours and the difference side by side. `--layer back` leaves the sprites out.
+pixels. `golden.mjs screens` stores checksums of 680 pictures of the title and the opening (`screen-pics.gz`) for the automatic test.
+With `--out` it saves original, ours and the difference side by side. `--layer back` leaves the sprites out.
 
-Differences that stay: room 16 (for one step the original shows a guard with the picture of a barrel, a leftover in a register), a few
+Differences that stay: the first picture of a menu or of the logo after a demo (loading, which is not simulated), room 16 (for one step the original shows a guard with the picture of a barrel, a leftover in a register), a few
 pixels where guards overlap (which of their sprites is in front), and rooms where the bot arrives without the room's sprites being
 loaded (121), which cannot happen in play.
 

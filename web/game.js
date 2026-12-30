@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.15.0';
+const APP_VERSION = '0.16.0';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -61,7 +61,8 @@ function stepWalkAnim(ticks = WALK_TICKS) {
 // SetSprDeepWater uses the same two counters: every 4th iteration the next frame, and until the first change he keeps the
 // sprite he came with.
 function stepDeepWater() {
-  if (++snake.animTimer !== 4) return;           // `cp 4 / ret nz`
+  snake.animTimer = (snake.animTimer + 1) & 0xFF;
+  if (snake.animTimer !== 4) return;             // `cp 4 / ret nz`
   snake.animTimer = 0; snake.deepFrame ^= 1; snake.deepSprite = 'deepwater-' + (1 + snake.deepFrame);
 }
 const PUNCH_TICKS  = 8;    // chkPunch (Banks0123.asm:8949) sets PunchCnt = 8 and PunchLogic2 decrements
@@ -906,9 +907,7 @@ function clampInventory() {
 // ---- Passwords + save/load (passwords.asm + the cassette save of GameProgressBuffer) -----------
 // The ROM's five secret passwords are CHEAT codes typed while PAUSED (checked on ExitPauseMode):
 // DS 4 = class +2 · ANTA WA ERAI = class +1 · INTRUDER = max ammo · ISOLATION = max rations ·
-// HIRAKE GOMA = all 8 cards + Grey Fox's cell open. We reuse the same pause-typed buffer for SAVE /
-// LOAD: the ROM persists GameProgressBuffer to CASSETTE TAPE (no browser equivalent), so the
-// faithful analog serialises the same progress to localStorage — a documented medium divergence.
+// HIRAKE GOMA = all 8 cards + Grey Fox's cell open. Typing SAVE or LOAD is ours: it opens the saved games too.
 let passwordBuffer = '';
 const PASSWORDS = [
   // SetMaxClass djnz cascade (passwords.asm:156-164): DS 4 (c=0) → +1 class; ANTA WA ERAI (c=1)
@@ -931,14 +930,12 @@ function passwordKey(k) {
 }
 function chkPasswords() {                       // ChkPasswords, on ExitPauseMode
   const b = passwordBuffer;
-  if (b.endsWith('SAVE')) { passwordBuffer = ''; saveGame(); return; }
-  if (b.endsWith('LOAD')) { passwordBuffer = ''; loadGame(); return; }
+  if (b.endsWith('SAVE') || b.endsWith('LOAD')) { passwordBuffer = ''; openSaves(); return; }
   // Only the class-changing codes play SFX 0x26 — and they do it inside IncClassLv (incClassLv).
   // INTRUDER/ISOLATION/HIRAKE GOMA (SetMaxAmmount/SetMaxRations/SetAllCards) play no SFX. (#74)
   for (const p of PASSWORDS) if (b.endsWith(p.code)) { passwordBuffer = ''; p.apply(); clampInventory(); return; }
 }
 
-const SAVE_KEY = 'metalgear.save';
 function serializeProgress() {                  // the GameProgressBuffer equivalent
   return {
     room: currentRoom, x: snake.x, y: snake.y, dir: snake.dir, class: snake.class, life: snake.life,
@@ -1006,6 +1003,7 @@ function clearGameVars() {
   restoreVars(freshGame);
   snake.class = 0; snake.maxLife = snake.life = RANK_MAX_LIFE[0]; snake.invulnTimer = 0; snake.punchTimer = 0;      // InitPlayerVars
   checkpointSnapshot = null; pendingCheckpoint = false; introCheckpoint = null; passwordBuffer = '';
+  stopWalkAnim(); snake.cameWith = snake.deepSprite = snake.entryPose = null; snake.deepFrame = 0; snake.bob = 0;       // no figure of the last game
   duckSpeechDone = false; autoReplyDone = false; replyRequested = false; radioCallFlag = 0; incomingCallTimer = 0;
   alertMode = false; redAlertFlag = false; redAlertMusic = false; roomAlert = -1; alertRespawnTimer = 0; numRespawnGuards = 0;
   mgBlast = null; mgBombBuffer = []; boss = null; dogs = []; captureStatus = 0; captureFade = 0; endingStatus = 0; deadTimer = 0;
@@ -1039,17 +1037,146 @@ function restoreProgress(s) {
     elevatorStatus = 0;
   }
 }
-function saveGame() {                           // the messages are on the page, not on the game's screen
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(serializeProgress())); } catch (e) { bugToast('Saving failed: this browser does not let the site store data', 'err'); return; }
-  playBuf(assets.useItemBuf); bugToast('Game saved');
+// ---- Saved games (LoadSaveLogic, logic/saveload.asm; PauseMode, Banks0123.asm:10519) -------------
+// While paused F5 opens the ROM's SAVE MODE and F4 its LOAD MODE: type a file name, and the last checkpoint goes to or comes from
+// the cassette. DIVERGENCE (docs/faithfulness-divergences.md, "Save medium"): a list on the page kept in localStorage, and a save
+// holds the place where Snake is now. The last checkpoint is kept as well, as the entry with auto: true.
+// An entry: { id, name, when, version, auto, pic, s }, s = serializeProgress().
+const SAVES_KEY = 'metalgear.saves', OLD_SAVE_KEY = 'metalgear.save', SAVE_NAME_MAX = 24;
+function savedGames() {                         // newest first, the checkpoint on top; always read again: another tab may have saved
+  let list = null;
+  try {
+    list = JSON.parse(localStorage.getItem(SAVES_KEY));
+    if (!Array.isArray(list)) {                 // up to v0.15 there was one save, without a name
+      const old = JSON.parse(localStorage.getItem(OLD_SAVE_KEY));
+      list = old ? [{ id: 1, name: 'Saved game', when: '', s: old }] : [];
+    }
+  } catch (e) { list = list || []; }
+  return list.filter((e) => e && e.s && e.s.weapons).sort((a, b) => !!b.auto - !!a.auto || (a.when < b.when ? 1 : a.when > b.when ? -1 : b.id - a.id));
 }
-function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
-function loadGame() {
-  let s = null; try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { /* no storage, or not ours */ }
-  if (!s) { bugToast('No saved game found in this browser', 'err'); return; }
-  restoreProgress(s); playBuf(assets.useItemBuf); bugToast('Game loaded');
-  checkpointSnapshot = s; pendingCheckpoint = false;       // the tape fills GameProgressBuffer: a continue goes back to it
+function storeSaves(list) {
+  try { localStorage.setItem(SAVES_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }   // no storage, or full
 }
+function savePicture() {                        // the room as it is now, half size
+  try {
+    draw();                                     // without PAUSE on it
+    const c = document.createElement('canvas'); c.width = VIEW_W / 2; c.height = VIEW_H / 2;
+    c.getContext('2d').drawImage(canvas, 0, 0, VIEW_W * SCALE, VIEW_H * SCALE, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  } catch (e) { return ''; }
+}
+// Only where Snake can be moved: the same rooms as F1 (fkeysBlocked), and not in a scene that is not in the snapshot.
+const canSave = () => gameState === 'play' && !demoActive && !fkeysBlocked() && mgBlast == null;
+function saveGame(name, id) {                   // id = the save to replace; false when it did not work
+  if (!canSave()) return false;
+  const list = savedGames(), old = list.find((e) => e.id === id && !e.auto);
+  const entry = { id: old ? old.id : 1 + Math.max(0, ...list.map((e) => e.id)), name: String(name || (old && old.name) || nextSaveName(list)).trim().slice(0, SAVE_NAME_MAX),
+                  when: new Date().toISOString(), version: APP_VERSION, pic: savePicture(), s: serializeProgress() };
+  return storeSaves([entry, ...list.filter((e) => e !== old)]);
+}
+function nextSaveName(list) { let n = 1; while (list.some((e) => e.name === 'Game ' + n)) n++; return 'Game ' + n; }
+function autoSave() {                           // the start of the game is no progress: a new game leaves the old checkpoint alone
+  if (demoActive || checkpointSnapshot.room === 121) return;
+  const list = savedGames();
+  storeSaves([{ id: 0, auto: true, name: 'Last checkpoint', when: new Date().toISOString(), version: APP_VERSION, s: checkpointSnapshot }, ...list.filter((e) => !e.auto)]);
+}
+function deleteSave(id) { return storeSaves(savedGames().filter((e) => e.id !== id)); }
+function loadGame(id) {                         // from anywhere: in a game, on the title, in a demo, on GAME OVER
+  const e = savedGames().find((x) => x.id === id);
+  if (!e) return false;
+  demoActive = false; demoMusic = false; demoTutorialCnt = 0;
+  held.clear(); fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null;
+  if (bossMusicSrc) { try { bossMusicSrc.stop(); } catch (x) {} bossMusicSrc = null; }
+  stopRadioNoise(); stopAlert(); stopAreaMusic();
+  if (freshGame) clearGameVars();               // nothing of the running game stays
+  restoreProgress(e.s);
+  stopWalkAnim();
+  checkpointSnapshot = e.s; pendingCheckpoint = false;     // the tape fills GameProgressBuffer: a continue goes back to it
+  startAreaMusic();
+  if (gate) gate.classList.add('hidden');
+  return true;
+}
+
+// The window. It stops the game like the bug form does, and restores the pause that was there.
+let savesOpen = false, savesPrevPaused = false;
+const savesEl = (id) => document.getElementById(id);
+function openSaves() {
+  if (!running || savesOpen || bugFormOpen || !savesEl('saves')) return;
+  savesOpen = true; savesPrevPaused = paused; paused = true;
+  held.clear();
+  pauseMuted = true; if (audioCtx) audioCtx.suspend().catch(() => {});
+  savesEl('saves').classList.remove('hidden');
+  renderSaves('');
+  const name = savesEl('saves-name');
+  if (name) { name.value = nextSaveName(savedGames()); if (canSave()) { name.focus(); name.select(); } else savesEl('saves-close').focus(); }
+}
+function closeSaves(resume) {                   // resume: a game was loaded, so play
+  if (!savesOpen) return;
+  savesOpen = false;
+  savesEl('saves').classList.add('hidden');
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  paused = resume ? false : savesPrevPaused;
+  if (pauseBtn) pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  if (paused) { redrawStatic(); return; }
+  pauseMuted = false; if (audioCtx) audioCtx.resume().catch(() => {});
+  last = 0; acc = 0; requestAnimationFrame(loop);
+}
+function saveInfo(e) {                          // "Room 118 · class 3 · life 24 · 30 Dec 2026, 14:02"
+  const when = e.when ? new Date(e.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  return [`Room ${e.s.room}`, `class ${e.s.class + 1}`, `life ${e.s.life}`, when].filter(Boolean).join(' · ');
+}
+function renderSaves(msg, bad) {
+  const list = savesEl('saves-list'), info = savesEl('saves-msg'), games = savedGames(), ok = canSave();
+  savesEl('saves-new').classList.toggle('hidden', !ok);
+  info.textContent = msg || (ok ? '' : 'You can save as soon as you can move Snake (not in elevators, on the escape ladders or during the jump).');
+  info.className = 'rf-info' + (bad ? ' bad' : '');
+  list.textContent = '';
+  if (!games.length) { const d = document.createElement('div'); d.className = 'rf-info'; d.textContent = 'No saved games yet.'; list.append(d); }
+  for (const e of games) {
+    const row = document.createElement('div'); row.className = 'save-row';
+    const pic = document.createElement(e.pic ? 'img' : 'span'); pic.className = 'save-pic'; if (e.pic) { pic.src = e.pic; pic.alt = ''; }
+    const txt = document.createElement('div'); txt.className = 'save-txt';
+    const nm = document.createElement('b'); nm.textContent = e.name;
+    const inf = document.createElement('span'); inf.textContent = saveInfo(e);
+    const btns = document.createElement('div'); btns.className = 'save-btns';
+    // `sure`: what cannot be undone asks for a second click
+    const button = (label, sure, act) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', label + ': ' + e.name);
+      let asked = !sure;
+      b.addEventListener('click', () => { if (asked) act(); else { asked = true; b.textContent = sure; b.classList.add('sure'); } });
+      btns.append(b);
+    };
+    button('Load', '', () => { if (loadGame(e.id)) { closeSaves(true); unlockAudio().then(startAreaMusic); } else renderSaves('This game could not be loaded.', true); });
+    if (ok && !e.auto) button('Save here', 'Replace it?', () => savesDone(saveGame('', e.id), `Saved in "${e.name}".`));
+    button('Delete', 'Delete it?', () => savesDone(deleteSave(e.id), `"${e.name}" is deleted.`));
+    txt.append(nm, inf, btns); row.append(pic, txt); list.append(row);
+  }
+}
+function savesDone(ok, msg) {
+  renderSaves(ok ? msg : 'That did not work: this browser does not let the site store (more) data.', !ok);
+  savesEl('saves-name').value = nextSaveName(savedGames());
+  savesEl('saves-close').focus();
+}
+function saveFromForm() { const n = savesEl('saves-name').value.trim(); savesDone(saveGame(n), `Saved as "${n || savedGames().find((e) => !e.auto).name}".`); }
+function wireSaves() {
+  if (!savesEl('saves')) return;
+  savesEl('saves-open').addEventListener('click', (e) => { e.currentTarget.blur(); openSaves(); });
+  savesEl('saves-close').addEventListener('click', () => closeSaves(false));
+  savesEl('saves-save').addEventListener('click', saveFromForm);
+}
+// While the window is open no key reaches the game (typing in the name field still works: that is the browser's own doing).
+window.addEventListener('keydown', (e) => {
+  if (!savesOpen) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') { e.preventDefault(); closeSaves(false); }
+  else if (e.key === 'Enter' && e.target && e.target.id === 'saves-name') { e.preventDefault(); if (!e.repeat) saveFromForm(); }
+}, true);
+// PauseMode: F4 = load, F5 = save. Both open the same window.
+window.addEventListener('keydown', (e) => {
+  if (!paused || bugFormOpen || gameState !== 'play' || (e.key !== 'F4' && e.key !== 'F5') || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat) openSaves();
+});
 
 // ---- Checkpoints (logic/checkpoints.asm) -------------------------------------------------------
 // ChkSaveGameStatus: on entering one of the SaveStatRooms (room, previousRoom) transitions — and
@@ -1071,6 +1198,7 @@ function takePendingCheckpoint() {        // snapshot after the entry position h
   if (!pendingCheckpoint) return;
   pendingCheckpoint = false;
   checkpointSnapshot = serializeProgress();
+  autoSave();
 }
 
 // ---- Enemy drops (ChkDropItem Banks0123.asm:12832 + SpawnItem logic/spawnitem.asm) -----------
@@ -1256,11 +1384,12 @@ function updateTextBox() {
     // TW_PrintChar2 (Banks0123.asm:7986-7994) picks the mask from the text id: the STAFF roll
     // (text 45) prints at mask 7 (half speed), everything else at mask 3. (#82)
     if ((tickCounter & (t.id === 45 ? 7 : 3)) !== 0) return;
-    if (t.shown >= pageChars(t)) { t.wait = true; return; }   // the FF token -> TW_TextEnd (same mask)
+    if (t.shown >= pageChars(t)) { t.wait = true; t.talk = 0; return; }   // the FF token -> TW_TextEnd (same mask)
     const ch = textCharAt(t, t.shown++);
     // TW_PrintChar6 (:8035-8043): the print SFX is suppressed during the ending staff roll
     // (`ld a,(EndingStatus) / cp 10 / call nz`). Spaces are always silent. (#82)
     if (ch !== ' ' && endingStatus !== 10) playBuf(assets.textBuf);   // SFX 0x23
+    const it = tickCounter & 0x1C; t.talk = it === 0 ? 1 : (it & 4) ? 2 : 0;       // DrawSnakeFrame, with every character
     return;
   }
   // TW_Wait (Banks0123.asm:8143-8198), in the ROM's own branch order:
@@ -4792,12 +4921,13 @@ function titleClear() {
   const t = titleSurface();
   if (t) { t.fillStyle = '#000'; t.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H); }
 }
-function drawSwoopStep(cnt) {            // LogoScroll: METAL at (0x20,Y), GEAR at (0x88,Y+8)
+function drawSwoopStep(cnt) {            // LogoScroll: METAL at (0x20,Y), GEAR 0x10 lower
   const t = titleSurface();
   if (!t) return;
   const y = MG_LOGO_YPOS[cnt - 1];
   if (metalImg) t.drawImage(metalImg, 0x20, y);
-  if (gearImg) t.drawImage(gearImg, 0x88, y + 8);
+  // SetMetalGearLogo puts GEAR at Y 70h of page 1, and DrawMG_Logo copies 32 lines from 68h to Y+8: 8 empty lines, and the last 8 are cut off.
+  if (gearImg) t.drawImage(gearImg, 0, 0, 72, 24, 0x88, y + 16, 72, 24);
 }
 function drawLogoParked() { drawSwoopStep(1); }   // EraseLogoRests draws at MGLogoYpos[0]
 
@@ -4854,7 +4984,7 @@ function titleSkip() {
 // "  PLAY START" over the PUSH SPACE KEY line for 0x50 iterations (WaitCounter bit 2 =
 // the draw/erase phase), with keys inert (ChkAnykeyStart only runs while GameStatus < 3);
 // then GS_StartGame clears the screen and the intro scene begins.
-function titleStartGame() { titlePhase = 'playstart'; titleCnt = 0x51; }      // GS_PlayStart3 sets the 50h in an iteration of its own
+function titleStartGame() { titlePhase = 'playstart'; titleCnt = 0x52; }      // the next iteration is GS_PlayStart3, which sets the 50h
 
 // ---- Attract / demo mode (GS_DemoPlay, logic/gamedemo.asm) ---------------------------------
 // When the title idles (~256 ROM iterations — GS_WaitMenu's WaitCounter wraps 0->0xFF), the game
@@ -4989,7 +5119,8 @@ function startIntro() {
   clearGameVars(); currentRoom = 121;           // InitGame: PreviousRoom = 121 too
   setRoom(121);
   snake.x = 0xC0; snake.y = 0xB8;               // PlayerXdec/Ydec init (:8430-8433)
-  snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle'; stopWalkAnim(1);
+  snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle'; stopWalkAnim(0);
+  snake.deepSprite = 'deepwater-1';             // InitPlayerVars: SnakeSprId = 25h
   snake.controlMod = CONTROL_NORMAL;
   // GS_StartGame: ClearScreen + InitGame — the music starts ("set Theme of Tara music",
   // Banks0123.asm:10305) while the screen is still BLACK; the shore appears only after
@@ -5011,10 +5142,22 @@ function introMove(dir, px) {
   const nx = snake.x + DELTA[dir].dx * px, ny = snake.y + DELTA[dir].dy * px;
   if (!blocked(nx, ny, dir)) { snake.x = nx; snake.y = ny; }
   snake.state = 'walk';
-  stepWalkAnim();
 }
-
+// SetPlayerSpr_ -> AnimatePlayer, at the end of every scene except the two that wait at the shore and at the radio (IntroScene5, 6),
+// which only run it when they go on. Swimming, waves and climbing use one frame number and one counter.
 function introTick() {
+  const was = introStatus;
+  introScene();
+  if (was < 0 || ([4, 5, 6].includes(was) && was === introStatus)) return;
+  if (snake.anim === ANIM_DEEP_WATER) { stepDeepWater(); snake.walkPhase = snake.deepFrame ? 0 : 1; return; }        // the ladder goes on with this frame number
+  if (snake.anim === ANIM_WATER) snake.bob = (tickCounter & 16) !== 0 ? 1 : 0;       // SetSprWater
+  else if (snake.anim === ANIM_LADDER) {                                            // SetSprLadder2: `ret nz`, so he keeps the pose he came with until the first change
+    const frame = snake.walkPhase; if (was === 9) snake.entryPose = snake.cameWith;
+    stepWalkAnim(); if (snake.walkPhase !== frame) snake.entryPose = null;
+  }
+  keepPose();
+}
+function introScene() {
   // The first keypress (the title's Space) only STARTS the async audio unlock — the music
   // buffer may decode a moment into the swim, so the early states retry until it plays.
   if (introStatus <= 3) startAreaMusic();
@@ -5058,6 +5201,7 @@ function introTick() {
       if (introCnt === 0x20) {                  // IntroScene5: flag + an IMMEDIATE first ring
         radioCallFlag = 1;                      // (`jp SetSoundEntry__` with 0x22) — the
         playCallRing();                         // DrawCallTimer cadence adds the re-rings
+        callTickCounter = 8;                    // ...and DrawCallTimer has been already: the sign shows from the next iteration
       }
       return;
     case 5:                                     // IntroScene6: RadioSignalUp (iteration-paced)
@@ -5102,7 +5246,6 @@ function introTick() {
       // 0x0100 = 1.0 px per iteration. The old 1.5 cited an 0x0188 that does not exist. (#83)
       snake.y -= 1;
       snake.state = 'walk';
-      stepWalkAnim();
       return;
     case 11:                                    // IntroScene12: the landing hop
       if (--introCnt <= 0) { introStatus = 12; return; }
@@ -5140,7 +5283,8 @@ function drawTitle() {
   } else if (titlePhase === 'playstart') {        // GS_PlayStart: txtPlayStart "  PLAY START"
     drawText(String.fromCharCode(0x3A), 0x4E, 0x60);   // at (0x48,0x88), replacing PUSH SPACE
     drawText('KONAMI 1987', 0x58, 0x60);               // KEY; visible while bit 2 is clear
-    if ((titleCnt & 4) === 0) drawText('PLAY START', 0x58, 0x88);
+    if (titleCnt >= 0x50) drawText('PUSH SPACE KEY', 0x48, 0x88);                   // nothing is drawn yet
+    else if ((titleCnt & 4) === 0) drawText('PLAY START', 0x58, 0x88);
   }
 }
 
@@ -8269,7 +8413,8 @@ function update() {
   if (gameState === 'intro') { if ((tickCounter & 1) === 0) introTick(); return; }
   if ((tickCounter & 1) === 0 && midBosses.some((b) => b.kind === 'ft' && b.dying == null)) lagTicks = 1;
   if (gameState === 'dead') {
-    if (demoActive && (tickCounter & 1) === 0) { demoControlTick(); if (!demoActive) return; }      // the recorded keys go on
+    // DemoControler: the recorded keys go on, one iteration per tick here. The first tick still belongs to the iteration in which he died.
+    if (demoActive && deadTimer <= DEAD_TICKS) { demoControlTick(); if (!demoActive) return; }
     if (--deadTimer <= 0) { if (demoActive) { endDemo(); return; } enterGameOver(); }   // DeadLogicEnd: PlayingFlag 0 -> GS_GameOver, or the demo ends
     if ((tickCounter & 1) === 0) chkIncomingCall();
     return;
@@ -8532,8 +8677,9 @@ function normalControl() {
   if (snake.anim === ANIM_NORMAL) { if (dir) stepWalkAnim(); else stopWalkAnim(); }
   if (snake.anim === ANIM_BOX) snake.boxLifted = !!dir && (tickCounter & 16) !== 0;      // SetSprBox: 42, or 42/44 on TickCounter bit 3 while moving
   if (snake.anim === ANIM_DEEP_WATER) stepDeepWater();
-  else { snake.cameWith = playerSpriteKey(); snake.deepSprite = null; }
+  else keepPose();
 }
+function keepPose() { snake.cameWith = playerSpriteKey(); snake.deepSprite = null; }       // SnakeSprId, for when he dives
 // ChkPlayerColl: he takes the whole step or none of it.
 function movePlayer(dx, dy) {
   if (blocked(snake.x + dx, snake.y + dy, snake.dir)) return false;
@@ -9264,14 +9410,14 @@ function drawRadioScreen() {
   if (radioBgImg) ctx.drawImage(radioBgImg, 48, 24);
   if (snakePortraitImg) ctx.drawImage(snakePortraitImg, 200, 40);
   if (textBox && (textBox.id === 10 || textBox.id === 155)) {            // Snake is talking
-    const it = tickCounter & 0x1C;                       // DrawSnakeFrame: TickCounter, one per tick in a text
-    const f = it === 0 ? 1 : (it & 4) ? 2 : 0;
+    const f = textBox.talk || 0;
     if (snakeTalkImgs[f]) ctx.drawImage(snakeTalkImgs[f], 208, 48);
   }
   drawText('TRANSCEIVER', 80, 8);
   if (radioCmd === 1) drawText('SEND', 56, 56);
   else drawText('RECV', 56, 64);
   // Static "120." (txtTransceiv digit rows) + the live BCD frequency (DrawRadioFreq).
+  ctx.fillStyle = '#000'; ctx.fillRect(120, 33, 48, 16);        // the characters are drawn with their black background
   drawRedGlyph(0xA6, 120, 33); drawRedGlyph(0xA8, 128, 33); drawRedGlyph(0xA4, 136, 33);
   drawRedGlyph(0xA7, 120, 41); drawRedGlyph(0xA9, 128, 41); drawRedGlyph(0xA5, 136, 41);
   drawRedGlyph(0xA3, 144, 41);
@@ -9665,7 +9811,7 @@ const DEV_KEYS = [
   ['R',           'Radio (the ROM’s F4)'],
   ['P',           'Pause — while paused, typed letters/digits go to the password buffer'],
   ['F2',          'Toggle the room-number display'],
-  ['F5',          'Continue (on the GAME OVER screen)'],
+  ['F4 / F5',     'While paused: the saved games. F5 on the GAME OVER screen: continue'],
   ['B',           'File a bug report with the last ~20s of gameplay'],
 ];
 // ?help renders the registry into the page as a plain overlay (no canvas drawing, so it is
@@ -9767,7 +9913,7 @@ function pauseSound(on) {
 }
 function togglePause() {
   if (!running) return;              // nothing to pause before the game starts
-  if (bugFormOpen) return;           // the bug-report form owns the pause flag while it's up — don't desync it
+  if (bugFormOpen || savesOpen) return;   // the bug-report form owns the pause flag while it's up — don't desync it
   // The ROM's F1 pause shares the Playing F-key gate: no pausing in the ladder/elevator
   // rooms or room 204 (Banks0123.asm:12112-12119). Unpausing always works.
   if (!paused && gameState === 'play' && fkeysBlocked()) return;
@@ -9897,6 +10043,7 @@ async function main() {
     window.addEventListener('keydown', () => unlockAudio(), { once: true });
     canvas.addEventListener('click', () => unlockAudio(), { once: true });
   }
+  wireSaves();
   startLoop();
   showVersion();       // stamp the page footer + console with the running build
   initBugReporter();   // dev/QA: start the rolling 20s gameplay recorder for the B bug-report key

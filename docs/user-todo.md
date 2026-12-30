@@ -1,5 +1,8 @@
 # Your to-do list from the 2026-12-15 review session
 
+> **Update 2026-12-30:** section 1 (both exports) is done, section 2c is replaced by the automatic comparison
+> ([tools/z80-compare.md](tools/z80-compare.md), nothing to record), and section 3 is committed. What is left is playing: section 2.
+
 Everything here is a step left for you. The code it depends on is already in the working tree.
 
 ## 1. Run the asset exports (the code is ready and warns in the console until these exist)

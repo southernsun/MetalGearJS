@@ -21,6 +21,11 @@ ZERO remaining `todo` routines — every in-scope routine is `done` or a documen
 final ports closed the sweep: ChkUsingArmor (the bullet-proof vest item 1 halves damage in
 damage()) and ShowEmergencyText (Metal Gear's destruction shows text 150, unskippable).
 
+> **State on 2026-12-30 (v0.16.0).** The game is complete and plays like the original in every comparison we have: rooms, exits, menus,
+> story, missions, title, demos, opening and ending, by state and by picture ([tools/z80-compare.md](tools/z80-compare.md)). Known
+> differences: [faithfulness-divergences.md](faithfulness-divergences.md). Not compared yet: sound. The sections below are the log of
+> how it was built (June 2026) and can be out of date where they list open work.
+
 ## How to run / export
 - Serve the game: `cd web && node serve.js` → open `http://localhost:8099`. The game boots
   through the title sequence (Konami logo line-reveal on white → the METAL GEAR logo swoop
@@ -55,9 +60,10 @@ damage()) and ShowEmergencyText (Metal Gear's destruction shows text 150, unskip
 - PASSWORDS + SAVE/LOAD (passwords.asm; ChkPasswords on ExitPauseMode): while PAUSED, TYPE a code,
   then unpause to apply it. The ROM's five cheats: DS 4 (class +2) · ANTA WA ERAI (class +1) ·
   INTRUDER (max ammo) · ISOLATION (max rations) · HIRAKE GOMA (all 8 cards + Grey Fox's cell). The
-  same pause-typed input also drives SAVE / LOAD: the ROM persists GameProgressBuffer to CASSETTE
-  TAPE (no browser equivalent — moved to coverage outOfScope), so a faithful localStorage analog
-  serialises the same progress (serializeProgress/restoreProgress) — type SAVE or LOAD in pause.
+  SAVED GAMES (v0.16, #171): the button below the game, or F5 / F4 while paused (the ROM's SAVE and LOAD MODE; typing SAVE or LOAD
+  works too) open `#saves`. `localStorage['metalgear.saves']` holds a list of { id, name, when, version, auto, pic, s }, where s is
+  serializeProgress(); the entry with auto: true is the last checkpoint. canSave() says when saving is allowed; loadGame() works in
+  any state. The key of v0.15 and older (`metalgear.save`, one game) is still read.
 - Demo cluster map (room 0 = start, bottom-left; many shared edges are WALLED — the building
   is a maze; `node Tools/check-graph.mjs` computes GLOBAL footprint reachability from spawn
   and prints how every room is reached + walkable spots; the headless suites validate every

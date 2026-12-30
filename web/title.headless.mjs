@@ -98,11 +98,11 @@ const test = `
     steps[0].a[2] === 0xC0 && steps[10].a[2] === 0x20, steps.map((s) => s.a[2]).join(','));
   __tcalls.length = 0;
   iter(2);                                          // cnt 1 -> wipe, then the wipe runs
-  __check('EraseLogoRests wipes and parks the logo (METAL (0x20,0x20), GEAR (0x88,0x28))',
+  __check('EraseLogoRests wipes and parks the logo (METAL (0x20,0x20), the upper 24 lines of GEAR (0x88,0x30))',
     titlePhase === 'text-wait'
       && __tcalls.some((c) => c.m === 'fillRect')
       && __tcalls.some((c) => c.m === 'drawImage' && c.a[0].__metal && c.a[1] === 0x20 && c.a[2] === 0x20)
-      && __tcalls.some((c) => c.m === 'drawImage' && c.a[0].__gear && c.a[1] === 0x88 && c.a[2] === 0x28));
+      && __tcalls.some((c) => c.m === 'drawImage' && c.a[0].__gear && c.a.slice(1).join() === '0,0,72,24,136,48,72,24'));
 
   // --- the texts after 12 more iterations ---
   iter(12);
@@ -128,13 +128,15 @@ const test = `
   rooms.set(121, { img: null, collision: __coll121 });
   titleStartGame();
   __check('Fire enters GS_PlayStart: PLAY START blinks for 0x50 (still in the title)',
-    gameState === 'title' && titlePhase === 'playstart' && titleCnt === 0x51);
+    gameState === 'title' && titlePhase === 'playstart' && titleCnt === 0x52);
   const psGlyphs = () => __calls.filter((c) => c.m === 'drawImage' && c.a[0] === fontImg && c.a[6] === 0x88).length;
+  titleCnt = 0x50; __calls.length = 0; drawTitle();
+  __check('#172 PUSH SPACE KEY still stands there until the count of 0x50 is set', psGlyphs() === 12, psGlyphs());
   titleCnt = 8; __calls.length = 0; drawTitle();             // bit 2 clear -> drawn
   __check('PLAY START drawn at (0x58,0x88) on the visible blink phase', psGlyphs() === 9);
   titleCnt = 4; __calls.length = 0; drawTitle();             // bit 2 set -> erased
   __check('PLAY START erased on the off phase (WaitCounter bit 2)', psGlyphs() === 0);
-  titleCnt = 0x50; snake.class = 3; weapons.set(HAND_GUN, 9); openedDoorIds.add(5); tankKO = true; bigBossDead = true; items.set(SELECTED_RATION, 3);
+  titleCnt = 0x50; snake.cameWith = 'left-idle'; snake.deepSprite = null; snake.class = 3; weapons.set(HAND_GUN, 9); openedDoorIds.add(5); tankKO = true; bigBossDead = true; items.set(SELECTED_RATION, 3);
   rescuedCnt = 3; poisoned = true; destructionOn = true; checkpointSnapshot = serializeProgress();
 
   // ==== The intro scene (IntroSceneLogic, logic/introscene.asm) ============================
@@ -156,7 +158,9 @@ const test = `
   // ROM iteration boundary), so plain update() loops replace the forced-tick iter().
   // The intro runs on the ROM iteration boundary (every other tick) — bounds are 2x counts.
   const until = (cond, max) => { let i = 0; while (!cond() && i++ < max) update(); };
-  until(() => introStatus === 1, 0x90);
+  snake.deepSprite !== 'deepwater-1' && __check('the first figure', false);
+  { const seen = []; let n = 0, prev = playerSpriteKey(); while (introStatus === 0 && n++ < 0x90) { update(); if ((tickCounter & 1) === 0 && playerSpriteKey() !== prev && introStatus === 0) { seen.push(n >> 1); prev = playerSpriteKey(); } }
+    __check('#172 he swims under water: another figure every 4 iterations, never a standing one', seen.length >= 14 && seen.slice(1).every((v, i) => v - seen[i] === 4) && /^deepwater-[12]$/.test(prev), seen.join() + ' ' + prev); }
   __check('dive 1 (0x40 left, collision-checked): surfaces facing up (ANIM_WATER)',
     introStatus === 1 && snake.anim === ANIM_WATER && snake.dir === 'up' && snake.x < 0xC0,
     'x='+snake.x);

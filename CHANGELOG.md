@@ -19,6 +19,23 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.16.0 — 2026-12-30
+
+More than one saved game, and Snake swims again in the opening scene. (#171, #172)
+
+### Added
+- **Saved games:** keep as many as you like, each with a name, a picture, the room and the date. Save over one, load or delete it. Open the
+  list with the button below the game, or with F5 (save) and F4 (load) while paused, like on the MSX.
+- **Loading** works at any moment, also on the title and on GAME OVER.
+- **The last checkpoint** is kept as well, also after closing the page. The one saved game of older versions is still in the list.
+
+### Fixed
+- **Opening scene:** Snake moves his arms under water and bobs on the waves again (broken since 0.15.0), and he no longer stands upright in
+  the water when you start a second game.
+- **Title:** GEAR stands 8 lines lower, with its bottom edge cut off. PLAY START starts to blink one step later.
+- **Radio:** the right red, the line under the frequency, and Snake closes his mouth when his text is complete.
+- **Demos:** a demo in which Snake dies ends at the right moment.
+
 ## 0.15.0 — 2026-12-30
 
 The pictures of both games are now laid on each other, pixel by pixel, for every room and 63 places in the story. What differed is

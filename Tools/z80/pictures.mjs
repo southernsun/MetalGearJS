@@ -9,6 +9,7 @@ import { fork } from 'node:child_process';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { original, scene, MISSIONS, enterOriginal, enterPort, stateOriginal, statePort, differences, stepPort, newRoomPort, rng } from './compare.mjs';
+import { screens } from './screens.mjs';
 import { Canvas, readPng, pngSize } from './canvas.mjs';
 
 const sizes = new Map(), W = 256, H = 212;
@@ -39,6 +40,9 @@ export function boxes(a, b) {
   return { n, out };
 }
 const crc = (b) => zlib.crc32(b);
+export const pictureSum = (p) => crc(Buffer.from(p.buffer, p.byteOffset, p.byteLength)) & 0xFFFF;
+// The phases of screens.mjs in which figures are on the screen; elsewhere our copy would bring back leftovers.
+export const figuresIn = (phase, sb) => /^(demo|play|intro [0-4]|intro ([89]|1\d))$/.test(phase) && !['radio', 'text'].includes(sb.__G('gameState'));
 export function savePng(f, pics) {               // pictures next to each other; 2x
   const w = (W + 4) * pics.length * 2, h = H * 2, raw = Buffer.alloc(h * (w * 3 + 1));
   pics.forEach((p, n) => { for (let y = 0; y < h; y++) for (let x = 0; x < W * 2; x++) { const v = p[(y >> 1) * W + (x >> 1)], at = y * (w * 3 + 1) + 1 + (n * (W + 4) * 2 + x) * 3; for (let k = 0; k < 3; k++) raw[at + k] = v < 0 ? 90 : ((v >> (6 - 3 * k)) & 7) * 255 / 7; } });
@@ -79,6 +83,19 @@ const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpa
 if (isMain) {
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), arg = (n, d) => { const i = args.indexOf('--' + n); return i < 0 ? d : args[i + 1]; };
   const list = (t) => t.split(',').flatMap((p) => { const [a, b = a] = p.split('-').map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
+  if (has('start') || has('title')) {            // the logo, the title and the demos, or a new game with its opening
+    const every = +arg('every', 1), out = arg('out'), scr = screen(), sum = {}; let last = ''; if (out) fs.mkdirSync(out, { recursive: true });
+    const name = has('start') ? 'start' : 'title';
+    const q = await screens(name, { screen: scr, look(m, sb, i, phase, ours) {
+      if (phase !== ours || i % every) { sb.__G('drawFigures')(); return; }
+      const a = pictureOriginal(m, figuresIn(phase, sb)), b = picturePort(sb, scr), d = boxes(a, b), n = sum[phase] ||= [0, 0]; n[1]++; if (!d.n) { n[0]++; return; }
+      const line = `${phase} ${d.out.map((o) => `${o.x},${o.y} ${o.w}x${o.h} (${o.n})`).join('; ')}`; if (line === last) return; last = line;
+      console.log(`${name} step ${i} ${line}`.slice(0, 260)); if (out) savePng(path.join(out, `${name}-${i}.png`), [a, b, difference(a, b)]);
+    } });
+    if (q.diff) console.log('the games differ: ' + q.diff);
+    for (const [p, [a, b]] of Object.entries(sum)) console.log(`  ${p}: ${a} of ${b}`);
+    const t = Object.values(sum).reduce((x, y) => [x[0] + y[0], x[1] + y[1]], [0, 0]); console.log(`${t[0]} of ${t[1]} pictures the same`); process.exit(t[0] < t[1] || q.diff ? 1 : 0);
+  }
   const known = new Set(JSON.parse(fs.readFileSync(new URL('../../web/assets/manifest.json', import.meta.url), 'utf8')).rooms), mission = has('missions');
   const rooms = arg('rooms') ? list(arg('rooms')) : mission ? MISSIONS.map((_, i) => i) : [...known];
   const steps = +arg('steps', mission ? 9999 : 30), every = +arg('every', mission ? 5 : 1), seeds = list(arg('seeds', arg('seed', '1'))), out = arg('out'), layers = arg('layer') ? [arg('layer')] : ['all'];
@@ -100,13 +117,14 @@ if (isMain) {
   }
   const m = original(); let same = 0, total = 0;
   for (const seed of seeds) for (const room of rooms) {
-    const s = scene(m, room, seed, { mission, story: has('story'), exits: has('exits'), hunt: has('hunt') }); if (!s || !known.has(s.room)) continue; let last = '';
+    const s = scene(m, room, seed, { mission, story: has('story'), exits: has('exits'), hunt: has('hunt'), menus: has('menus') }); if (!s || !known.has(s.room)) continue; let last = '';
     for await (const q of play(m, s, Math.min(steps, s.keys ? s.keys.length : steps))) {
       if (q.broken) { console.log(`room ${room} seed ${seed} step ${q.step}: the games differ: ${q.broken}`); break; }
       if (q.step < 0) { q.sb.__G('drawFigures')(); continue; }
       if (q.step % every) { q.sb.__G('drawFigures')(); continue; }       // the figures stand still during a text: what they looked like before it counts
       for (const layer of layers) {
-        const a = pictureOriginal(m, layer === 'all'), b = picturePort(q.sb, q.scr, layer === 'all'), d = boxes(a, b); total++;
+        const menu = [2, 3, 4].includes(m.get('GameMode')) || (m.get('GameMode') === 10 && m.get('PrevGameMode') === 4);      // no figures on these screens
+        const a = pictureOriginal(m, layer === 'all' && !menu), b = picturePort(q.sb, q.scr, layer === 'all'), d = boxes(a, b); total++;
         if (!d.n) { same++; continue; }
         const line = `${layer} ${d.out.map((o) => `${o.x},${o.y} ${o.w}x${o.h} (${o.n})`).join('; ')}`; if (line === last) continue; last = line;
         console.log(`room ${room} seed ${seed} step ${q.step} ${line}`.slice(0, 260)); if (out) savePng(path.join(out, `${room}-${seed}-${q.step}.png`), [a, b, difference(a, b)]);

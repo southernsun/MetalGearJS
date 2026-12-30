@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.19.3';
+const APP_VERSION = '0.19.4';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -5851,6 +5851,7 @@ function closeRadio() {
   if (gameState === 'text') closeText(textBox);      // TextBoxLogic: F4 while someone speaks closes the window too
   restoreMusic();                     // ExitRadio
   gameState = 'play';
+  sprColour13 = SPR13_RADIO; setSprPal13(currentRoom);
   alertSign = null;                   // RenderScreen draws the room anew, without the "!" (#177)
   renderScreen();
 }
@@ -6365,7 +6366,21 @@ function hideGuardsOnEntry(n) {
   });
   guard = guards[0] || null;
 }
+// Sprite colour 13 (SetSprPal). Many rooms do not set it (SprsetPalNone) and keep what was there: the wall Snake drifts along
+// (204) shows his parachute in the colour of the area he jumped from. DefaultPalette is (6,2,5), the radio leaves (0,2,5). (#181)
+const SPR13_BAKED = [0, 72, 182], SPR13_RADIO = [0, 73, 182];
+let sprColour13 = [219, 73, 182];
+function setSprPal13(n) { const p = guardPalettes && guardPalettes.rooms[n]; if (p && p.f) sprColour13 = p.f; }
+const parachuteSheets = new Map();
+function parachuteSheet(img) {
+  const key = sprColour13.join(','), was = parachuteSheets.get(key);
+  if (was && was.img === img) return was.cv;
+  const q = pixelsOf(img); recolourPixels(q.data.data, SPR13_BAKED, sprColour13); q.c.putImageData(q.data, 0, 0);
+  parachuteSheets.set(key, { img, cv: q.cv });
+  return q.cv;
+}
 function buildGuard(n) {
+  setSprPal13(n);
   bullets.length = 0;                     // room change clears any in-flight bullets
   // SetSprPal: recolour the guard sheet to this room's sprite palette (SpritesetRooms -> SprsetPal).
   const sheet = JETGUARD_SET_ROOMS.has(n) && guardJetSheet || guardSheet;
@@ -8636,7 +8651,7 @@ function endingTick() {
       endingRadio = false; musicTo(MUS.silence); captureFade = 0; endingStatus = 9;
       return;
     case 9:                                             // FadeOutLogic (3-bit steps, TickCounter&3)
-      if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x70; }
+      if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x70; endBlastFrame = -1; }      // EndingLogic11: ClearScreen (#182)
       return;
     case 10:                                            // wait, then Big Boss's threat
       if (--endingCnt <= 0) { soundChk(MUS.silence); setText(15, 2); endingStatus = 11; }      // "I'LL NEVER DIE..."
@@ -9204,7 +9219,7 @@ function drawSnake() {
     const dx = Math.floor(snake.x - a.anchorX);
     const bob = snake.bob && /^(armed-)?water-/.test(key) ? 1 : 0;           // SnakeAttrWater 0F6h, SnakeAttrWaterW 0F5h
     const dy = Math.floor(snake.y - a.anchorY) - bob;
-    ctx.drawImage(flash15(assets.sheet), f.x, f.y, fw, fh, dx, dy, fw, fh);
+    ctx.drawImage(key === 'parachute-fall' ? parachuteSheet(assets.sheet) : flash15(assets.sheet), f.x, f.y, fw, fh, dx, dy, fw, fh);
   }
 }
 
@@ -9404,7 +9419,7 @@ function drawCardNumber() {
 // The ring SFX that DrawCallTimer also fires lives in chkIncomingCall (same TickCounter timing).
 function drawCallSign() {
   // The destruction countdown owns the slot once armed (DrawCallTimer -> DrawDestrucTimer).
-  if (destructionOn) { drawDestructTimer(destructShown ?? destructTimer); return; }
+  if (destructionOn) { if (endingStatus < 4) drawDestructTimer(destructShown ?? destructTimer); return; }      // DrawDestrucTimer: Outer Heaven already destroyed (#182)
   if (radioCallFlag !== 1 || gameState === 'menu') return;
   if ((callTickCounter & 8) !== 0) return;   // blink: visible only while bit 3 is clear
   if (callSignImg) ctx.drawImage(callSignImg, 120, 193);

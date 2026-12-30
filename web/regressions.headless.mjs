@@ -125,6 +125,15 @@ const test = `;(function () {
     both('grey', () => { const q = pixelsOf(__picture('prisoner.png')); recolourPixels(q.data.data, [40, 120, 40], [1, 2, 200]); q.c.putImageData(q.data, 0, 0); return q.cv; });
     document.createElement = real; [guardPalettes, explosionBSheet] = was; recolouredSheets.clear();
     C('#180 no pixel keeps its old colour when the browser adds noise', Object.keys(worst).length === 3 && Object.values(worst).every((w) => w <= 3), JSON.stringify(worst)); }
+  // #181 the parachute is drawn in sprite colour 13, which room 204 does not set: it keeps the colour of the room before
+  { const real = document.createElement, was = [guardPalettes, assets.sheet, assets.atlas], snap = [snake.anim, snake.invulnTimer], seen = [], di = ctx.drawImage; guardPalettes = __A('guard-palettes.json'); document.createElement = () => __canvas(false);
+    const count = (cv, f, c) => { let n = 0; for (let y = 0; y < 34; y++) for (let x = f.x; x < f.x + 32; x++) { const i = (y * cv.width + x) * 4, d = cv.data; if (d[i + 3] && Math.abs(d[i] - c[0]) + Math.abs(d[i + 1] - c[1]) + Math.abs(d[i + 2] - c[2]) < 6) n++; } return n; };
+    const look = (c) => { let n = -1; ctx.drawImage = (cv, x) => { if (cv.data) n = count(cv, { x }, c); }; drawSnake(); ctx.drawImage = di; return n; };
+    assets.sheet = __picture('snake.png'); assets.atlas = __A('snake.json'); snake.anim = ANIM_PARACHUTE; snake.invulnTimer = 0;
+    setSprPal13(43); setSprPal13(204); seen.push(look([146, 109, 73])); setSprPal13(44); setSprPal13(45); seen.push(look([182, 146, 109]));
+    gameState = 'play'; currentRoom = 45; openRadio(); closeRadio(); seen.push(look([0, 73, 182]));
+    document.createElement = real; [guardPalettes, assets.sheet, assets.atlas] = was; [snake.anim, snake.invulnTimer] = snap; parachuteSheets.clear();
+    C('#181 the parachute: brown after 43, lighter after 44, blue after the radio in 45', seen.join() === '145,145,145', seen.join()); }
   // #177 ChkGuardWater looks for tile 6Dh on the RIGHT (L of GetTileInXY); the waves 6Fh-76h must be on both sides
   { enter(107); const g = { x: 94, y: 68, dir: 'right', anim: 0, water: false }, at = (x) => { g.x = x; g.water = null; chkGuardWater(g); return tileAt((x - 4) >> 3, 8).toString(16) + ' ' + tileAt(((x - 4) >> 3) + 1, 8).toString(16) + ' ' + g.water; };
     C('#177 a guard stands in the water as soon as his right foot does (room 107)', at(90) === '61 61 false' && at(94) === '61 6d true' && at(100) === '6d 6d true', [90, 94, 100].map(at).join('; ')); }

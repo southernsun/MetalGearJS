@@ -340,6 +340,13 @@ S('roomItems', []);
   n = 0; while (G('endingStatus') === 3 && n < 999) { tick(); n++; }
   check('#169 one iteration to see that the sound is over', G('endingRadio') === false); tick();
   check('#145 blast 2 is as long as the first, then the radio appears', n === 256 && booms === 2 && G('endingRadio') === true, n + ' ' + booms);
+  // #182 the escape leaves the countdown running: DrawDestrucTimer stops at status 4, EndingLogic11 clears the screen
+  { const digits = () => { draws.length = 0; G('drawCallSign')(); return draws.length; }, on = G('destructionOn'), fade = G('captureFade'); S('destructionOn', true);
+    S('endingStatus', 3); const before = digits(); S('endingStatus', 4); const after = digits();
+    check('#182 the countdown goes with Outer Heaven', before > 0 && after === 0, before + ' ' + after);
+    S('endBlastFrame', 2); S('endingRadio', false); S('captureFade', 0); S('endingStatus', 9); for (let k = 0; k < 40 && G('endingStatus') === 9; k++) tick(); dd = shot();
+    check('#182 nothing but black behind the last threat', G('endingStatus') === 10 && blits(dd, 'blast').length + blits(dd, 'blast-flash').length === 0);
+    S('destructionOn', on); S('captureFade', fade); }
   S('endExplode', real); S('endingStatus', 0); S('endingRadio', false); S('escaped', false); S('gameState', 'play');
 }
 

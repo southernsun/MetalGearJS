@@ -577,6 +577,17 @@ pictures had been compared.
   `original.headless.mjs` includes the sounds that were asked for; `run.mjs` and `screens.mjs` report a different sound like any other difference.
 - **Rule:** "not compared yet" in a document is an open bug. An exporter needs one check against something that is not ours.
 
+## A fixed colour where the original keeps the last one (#181, v0.19.4)
+
+- **The parachute was blue.** Sprite colour 13 is set per area and room 204 leaves it alone, so the parachute has the colour of the
+  roof. Our exporter baked the colour the radio leaves behind. Why not caught: the picture comparison enters every room on its own,
+  and the run beside the original compared the place of the parachute, not its colour.
+- **Rule:** a colour that a room does not set comes from the room before. Compare such rooms after walking in, not only from a cold start.
+
+- **The end of the ending (#182, v0.19.4).** The countdown stayed on screen and the explosion came back. Why not caught: the test of the
+  ending started it by itself, without the countdown that is always running by then, and stopped at the radio. **Rule:** test a scene
+  in the state the game reaches it in, and up to its last picture.
+
 ## Actions
 
 | # | Action | State |

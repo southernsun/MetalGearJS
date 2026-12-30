@@ -19,6 +19,12 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.19.4 — 2026-12-30
+
+### Fixed
+- The parachute has the colour of the area Snake jumped from (brown from the roof) instead of always blue. (#181)
+- Ending: the countdown disappears after the explosion, and the explosion is gone behind Big Boss's last words. (#182)
+
 ## 0.19.3 — 2026-12-30
 
 ### Changed

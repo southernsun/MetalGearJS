@@ -19,6 +19,19 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.18.0 — 2026-12-30
+
+### Changed
+- **F-keys belong to the browser again:** F5 reloads, F11 is full screen, and the game does nothing with them. On the GAME OVER screen
+  **C** continues (the screen says so too); to save or load use the button, or pause, type SAVE or LOAD and go on. **N** shows the room
+  number. (#175)
+
+### Fixed
+- The start screen can no longer be paused. Like in the original, pausing works while you play, and not on the title, in the demo or the
+  opening, in a menu, on the radio, during a text or on GAME OVER. The button is grey there. (#176)
+- The "!" of a guard no longer comes back after a menu or the radio. (#177)
+- A guard who steps into the water sinks in with his first foot, not with his second. (#177)
+
 ## 0.17.0 — 2026-12-30
 
 The sound of the original: its own sound driver and the sound chip of the MSX now run in the browser. (#173, #174)

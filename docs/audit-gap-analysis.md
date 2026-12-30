@@ -501,6 +501,20 @@ Shot Gunner / MGK / Bulldozer / Big Boss status flags and their area-music resto
 dispatch table is an exhaustive list — every actor is in it exactly once, so nothing can be
 "not thought of". Contrast the grep-by-name approach that missed #132.
 
+## Only the allowed was tested, never the forbidden (2026-12-30, #175, #176, #177)
+
+The user could pause the start screen, and F5 did not reload the page.
+
+**Why we didn't catch this.** Pause was tested where it works (in play) and where one earlier issue forbade it (ladders, room 204). The rule
+in `togglePause` said "not when in play on the ladders", so every other state fell through as allowed. The comparison steps the game itself
+and has no keyboard listeners, so it cannot see a key that does too much. The F-keys were chosen on purpose, and a test even asserted them;
+nobody asked what the browser needs them for. The two pictures of #177 did show up in `pictures.mjs --menus`, in a list of 123 that we took
+for the loading moment of a menu.
+
+**What we did.** `checkpoints.headless.mjs` now goes through every game state: F1-F12 may do nothing and may not be kept from the browser, and
+pausing may work in play only. Rules like these are written as "only in", not as "not in". #177 has tests for the tile on the right and for
+the sign after a menu and after the radio. Lesson: the comment in the disassembly is not the code (the "left tile" was the right one).
+
 ## The comparison had an edge (2026-12-30, #172)
 
 A player saw Snake lie still under water in the opening scene, and once stand upright there. v0.15.0 had caused it, one day after 7,000

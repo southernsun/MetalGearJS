@@ -400,6 +400,12 @@ S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash',
   S('mgBlast', null); S('mgDestroyed', false);
 }
 
+// ---- #175 the GAME OVER screen names the key that works in a browser: C, not F5 ----
+{
+  const seen = [], was = G('drawText'); S('drawText', (t, x, y) => seen.push(t + '@' + x + ',' + y)); S('continueArmed', false); G('drawGameOver')();
+  check('#175 GAME OVER at (88,88), CONTINUE  C at (80,112)', seen.join('; ') === 'GAME  OVER@88,88; CONTINUE  C@80,112', seen.join('; ')); S('drawText', was);
+}
+
 // ---- #163 PrintPause: a black 40x8 box at (108,88) with PAUSE on it; the audio context stops and sound 4Dh plays ----
 {
   const log = []; const ac = (n) => ({ state: 'running', suspend: () => { log.push(n + ' stop'); return Promise.resolve(); }, resume: () => { log.push(n + ' on'); return Promise.resolve(); }, destination: {} });

@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.17.0';
+const APP_VERSION = '0.18.0';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -320,6 +320,9 @@ const gate = document.getElementById('gate');
 const errEl = document.getElementById('err');
 const pauseBtn = document.getElementById('pause');
 if (pauseBtn) pauseBtn.addEventListener('click', () => { togglePause(); pauseBtn.blur(); });
+// The F-keys belong to the browser (reload, full screen, search): the game does not see them at all (#175). DIVERGENCE
+// (docs/faithfulness-divergences.md, "F-keys"): what the MSX has on F1-F5 is on letters and digits here.
+window.addEventListener('keydown', (e) => { if (/^F\d+$/.test(e.key)) e.stopImmediatePropagation(); }, true);
 
 // ---- Assets ----------------------------------------------------------------
 // `assets.room` / `assets.collision` always point at the *active* room; the room
@@ -441,8 +444,8 @@ let menuEntries = [];         // the compacted owned entries, snapshotted on ope
 let menuDirTrigger = null;    // ControlsTrigger: direction pressed this frame (latched for menuTick)
 let menuFireTrigger = false;  // ControlsTrigger: Fire pressed this frame (latched for menuTick)
 let deadTimer = 0;            // counts down in the dead state (DeadTimer)
-let gameOverTimer = 0;        // GS_GameOver: counts down the F5 window after the dead animation (#35)
-let continueArmed = false;    // RestoreGameFlag — F5 pressed on the GAME OVER screen -> continue
+let gameOverTimer = 0;        // GS_GameOver: counts down the time to continue after the dead animation (#35)
+let continueArmed = false;    // RestoreGameFlag — C (the ROM's F5) pressed on the GAME OVER screen -> continue
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -1029,7 +1032,7 @@ function restoreProgress(s) {
 }
 // ---- Saved games (LoadSaveLogic, logic/saveload.asm; PauseMode, Banks0123.asm:10519) -------------
 // While paused F5 opens the ROM's SAVE MODE and F4 its LOAD MODE: type a file name, and the last checkpoint goes to or comes from
-// the cassette. DIVERGENCE (docs/faithfulness-divergences.md, "Save medium"): a list on the page kept in localStorage, and a save
+// the cassette. Here: the button on the page, or typing SAVE or LOAD while paused (#175). DIVERGENCE (docs/faithfulness-divergences.md, "Save medium"): a list on the page kept in localStorage, and a save
 // holds the place where Snake is now. The last checkpoint is kept as well, as the entry with auto: true.
 // An entry: { id, name, when, version, auto, pic, s }, s = serializeProgress().
 const SAVES_KEY = 'metalgear.saves', OLD_SAVE_KEY = 'metalgear.save', SAVE_NAME_MAX = 24;
@@ -1161,12 +1164,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); closeSaves(false); }
   else if (e.key === 'Enter' && e.target && e.target.id === 'saves-name') { e.preventDefault(); if (!e.repeat) saveFromForm(); }
 }, true);
-// PauseMode: F4 = load, F5 = save. Both open the same window.
-window.addEventListener('keydown', (e) => {
-  if (!paused || bugFormOpen || gameState !== 'play' || (e.key !== 'F4' && e.key !== 'F5') || e.ctrlKey || e.metaKey || e.altKey) return;
-  e.preventDefault(); e.stopImmediatePropagation();
-  if (!e.repeat) openSaves();
-});
 
 // ---- Checkpoints (logic/checkpoints.asm) -------------------------------------------------------
 // ChkSaveGameStatus: on entering one of the SaveStatRooms (room, previousRoom) transitions — and
@@ -3891,8 +3888,8 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (gameState === 'title') return;                 // the title listener owns boot input
-  if (gameState === 'gameover') {                    // GS_GameOver: ChkContinueKey watches F5 only
-    if (e.key === 'F5') { e.preventDefault(); continueArmed = true; }
+  if (gameState === 'gameover') {                    // GS_GameOver: ChkContinueKey watches one key only, F5; C here (#175)
+    if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey) continueArmed = true;
     return;
   }
   if (demoActive) { e.preventDefault(); endDemo(true); return; }   // a key aborts the attract demo
@@ -3976,11 +3973,10 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P') { e.preventDefault(); togglePause(); }
 });
 
-// F2 toggles the room-number readout (same thing ?showroom turns on at boot), so you can
-// identify a room without reloading. Dev/QA only — not a ROM key.
+// N toggles the room-number readout (same thing ?showroom turns on at boot), so you can
+// identify a room without reloading. Dev/QA only — not a ROM key. While paused, letters are for the passwords.
 window.addEventListener('keydown', (e) => {
-  if (e.key !== 'F2') return;
-  e.preventDefault();
+  if ((e.key !== 'n' && e.key !== 'N') || e.repeat || paused || gameState === 'title') return;
   devShowRoom = !devShowRoom;
 });
 
@@ -4037,7 +4033,7 @@ function showVersion() {
   try {
     console.log(`Metal Gear browser port ${APP_VERSION_FULL}`);
     // Point at the option list rather than dumping it — ?help renders DEV_OPTIONS/DEV_KEYS.
-    console.log('Dev options: add ?help to the URL (or F2 for the room number).');
+    console.log('Dev options: add ?help to the URL (or press N for the room number).');
   } catch (e) {}
 }
 function initBugReporter() {
@@ -5215,12 +5211,12 @@ function drawTitle() {
 
 // PrintGameOver (Banks0123.asm:10458): ClearScreen + GAME OVER / CONTINUE F5. The ROM coords are
 // txtGameOver (0x58,0x58) and txtContinue (0x50,0x70) (data/hudstartendtexts.asm). "CONTINUE F5"
-// is erased (ChkContinueKey) once F5 arms the continue. (#35)
+// is erased (ChkContinueKey) once the key arms the continue. (#35) DIVERGENCE: the key is C, and so is the text ("F-keys", #175)
 function drawGameOver() {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H + HUD_H);
   drawText('GAME  OVER', 0x58, 0x58);
-  if (!continueArmed) drawText('CONTINUE  F5', 0x50, 0x70);
+  if (!continueArmed) drawText('CONTINUE  C', 0x50, 0x70);
 }
 
 // ---- Laser beams (InitLaserRoom / ChkTouchLaser / DrawLaserBeams / DrawMovingLasers) --------
@@ -5805,6 +5801,7 @@ function closeRadio() {
   if (gameState === 'text') closeText(textBox);      // TextBoxLogic: F4 while someone speaks closes the window too
   restoreMusic();                     // ExitRadio
   gameState = 'play';
+  alertSign = null;                   // RenderScreen draws the room anew, without the "!" (#177)
   renderScreen();
 }
 
@@ -6689,7 +6686,7 @@ function chkGuardWater(g) {
   const tx = (g.x - 4) >> 3, ty = g.y >> 3;
   const l = tileAt(tx, ty), r = tileAt(tx + 1, ty), waves = (t) => t >= 0x6F && t < 0x77;
   if (l === 1 || r === 1) { moveAwayExit(g); return; }
-  if (currentRoom >= 70) g.water = l === 0x6D || (waves(l) && waves(r));
+  if (currentRoom >= 70) g.water = r === 0x6D || (waves(l) && waves(r));      // GetTileInXY: L is the tile on the RIGHT, whatever the comment there says (#177)
 }
 // MoveAwayExit: back to chase status, turn 180°, and commit to that heading for a short spell
 // (ACTOR.Wait = 0x0A; the port aliases it onto the chase counter — documented interpretation).
@@ -8719,6 +8716,7 @@ function closeMenu() {
   // selected enters binoculars mode — unless this is an isolated room (ChkIsolatedRoom: disabled).
   if (wasItem && selectedItem === SELECTED_BINOCULARS && !roomIsolated(currentRoom)) { enterBinoculars(); return; }
   gameState = 'play';
+  alertSign = null;                    // the "!" is painted into the room (DrawAlertSign), and the room is drawn anew here (#177)
   renderScreen();
 }
 // Faithful menu slot geometry (DrawWeaponMenu Banks0123.asm:1968 / DrawEquipMenu :2165, plus the cursor
@@ -9490,7 +9488,7 @@ function perfSample(now, updMs, drwMs, ticks) {
 // comments at the bottom of main(), so nothing told you what existed).
 const DEV_OPTIONS = [
   ['?room=N',    'Jump straight into room N (0-235). Snake is placed on open floor; ladder and water rooms enter their own mode. Skips the title.'],
-  ['?showroom',  'Show the current room number on screen (top-right). Toggle any time with F2 — no URL needed.'],
+  ['?showroom',  'Show the current room number on screen (top-right). Toggle any time with N — no URL needed.'],
   ['?arsenal',   'Grant every weapon with ammo, the suppressor, 3 rations, all 8 keycards and the key items. Needed before the 1-7 weapon keys do anything (see below).'],
   ['?goggles',   'Grant + select the infrared goggles (for the laser rooms).'],
   ['?alert',     'Force the guard alert on.'],
@@ -9505,16 +9503,16 @@ const DEV_OPTIONS = [
 ];
 const DEV_KEYS = [
   ['Arrows',      'Move'],
-  ['Space / M',   'Fire (hold for SMG autofire)'],
-  ['N / Shift',   'Punch'],
+  ['Space',       'Fire (hold for SMG autofire)'],
+  ['M',           'Punch'],
   ['1 - 7',       'Select weapon — handgun, SMG, grenade, rocket, mine, plastic bomb, missile. Like the ROM’s F1-F7 SelectWeapon, a weapon you do NOT own is ignored: without ?arsenal only the handgun responds.'],
   ['0',           'Holster (no weapon)'],
   ['Q / E',       'Open the weapon / item menu'],
   ['I',           'Cycle the selected item'],
   ['R',           'Radio (the ROM’s F4)'],
-  ['P',           'Pause — while paused, typed letters/digits go to the password buffer'],
-  ['F2',          'Toggle the room-number display'],
-  ['F4 / F5',     'While paused: the saved games. F5 on the GAME OVER screen: continue'],
+  ['P',           'Pause — while paused, typed letters/digits go to the password buffer (SAVE or LOAD opens the saved games)'],
+  ['N',           'Toggle the room-number display'],
+  ['C',           'On the GAME OVER screen: continue from the last checkpoint'],
   ['B',           'File a bug report with the last ~20s of gameplay'],
 ];
 // ?help renders the registry into the page as a plain overlay (no canvas drawing, so it is
@@ -9546,7 +9544,7 @@ function showDevHelp() {
   });
   document.body.appendChild(box);
 }
-// The room-number readout (?showroom / F2). Drawn top-right so it clears the HUD's life bar.
+// The room-number readout (?showroom / N). Drawn top-right so it clears the HUD's life bar.
 let devShowRoom = false;
 function drawRoomHud() {
   if (!devShowRoom) return;
@@ -9593,7 +9591,8 @@ function loop(now) {
   while (acc >= TICK_MS) { update(); acc -= TICK_MS; ticks++; }
   const t1 = devPerf ? performance.now() : 0;
   inBetween(draw);
-  drawRoomHud();                                   // ?showroom / F2
+  showPauseBtn();
+  drawRoomHud();                                   // ?showroom / N
   if (devPerf) { perfSample(now, t1 - t0, performance.now() - t1, ticks); drawPerfHud(); }
   requestAnimationFrame(loop);
 }
@@ -9602,12 +9601,17 @@ function loop(now) {
 // SetPauseMode: the music waits while MUS.pause sounds, and RestoreSoundData brings it back.
 let pauseMuted = false;             // the window with the saved games stops all sound
 function pauseSound(on) { restoreMusic(); if (on) soundChk(MUS.pause); }
+// The original looks at F1 only in Playing (Banks0123.asm:12095): not on the title, in the demo or the opening, on GAME OVER, in a
+// menu, on the radio or during a text; and not on the ladders, in the lifts or in room 204 (#176).
+const canPause = () => running && gameState === 'play' && !demoActive && !fkeysBlocked();
+function showPauseBtn() {
+  if (!pauseBtn) return;
+  const off = !paused && !canPause(); if (pauseBtn.disabled !== off) pauseBtn.disabled = off;
+}
 function togglePause() {
   if (!running) return;              // nothing to pause before the game starts
   if (bugFormOpen || savesOpen) return;   // the bug-report form owns the pause flag while it's up — don't desync it
-  // The ROM's F1 pause shares the Playing F-key gate: no pausing in the ladder/elevator
-  // rooms or room 204 (Banks0123.asm:12112-12119). Unpausing always works.
-  if (!paused && gameState === 'play' && fkeysBlocked()) return;
+  if (!paused && !canPause()) return;    // going on always works
   paused = !paused;
   if (!paused) chkPasswords();        // ExitPauseMode: check a password/SAVE/LOAD typed while paused
   if (pauseBtn) pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
@@ -9743,7 +9747,7 @@ async function main() {
   if (new URLSearchParams(location.search).has('red')) devForceRed = true;   // force red alert (reinforcements)
   if (new URLSearchParams(location.search).has('collision')) devShowCollision = true;   // tint solid tiles
   if (new URLSearchParams(location.search).has('perf')) devPerf = true;   // ?perf: perf HUD for the slowdown bug (#2)
-  if (new URLSearchParams(location.search).has('showroom')) devShowRoom = true;   // ?showroom: room number on screen (F2 toggles)
+  if (new URLSearchParams(location.search).has('showroom')) devShowRoom = true;   // ?showroom: room number on screen (N toggles)
   if (new URLSearchParams(location.search).has('help')) showDevHelp();            // ?help: the DEV_OPTIONS/DEV_KEYS overlay
   // ?sleep: make the current room's guard start asleep (no cluster room carries the ROM sleeping flag
   // yet, so this dev hook lets the sleep/wake behaviour be exercised).

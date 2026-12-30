@@ -1398,3 +1398,17 @@ Issues #173 and #174. The driver itself: [rom/sound-driver.md](rom/sound-driver.
 | `CaptureSetup` | the music fades one iteration after the last text |
 | `EndingLogic` | radio noise after the report, silence before the news and before the last words; no printing sound in the staff roll (status 10) |
 | `GS_GameOver`, `EndingLogic4` | wait until the music, or the explosion, is over |
+
+# Batch 20 (2026-12-30): keys, pause, and small pictures around the menus (0.18.0)
+
+Issues #175, #176 and #177. Found by the user (#175, #176) and with `pictures.mjs --menus` (#177).
+
+| Area | What the original does |
+| --- | --- |
+| `Playing` (Banks0123.asm:12095) | the only place that reads F1: no pause outside play, on the ladders, in the lifts or in room 204 |
+| `GetTileInXY` | H is the left tile, L the right one; the comments in `ChkGuardWater` have them the wrong way round |
+| `ChkGuardWater` | in the water when the RIGHT tile is 6Dh, or when both are 6Fh-76h |
+| `DrawAlertSign` | paints the "!" into the room, so it is gone once the room is drawn anew after a menu or the radio |
+
+Still different, for one step each: the first picture of a menu or the radio (the original is still loading), Snake's mouth in the last step
+of a text, and his pose in the last step of the radio.

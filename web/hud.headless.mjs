@@ -208,10 +208,10 @@ const test = `
     press('5');
     __check('EquipRemoved blocks weapon selection', selectedWeapon === 1, 'sel='+selectedWeapon);
     equipRemoved = false;
-    // F2 toggles the room readout; ?showroom sets the same flag at boot.
+    // N toggles the room readout; ?showroom sets the same flag at boot.
     const r0 = devShowRoom;
-    press('F2'); __check('F2 toggles the room-number readout', devShowRoom === !r0);
-    press('F2'); __check('F2 toggles it back', devShowRoom === r0);
+    press('n'); __check('N toggles the room-number readout', devShowRoom === !r0);
+    press('n'); __check('N toggles it back', devShowRoom === r0);
     // The dev-option registry is the single source for ?help and the console banner.
     __check('every DEV_OPTIONS entry has a key and a description',
       DEV_OPTIONS.length >= 12 && DEV_OPTIONS.every((o) => o.length === 2 && o[0] && o[1]),

@@ -177,9 +177,9 @@ parsed from the disassembly:
 
 ### Saving and loading
 
-Click **Saved games** below the game, or pause with **P** and press **F5** (save) or **F4** (load), like on the MSX. You can keep
+Click **Saved games** below the game, or pause with **P**, type SAVE or LOAD and press **P** again. You can keep
 several games, each with a name. Saving works as soon as you can move Snake (not in elevators, on the escape ladders or during the
-jump); loading works at any moment. The last checkpoint is kept by itself. Everything is stored in the browser. **F5** on the GAME OVER
+jump); loading works at any moment. The last checkpoint is kept by itself. Everything is stored in the browser. **C** on the GAME OVER
 screen continues from the last checkpoint.
 
 ### In-game bug reporter (dev/QA)

@@ -107,8 +107,14 @@ const test = `;(function () {
       C('the ! is a fixed tile at (X+8, Y-24) rounded to 8', pos(alertIcon) === '104,72', pos(alertIcon));
       guards.length = 0; __draws.length = 0; drawAlertSign();
       C('the ! stays when its guard is killed', pos(alertIcon) === '104,72');
+      // #177 the ! is painted into the room: once a menu or the radio had the screen, the room is drawn without it
+      gameState = 'play'; openMenu('weapon'); closeMenu(); C('#177 the ! is gone after a menu', gameState === 'play' && !alertSign);
+      setAlertSign(g); openRadio(); closeRadio(); C('#177 the ! is gone after the radio', gameState === 'play' && !alertSign);
       g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', alertSign.y === 0);
       enter(4); alertSign = null; raiseAlarm(4, false, 0x5A); C('gunfire raises the alarm without a !', alertMode && !alertSign); } }
+  // #177 ChkGuardWater looks for tile 6Dh on the RIGHT (L of GetTileInXY); the waves 6Fh-76h must be on both sides
+  { enter(107); const g = { x: 94, y: 68, dir: 'right', anim: 0, water: false }, at = (x) => { g.x = x; g.water = null; chkGuardWater(g); return tileAt((x - 4) >> 3, 8).toString(16) + ' ' + tileAt(((x - 4) >> 3) + 1, 8).toString(16) + ' ' + g.water; };
+    C('#177 a guard stands in the water as soon as his right foot does (room 107)', at(90) === '61 61 false' && at(94) === '61 6d true' && at(100) === '6d 6d true', [90, 94, 100].map(at).join('; ')); }
   // Touching a camera: GuardSetAlarm draws the ! and takes the room's alert level, with the red alert music
   { enter(14); alertSign = null; const c = { x: 100, y: 100, dir: 1, life: 1, status: 0, wait: 99, moving: false, walk: { x: 100, y: 100 } }; cameras = [c];
     snake.x = 100; snake.y = 100; snake.invulnTimer = 9; tickCounter = 0; chkTouchEnemies(); cameraTick(); cameraTick();

@@ -99,18 +99,20 @@ const test = `
   __check('with no checkpoint it falls back to the intro landing', currentRoom === 121 && snake.x === 0x40);
   __check('the fallback keeps the current inventory', weapons.get(HAND_GUN) === 0x22 && snake.class === 3);
 
-  // #35: DeadLogic end -> GS_GameOver (GAME OVER / CONTINUE F5) -> continue (F5) or RebootGame to title
+  // #35: DeadLogic end -> GS_GameOver (GAME OVER / CONTINUE C) -> continue (C) or RebootGame to title
   currentRoom = 121; snake.x = 0xC0; snake.y = 0xB8; previousRoom = 0; pendingCheckpoint = true;
   takePendingCheckpoint();                              // a checkpoint to continue back to
   gameState = 'dead'; deadTimer = 1; continueArmed = false;
   update();
   __check('#35 the dead-timer expiry shows the GAME OVER screen', gameState === 'gameover');
-  continueArmed = true; gameOverTimer = 0; update();    // F5 armed -> continue from the checkpoint
-  __check('#35 GAME OVER + F5 continues from the checkpoint', gameState === 'play' && currentRoom === 121);
+  { const key = (k) => { let stop = false; const e = { key: k, preventDefault(){}, stopImmediatePropagation(){ stop = true; } }; for (const f of keys) { if (stop) break; f(e); } };
+    key('F5'); __check('#175 F5 on GAME OVER is left to the browser', !continueArmed); key('c'); __check('#175 C continues', continueArmed); }
+  gameOverTimer = 0; update();                          // continue from the checkpoint
+  __check('#35 GAME OVER + C continues from the checkpoint', gameState === 'play' && currentRoom === 121);
   gameState = 'gameover'; gameOverTimer = 0; continueArmed = false;
   const playing = soundPlaying; soundPlaying = () => 0x44; update();
-  __check('GAME OVER stays as long as its music plays', gameState === 'gameover'); soundPlaying = playing; update();   // no F5 -> reboot to title
-  __check('#35 GAME OVER with no F5 reboots to the title', gameState === 'title');
+  __check('GAME OVER stays as long as its music plays', gameState === 'gameover'); soundPlaying = playing; update();   // no key -> reboot to title
+  __check('#35 GAME OVER without a key reboots to the title', gameState === 'title');
 
   // ===== The checkpoint must carry the CONTROL MODE (#125) =====
   // GameDataAreas (logic/checkpoints.asm:114-126) copies "Room" then "PlayerControlMod", so the
@@ -201,8 +203,17 @@ const test = `
   const xOpen = snake.x; press('e'); press('p'); press('ArrowLeft');
   __check('#171 no key reaches the game while the saved games are open', gameState === 'play' && paused && savesOpen && !held.size);
   press('Escape'); __check('#171 Esc closes them and the game goes on', !savesOpen && !paused);
-  press('p'); press('F5'); const f5 = savesOpen; press('Escape'); const still = paused; press('F4'); const f4 = savesOpen; press('Escape'); press('p');
-  __check('#171 F5 and F4 open them while paused (PauseMode), and the pause stays', f5 && f4 && still && !paused);
+  // #175 the F-keys are the browser's: no listener of the game may see one or keep the browser from using it, wherever he is
+  { const seen = []; const was = [gameState, paused, devShowRoom];
+    for (const st of ['title', 'gameover', 'ending', 'intro', 'menu', 'text', 'radio', 'binoculars', 'play']) for (const p of [false, true]) for (let n = 1; n <= 12; n++) {
+      gameState = st; paused = p; let stop = false; const e = { key: 'F' + n, preventDefault(){ seen.push(st + ' F' + n); }, stopImmediatePropagation(){ stop = true; } }; for (const f of keys) { if (stop) break; f(e); }
+      if (gameState !== st || paused !== p || savesOpen) seen.push(st + ' F' + n + ' did something'); }
+    __check('#175 no F-key does anything in the game', seen.length === 0, seen.slice(0, 5).join()); [gameState, paused, devShowRoom] = was; }
+  // #176 pausing works in play only (Playing reads F1, GameMode 0), and going on always
+  { const was = gameState, got = []; for (const st of ['title', 'gameover', 'ending', 'intro', 'menu', 'text', 'radio', 'binoculars', 'dead', 'play']) { gameState = st; paused = false; togglePause(); if (paused) got.push(st); paused = false; }
+    __check('#176 no pause on the start screen or anywhere but in play', got.join() === 'play', got.join());
+    gameState = 'play'; demoActive = true; togglePause(); __check('#176 no pause in the demo', !paused); demoActive = false; paused = false;
+    gameState = 'play'; paused = true; gameState = 'text'; togglePause(); __check('#176 going on always works', !paused); gameState = was; }
   // #171 more than one saved game
   for (const k of Object.keys(store)) delete store[k];
   __check('#171 no saved games at first', savedGames().length === 0 && loadGame(1) === false);

@@ -93,7 +93,11 @@
   #report-form button:hover{border-color:var(--accent);color:var(--accent)}
   #report-form #report-submit{border-color:var(--accent);color:var(--accent)}
   #saves{position:absolute;inset:0;display:flex;background:rgba(4,8,4,.94);z-index:6;line-height:1.4}
-  #saves.hidden,#saves-new.hidden{display:none}
+  #saves.hidden,#saves .hidden{display:none}
+  #saves-menu{display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;flex:1}
+  #saves-menu button{width:200px;font-size:14px;padding:9px 12px}
+  #saves button:disabled{opacity:.4;cursor:default;border-color:#1c2a1c;color:var(--ink)}
+  #saves .sv-keys{margin-top:auto;text-align:center}
   #saves .sv-box{display:flex;flex-direction:column;gap:8px;width:100%;padding:14px 16px;min-height:0}
   #saves .sv-head,#saves-new{display:flex;gap:8px;align-items:center}
   #saves .sv-head b{flex:1;color:var(--accent);font-size:14px;letter-spacing:.04em}
@@ -123,15 +127,21 @@
     <canvas id="screen" width="256" height="192"></canvas>
     <div id="gate" class="hidden"></div><!-- the canvas boots into the title; first key unlocks audio -->
     <div id="report-toast"></div><!-- bug-report feedback (B key) -->
-    <div id="saves" class="hidden" role="dialog" aria-label="Saved games"><!-- saved games (button, or typing SAVE/LOAD while paused) -->
+    <div id="saves" class="hidden" role="dialog" aria-label="Saved games"><!-- saved games ([ or the button) -->
       <div class="sv-box">
-        <div class="sv-head"><b>Saved games</b><button id="saves-close" type="button">Close</button></div>
+        <div class="sv-head"><b id="saves-title">Game paused</b><button id="saves-back" type="button">Back</button></div>
         <div id="saves-new">
           <input id="saves-name" type="text" maxlength="24" aria-label="Name of the new saved game" autocomplete="off" spellcheck="false">
           <button id="saves-save" type="button">Save as new</button>
         </div>
         <div class="rf-info" id="saves-msg" role="status"></div>
+        <div id="saves-menu">
+          <button id="saves-go-save" type="button">Save game</button>
+          <button id="saves-go-load" type="button">Load game</button>
+          <button id="saves-close" type="button">Continue</button>
+        </div>
         <div id="saves-list"></div>
+        <div class="rf-info sv-keys"><kbd>↑</kbd><kbd>↓</kbd> choose &nbsp;·&nbsp; <kbd>Enter</kbd> OK &nbsp;·&nbsp; <kbd>Esc</kbd> back &nbsp;·&nbsp; <kbd>[</kbd> continue the game</div>
       </div>
     </div>
     <div id="report-form" class="hidden"><!-- bug-report description prompt (B key) -->
@@ -157,14 +167,15 @@
     &nbsp;·&nbsp; Menus <kbd>Q</kbd>/<kbd>E</kbd> (moving the cursor selects; <kbd>Space</kbd> uses the item)
     &nbsp;·&nbsp; Radio <kbd>R</kbd> (<kbd>←</kbd><kbd>→</kbd> tune · <kbd>↑</kbd> send)
     &nbsp;·&nbsp; Pause <kbd>P</kbd>
+    &nbsp;·&nbsp; Save / load <kbd>[</kbd>
     &nbsp;·&nbsp; Bug report <kbd>B</kbd> (clip the last ~20s, add a note, file a GitHub issue)
   </div>
   <details class="help" id="save-help">
     <summary>Saving and loading</summary>
-    <p>Click <b>Saved games</b> below, or press <kbd>P</kbd> to pause, type <b>SAVE</b> or <b>LOAD</b> and press <kbd>P</kbd> again.</p>
-    <p><b>Save:</b> give it a name and click <b>Save as new</b>. You can keep as many games as you like. <b>Save here</b> replaces an older one.</p>
-    <p><b>Load:</b> click <b>Load</b>. This works at any moment, also on the title screen. What you did since your last save is lost.</p>
-    <p>You can save as soon as you can move Snake, but not in elevators, on the escape ladders or during the parachute jump.</p>
+    <p>Press <kbd>[</kbd> or click <b>Saved games</b> below. The game stops and you choose: <b>Save game</b>, <b>Load game</b> or <b>Continue</b>. On many keyboards <kbd>[</kbd> is the key to the right of <kbd>P</kbd>.</p>
+    <p><b>Save:</b> give it a name and press <kbd>Enter</kbd>. You can keep as many games as you like. <b>Replace</b> saves over an older one.</p>
+    <p><b>Load:</b> choose a game. This works at any moment, also on the title screen. What you did since your last save is lost.</p>
+    <p>You can save as soon as you can move Snake, so not in a menu, on the radio or during a text, and not in elevators, on the escape ladders or during the parachute jump.</p>
     <p><b>Last checkpoint</b> is saved by the game itself, and is still there after you close the page. On the GAME OVER screen <kbd>C</kbd> continues from it.</p>
     <p>Everything is kept in this browser on this computer, so it is gone if you clear the site's data.</p>
   </details>

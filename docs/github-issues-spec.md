@@ -1399,6 +1399,12 @@ Issues #173 and #174. The driver itself: [rom/sound-driver.md](rom/sound-driver.
 | `EndingLogic` | radio noise after the report, silence before the news and before the last words; no printing sound in the staff roll (status 10) |
 | `GS_GameOver`, `EndingLogic4` | wait until the music, or the explosion, is over |
 
+# Batch 21 (2026-12-30): one key for saving and loading (0.19.0)
+
+Issue #178, asked for by the user. `[` (or the button) → `openSaves`: the game stops in any state and the window shows Save game, Load game
+and Continue. Esc is one step back, `[` and Continue go on with the same game, also when P had paused it. After saving, the choice is back
+with Continue ready. Saving is only possible where `canSave()` says so. `closeSaves` always gives the sound back.
+
 # Batch 20 (2026-12-30): keys, pause, and small pictures around the menus (0.18.0)
 
 Issues #175, #176 and #177. Found by the user (#175, #176) and with `pictures.mjs --menus` (#177).

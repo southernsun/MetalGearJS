@@ -501,6 +501,16 @@ Shot Gunner / MGK / Bulldozer / Big Boss status flags and their area-music resto
 dispatch table is an exhaustive list — every actor is in it exactly once, so nothing can be
 "not thought of". Contrast the grep-by-name approach that missed #132.
 
+## The pictures were checked, the sound after them was not (2026-12-30, #178)
+
+After P and the window with the saved games, the sound stayed off for good; after typing SAVE or LOAD the music did not come back.
+
+**Why we didn't catch this.** Two pauses share one flag: P puts the music away in the driver, the window stops the audio itself. Each was tested
+alone. The tests of the window looked at `paused` and `savesOpen`, and the browser check of the sound never opened the window during a pause.
+
+**What we did.** Closing the window now has one way out, which always gives everything back. `checkpoints.headless.mjs` checks the order of
+sound off, music back and sound on for each way in: `[`, P and then `[`, and typing LOAD.
+
 ## Only the allowed was tested, never the forbidden (2026-12-30, #175, #176, #177)
 
 The user could pause the start screen, and F5 did not reload the page.

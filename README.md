@@ -177,7 +177,7 @@ parsed from the disassembly:
 
 ### Saving and loading
 
-Click **Saved games** below the game, or pause with **P**, type SAVE or LOAD and press **P** again. You can keep
+Press **[** (on many keyboards the key to the right of P) or click **Saved games** below the game. The game stops and you choose: save, load or continue. You can keep
 several games, each with a name. Saving works as soon as you can move Snake (not in elevators, on the escape ladders or during the
 jump); loading works at any moment. The last checkpoint is kept by itself. Everything is stored in the browser. **C** on the GAME OVER
 screen continues from the last checkpoint.

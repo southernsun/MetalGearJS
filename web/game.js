@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.18.0';
+const APP_VERSION = '0.19.0';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -923,7 +923,7 @@ function passwordKey(k) {
 }
 function chkPasswords() {                       // ChkPasswords, on ExitPauseMode
   const b = passwordBuffer;
-  if (b.endsWith('SAVE') || b.endsWith('LOAD')) { passwordBuffer = ''; openSaves(); return; }
+  if (b.endsWith('SAVE') || b.endsWith('LOAD')) { passwordBuffer = ''; openSaves(b.endsWith('SAVE') ? 'save' : 'load'); return; }
   // Only the class-changing codes play SFX 0x26 — and they do it inside IncClassLv (incClassLv).
   // INTRUDER/ISOLATION/HIRAKE GOMA (SetMaxAmmount/SetMaxRations/SetAllCards) play no SFX. (#74)
   for (const p of PASSWORDS) if (b.endsWith(p.code)) { passwordBuffer = ''; p.apply(); clampInventory(); return; }
@@ -1032,7 +1032,8 @@ function restoreProgress(s) {
 }
 // ---- Saved games (LoadSaveLogic, logic/saveload.asm; PauseMode, Banks0123.asm:10519) -------------
 // While paused F5 opens the ROM's SAVE MODE and F4 its LOAD MODE: type a file name, and the last checkpoint goes to or comes from
-// the cassette. Here: the button on the page, or typing SAVE or LOAD while paused (#175). DIVERGENCE (docs/faithfulness-divergences.md, "Save medium"): a list on the page kept in localStorage, and a save
+// the cassette. Here: [ or the button on the page, or typing SAVE or LOAD while paused. DIVERGENCE (docs/faithfulness-divergences.md,
+// "Save medium"): a window over the game with Save, Load and Continue (#178), the games in localStorage, and a save
 // holds the place where Snake is now. The last checkpoint is kept as well, as the entry with auto: true.
 // An entry: { id, name, when, version, auto, pic, s }, s = serializeProgress().
 const SAVES_KEY = 'metalgear.saves', OLD_SAVE_KEY = 'metalgear.save', SAVE_NAME_MAX = 24;
@@ -1090,41 +1091,68 @@ function loadGame(id) {                         // from anywhere: in a game, on 
   return true;
 }
 
-// The window. It stops the game like the bug form does, and restores the pause that was there.
-let savesOpen = false, savesPrevPaused = false;
+// The window. It stops the game, wherever it is, and closing it always goes on with the game, also when P had paused it.
+// savesView: 'menu' (save, load or go on), 'save' or 'load'.
+let savesOpen = false, savesPrevPaused = false, savesView = 'menu';
 const savesEl = (id) => document.getElementById(id);
-function openSaves() {
+function openSaves(view = 'menu') {
   if (!running || savesOpen || bugFormOpen || !savesEl('saves')) return;
   savesOpen = true; savesPrevPaused = paused; paused = true;
   held.clear();
   pauseMuted = true; if (audioCtx) audioCtx.suspend().catch(() => {});
   savesEl('saves').classList.remove('hidden');
-  renderSaves('');
-  const name = savesEl('saves-name');
-  if (name) { name.value = nextSaveName(savedGames()); if (canSave()) { name.focus(); name.select(); } else savesEl('saves-close').focus(); }
+  showSaves(view, '');
 }
-function closeSaves(resume) {                   // resume: a game was loaded, so play
+function showSaves(view, msg, bad) {
+  savesView = view;
+  renderSaves(msg, bad);
+  const first = view === 'save' ? savesEl('saves-name') : view === 'load' ? savesButtons()[0] : savesEl(msg ? 'saves-close' : canSave() ? 'saves-go-save' : 'saves-go-load');
+  if (first) { first.focus(); if (view === 'save') first.select(); }
+}
+function savesBack() { if (savesView === 'menu') closeSaves(false); else showSaves('menu', ''); }
+function closeSaves(loaded) {                   // loaded: another game was loaded; otherwise the same one goes on
   if (!savesOpen) return;
   savesOpen = false;
   savesEl('saves').classList.add('hidden');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  paused = resume ? false : savesPrevPaused;
-  if (pauseBtn) pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
-  if (paused) { redrawStatic(); return; }
+  if (savesPrevPaused && !loaded) pauseSound(false);       // P had put the music away
+  paused = false; passwordBuffer = '';
+  if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
   pauseMuted = false; if (audioCtx) audioCtx.resume().catch(() => {});
   last = 0; acc = 0; requestAnimationFrame(loop);
+}
+// The arrows go through the buttons: up and down from row to row, left and right within one.
+const savesButtons = () => [...savesEl('saves').querySelectorAll('button,input')].filter((b) => !b.disabled && b.offsetParent && b.id !== 'saves-back');
+function savesArrow(key) {
+  const all = savesButtons(), now = document.activeElement, i = all.indexOf(now); if (!all.length) return;
+  const row = (b) => b.closest('.save-row, #saves-new') || b, step = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+  let j = i + step;
+  if (i < 0) j = step > 0 ? 0 : all.length - 1;
+  else if (key === 'ArrowUp' || key === 'ArrowDown') {
+    while (all[j] && row(all[j]) === row(now)) j += step;
+    if (all[j]) j = all.findIndex((b) => row(b) === row(all[j]));       // the first button of that row
+  } else if (all[j] && row(all[j]) !== row(now)) return;
+  if (all[j]) { all[j].focus(); all[j].scrollIntoView({ block: 'nearest' }); }
 }
 function saveInfo(e) {                          // "Room 118 · class 3 · life 24 · 30 Dec 2026, 14:02"
   const when = e.when ? new Date(e.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   return [`Room ${e.s.room}`, `class ${e.s.class + 1}`, `life ${e.s.life}`, when].filter(Boolean).join(' · ');
 }
+const NO_SAVE_HERE = 'You can save as soon as you can move Snake: not in a menu, on the radio or during a text, and not in elevators, on the escape ladders or during the jump.';
 function renderSaves(msg, bad) {
-  const list = savesEl('saves-list'), info = savesEl('saves-msg'), games = savedGames(), ok = canSave();
-  savesEl('saves-new').classList.toggle('hidden', !ok);
-  info.textContent = msg || (ok ? '' : 'You can save as soon as you can move Snake (not in elevators, on the escape ladders or during the jump).');
+  const list = savesEl('saves-list'), info = savesEl('saves-msg'), ok = canSave(), saving = savesView === 'save', all = savedGames(), games = all.filter((e) => !(saving && e.auto));
+  savesEl('saves-title').textContent = { menu: ok ? 'Game paused' : 'Saved games', save: 'Save game', load: 'Load game' }[savesView];
+  savesEl('saves-menu').classList.toggle('hidden', savesView !== 'menu');
+  savesEl('saves-back').classList.toggle('hidden', savesView === 'menu');
+  savesEl('saves-new').classList.toggle('hidden', !saving);
+  list.classList.toggle('hidden', savesView === 'menu');
+  savesEl('saves-close').textContent = ['title', 'gameover', 'ending'].includes(gameState) || demoActive ? 'Cancel' : 'Continue';
+  savesEl('saves-go-save').disabled = !ok; savesEl('saves-go-load').disabled = !all.length;
+  if (saving) savesEl('saves-name').value = nextSaveName(all);
+  info.textContent = msg || (savesView === 'menu' ? (ok ? '' : NO_SAVE_HERE) : saving ? (games.length ? 'Save as a new game, or replace an older one:' : '') : games.length ? '' : 'No saved games yet.');
   info.className = 'rf-info' + (bad ? ' bad' : '');
   list.textContent = '';
-  if (!games.length) { const d = document.createElement('div'); d.className = 'rf-info'; d.textContent = 'No saved games yet.'; list.append(d); }
+  if (savesView === 'menu') return;
   for (const e of games) {
     const row = document.createElement('div'); row.className = 'save-row';
     const pic = document.createElement(e.pic ? 'img' : 'span'); pic.className = 'save-pic'; if (e.pic) { pic.src = e.pic; pic.alt = ''; }
@@ -1139,30 +1167,43 @@ function renderSaves(msg, bad) {
       b.addEventListener('click', () => { if (asked) act(); else { asked = true; b.textContent = sure; b.classList.add('sure'); } });
       btns.append(b);
     };
-    button('Load', '', () => { if (loadGame(e.id)) { closeSaves(true); unlockAudio(); } else renderSaves('This game could not be loaded.', true); });
-    if (ok && !e.auto) button('Save here', 'Replace it?', () => savesDone(saveGame('', e.id), `Saved in "${e.name}".`));
-    button('Delete', 'Delete it?', () => savesDone(deleteSave(e.id), `"${e.name}" is deleted.`));
+    if (saving) button('Replace', 'Replace it?', () => savesDone(saveGame('', e.id), `Saved in "${e.name}".`));
+    else {
+      button('Load', '', () => { if (loadGame(e.id)) { closeSaves(true); unlockAudio(); } else renderSaves('This game could not be loaded.', true); });
+      button('Delete', 'Delete it?', () => { const gone = deleteSave(e.id); showSaves(savedGames().length ? 'load' : 'menu', gone ? `"${e.name}" is deleted.` : NO_STORAGE, !gone); });
+    }
     txt.append(nm, inf, btns); row.append(pic, txt); list.append(row);
   }
 }
-function savesDone(ok, msg) {
-  renderSaves(ok ? msg : 'That did not work: this browser does not let the site store (more) data.', !ok);
-  savesEl('saves-name').value = nextSaveName(savedGames());
-  savesEl('saves-close').focus();
-}
+const NO_STORAGE = 'That did not work: this browser does not let the site store (more) data.';
+function savesDone(ok, msg) { showSaves(ok ? 'menu' : 'save', ok ? msg : NO_STORAGE, !ok); }     // saved: back to the choice, with Continue ready
 function saveFromForm() { const n = savesEl('saves-name').value.trim(); savesDone(saveGame(n), `Saved as "${n || savedGames().find((e) => !e.auto).name}".`); }
 function wireSaves() {
   if (!savesEl('saves')) return;
   savesEl('saves-open').addEventListener('click', (e) => { e.currentTarget.blur(); openSaves(); });
   savesEl('saves-close').addEventListener('click', () => closeSaves(false));
+  savesEl('saves-back').addEventListener('click', savesBack);
+  savesEl('saves-go-save').addEventListener('click', () => showSaves('save', ''));
+  savesEl('saves-go-load').addEventListener('click', () => showSaves('load', ''));
   savesEl('saves-save').addEventListener('click', saveFromForm);
 }
-// While the window is open no key reaches the game (typing in the name field still works: that is the browser's own doing).
+// [ opens the window and closes it again. On many keyboards it is AltGr with another key (then Ctrl and Alt are down too), so the key
+// in its place on an American keyboard does it as well. Ctrl or Cmd with [ is the browser's.
+const isSavesKey = (e) => (e.key === '[' && !e.metaKey && !(e.ctrlKey && !e.altKey)) || (e.code === 'BracketLeft' && !e.ctrlKey && !e.altKey && !e.metaKey);
+// While the window is open no key reaches the game (typing in the name field and Enter on a button still work: the browser does those).
 window.addEventListener('keydown', (e) => {
-  if (!savesOpen) return;
+  if (!savesOpen) {
+    if (!isSavesKey(e) || e.repeat || bugFormOpen) return;
+    e.preventDefault(); e.stopImmediatePropagation(); openSaves();
+    return;
+  }
   e.stopImmediatePropagation();
-  if (e.key === 'Escape') { e.preventDefault(); closeSaves(false); }
-  else if (e.key === 'Enter' && e.target && e.target.id === 'saves-name') { e.preventDefault(); if (!e.repeat) saveFromForm(); }
+  const typing = e.target && e.target.id === 'saves-name';
+  if (isSavesKey(e)) { e.preventDefault(); if (!e.repeat) closeSaves(false); }
+  else if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) savesBack(); }
+  else if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  else if (e.key === 'Enter' && typing) { e.preventDefault(); saveFromForm(); }
+  else if (/^Arrow(Up|Down)$/.test(e.key) || (/^Arrow/.test(e.key) && !typing)) { e.preventDefault(); savesArrow(e.key); }
 }, true);
 
 // ---- Checkpoints (logic/checkpoints.asm) -------------------------------------------------------
@@ -9512,6 +9553,7 @@ const DEV_KEYS = [
   ['R',           'Radio (the ROM’s F4)'],
   ['P',           'Pause — while paused, typed letters/digits go to the password buffer (SAVE or LOAD opens the saved games)'],
   ['N',           'Toggle the room-number display'],
+  ['[',           'Save, load or continue: stops the game and opens the window with the saved games'],
   ['C',           'On the GAME OVER screen: continue from the last checkpoint'],
   ['B',           'File a bug report with the last ~20s of gameplay'],
 ];
@@ -9613,9 +9655,11 @@ function togglePause() {
   if (bugFormOpen || savesOpen) return;   // the bug-report form owns the pause flag while it's up — don't desync it
   if (!paused && !canPause()) return;    // going on always works
   paused = !paused;
-  if (!paused) chkPasswords();        // ExitPauseMode: check a password/SAVE/LOAD typed while paused
-  if (pauseBtn) pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
-  pauseSound(paused);
+  const on = paused;
+  if (!on) chkPasswords();            // ExitPauseMode: check a password/SAVE/LOAD typed while paused; the last two open the window
+  if (pauseBtn) pauseBtn.textContent = on ? '▶ Resume' : '⏸ Pause';
+  pauseSound(on);
+  if (savesOpen) return;              // it goes on when the window closes
   if (paused) redrawStatic();
   else { last = 0; acc = 0; requestAnimationFrame(loop); }
 }

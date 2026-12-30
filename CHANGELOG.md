@@ -19,6 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.19.0 — 2026-12-30
+
+### Changed
+- **Saving and loading with one key:** `[` stops the game anywhere and asks what you want: save, load or continue. Choose with the arrow keys
+  and Enter, or with the mouse; Esc goes back, `[` goes on with the game. On many keyboards `[` is the key to the right of P. (#178)
+
+### Fixed
+- After pausing with P and then opening the saved games, all sound stayed off. After typing SAVE or LOAD the music did not come back. (#178)
+
 ## 0.18.0 — 2026-12-30
 
 ### Changed

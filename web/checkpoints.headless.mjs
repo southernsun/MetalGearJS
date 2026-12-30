@@ -12,7 +12,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const recCtx = new Proxy({ fillStyle: 0, strokeStyle: 0, lineWidth: 1 }, {
   get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => (t[k] = v, true),
 });
-const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{add(){},remove(){},toggle(){}}, style:{}, blur(){}, focus(){}, select(){}, append(){}, setAttribute(){}, toDataURL: () => 'data:,', width:0, height:0 });
+const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{add(){},remove(){},toggle(){}}, style:{}, blur(){}, focus(){}, select(){}, append(){}, setAttribute(){}, querySelectorAll: () => [], toDataURL: () => 'data:,', width:0, height:0 });
 const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
@@ -202,7 +202,18 @@ const test = `
   __check('#170 typing SAVE while paused opens no menu, but the saved games', during === 'play' && gameState === 'play' && savesOpen && paused, during);
   const xOpen = snake.x; press('e'); press('p'); press('ArrowLeft');
   __check('#171 no key reaches the game while the saved games are open', gameState === 'play' && paused && savesOpen && !held.size);
-  press('Escape'); __check('#171 Esc closes them and the game goes on', !savesOpen && !paused);
+  press('Escape'); press('Escape'); __check('#171 Esc goes back to the choice and then to the game', !savesOpen && !paused);
+  // #178 [ stops the game, wherever it is, and gives the choice; [ again goes on with the same game, with its sound
+  { const ev = (o) => { let stop = false; const e = { preventDefault(){}, stopImmediatePropagation(){ stop = true; }, ...o }; for (const f of keys) { if (stop) break; f(e); } }, was = gameState, got = [], ctxWas = audioCtx, snd = [], rm = restoreMusic, sc = soundChk;
+    for (const st of ['title', 'gameover', 'ending', 'intro', 'menu', 'text', 'radio', 'binoculars', 'dead', 'play']) { gameState = st; paused = false; press('['); if (!savesOpen || !paused || savesView !== 'menu' || gameState !== st) got.push(st + ' open'); press('['); if (savesOpen || paused || gameState !== st) got.push(st + ' close'); }
+    __check('#178 [ opens the choice and closes it again, everywhere', got.length === 0, got.join()); gameState = 'play';
+    ev({ key: '[', ctrlKey: true, altKey: true }); const altgr = savesOpen; press('['); ev({ key: '\u00fc', code: 'BracketLeft' }); const place = savesOpen; press('['); ev({ key: '[', code: 'BracketLeft', metaKey: true }); ev({ key: '[', code: 'BracketLeft', ctrlKey: true });
+    __check('#178 AltGr and the key right of P work too; Ctrl or Cmd with [ stays with the browser', altgr && place && !savesOpen);
+    audioCtx = { state: 'running', suspend: () => { snd.push('off'); return Promise.resolve(); }, resume: () => { snd.push('on'); return Promise.resolve(); } }; restoreMusic = () => snd.push('music'); soundChk = (n) => snd.push(n);
+    press('['); press('['); __check('#178 the sound stops and comes back', snd.join() === 'off,on' && !pauseMuted, snd.join()); snd.length = 0;
+    press('p'); snd.length = 0; press('['); press('['); __check('#178 ... also when P had paused the game, music included', snd.join() === 'off,music,on' && !paused && !pauseMuted, snd.join()); snd.length = 0;
+    word('load'); const v = savesView, played = snd.filter((n) => n === MUS.pause).length; press('['); __check('#178 typing LOAD: the list to load from, the music is back and the pause sound plays once', v === 'load' && played === 1 && snd.includes('music') && !paused && !pauseMuted, v + ' ' + snd.join());
+    audioCtx = ctxWas; restoreMusic = rm; soundChk = sc; gameState = was; }
   // #175 the F-keys are the browser's: no listener of the game may see one or keep the browser from using it, wherever he is
   { const seen = []; const was = [gameState, paused, devShowRoom];
     for (const st of ['title', 'gameover', 'ending', 'intro', 'menu', 'text', 'radio', 'binoculars', 'play']) for (const p of [false, true]) for (let n = 1; n <= 12; n++) {

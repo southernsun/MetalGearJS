@@ -501,11 +501,23 @@ Shot Gunner / MGK / Bulldozer / Big Boss status flags and their area-music resto
 dispatch table is an exhaustive list — every actor is in it exactly once, so nothing can be
 "not thought of". Contrast the grep-by-name approach that missed #132.
 
+## Our browser gives back what we draw, not every browser does (2026-12-30, #180)
+
+Some pixels of the prisoners in rooms 146 and 148 were green on another computer.
+
+**Why we didn't catch this.** Guards and prisoners are stored in green and coloured per room by reading the picture back from a canvas and looking for
+one exact colour. Some browsers and extensions change a few of those values against tracking; those pixels were skipped. Our tests and browser
+checks never add such noise. From the words "green pixels" we first blamed old files (#179, a real weakness, but not this one): with old files
+the whole prisoner is green. The clip showed single pixels.
+
+**What we did.** Colours are compared with some room, in one function. `regressions.headless.mjs` recolours real pictures with noise and
+without and compares them. Lesson: ask for a picture before explaining one.
+
 ## Every check starts with fresh files, a player does not (2026-12-30, #179)
 
-On another computer the prisoner in room 146 was green.
+Found while looking for green pixels on another computer (which turned out to be #180): a browser can mix files of two versions.
 
-**Why we didn't catch this.** The game was right: 1,800 pictures of that room are the same as the original, and going to 146 from 223 other rooms
+**Why we didn't catch this.** The game itself was right: 1,800 pictures of room 146 are the same as the original, and going there from 223 other rooms
 changes nothing. But our tests read the files from disk, and the browser checks use a new, empty browser. A returning player may still have
 files of an older version: `guard-palettes.json` from before 0.13.2 has no colours for 97 rooms, and without them the green in which the figures
 are stored stays, without any warning.

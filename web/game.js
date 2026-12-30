@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.19.1';
+const APP_VERSION = '0.19.2';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -2106,13 +2106,19 @@ function drawDestroyedPowerSwitch() {
 }
 // The door is drawn from the same tiles, so its slot-5 (or 9) pixels pulse with the floor. The slot's colour is read from the
 // room picture under the stencil; no other slot has that colour (counted in room 40: 14491 of 14491 pixels).
+// Some browsers and privacy extensions change a few of the values that a page reads back from a canvas, against tracking. So no colour is
+// compared exactly (#180: single green pixels in a prisoner); our pictures have no other colour within 16 of one we replace.
+const sameColour = (d, i, c) => Math.abs(d[i] - c[0]) <= 8 && Math.abs(d[i + 1] - c[1]) <= 8 && Math.abs(d[i + 2] - c[2]) <= 8;
+function readPixels(c, w, h) {                       // our pictures are see-through or not, nothing in between
+  const q = c.getImageData(0, 0, w, h), d = q.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 128 ? 0 : 255; return q;
+}
 function recolourPixels(d, from, to) {
   for (let i = 0; i < d.length; i += 4)
-    if (d[i + 3] && d[i] === from[0] && d[i + 1] === from[1] && d[i + 2] === from[2]) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; }
+    if (d[i + 3] && sameColour(d, i, from)) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; }
 }
 let pixelsOf = (img) => {
   const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
-  const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return { cv, c, data: c.getImageData(0, 0, cv.width, cv.height) };
+  const c = cv.getContext('2d'); c.drawImage(img, 0, 0); return { cv, c, data: readPixels(c, cv.width, cv.height) };
 };
 const electricSlotColour = new Map();                // room -> [r,g,b]
 function electricDoor(img, plain = img) {               // `plain`: the same door in the room's own colours, which show where colour 9 is
@@ -2129,7 +2135,7 @@ function electricDoor(img, plain = img) {               // `plain`: the same doo
   if (!cv) {
     const q = pixelsOf(img), v = Math.round(powerFadeBright * 255 / 7);
     const d = q.data.data, p = plain === img ? d : pixelsOf(plain).data.data;
-    for (let i = 0; i < d.length; i += 4) if (d[i + 3] && p[i] === from[0] && p[i + 1] === from[1] && p[i + 2] === from[2]) d[i] = d[i + 1] = d[i + 2] = v;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] && sameColour(p, i, from)) d[i] = d[i + 1] = d[i + 2] = v;
     q.c.putImageData(q.data, 0, 0);
     electricTintCache.set(key, cv = q.cv);
   }
@@ -3314,7 +3320,7 @@ let redDigitsImg = null;
 let shellBurstImg = null;
 function shellBurst() {
   if (shellBurstImg || !explosionBSheet.width) return shellBurstImg || explosionBSheet;
-  const q = pixelsOf(explosionBSheet), d = q.data.data, red = [255, 0, 0], yellow = [255, 255, 0], tmp = [1, 2, 3];
+  const q = pixelsOf(explosionBSheet), d = q.data.data, red = [255, 0, 0], yellow = [255, 255, 0], tmp = [1, 254, 3];
   recolourPixels(d, red, tmp); recolourPixels(d, yellow, red); recolourPixels(d, tmp, yellow); q.c.putImageData(q.data, 0, 0);
   return shellBurstImg = q.cv;
 }
@@ -7551,13 +7557,13 @@ function sheetFor(sheet, pal) {
   cv.width = sheet.width; cv.height = sheet.height;
   const c = cv.getContext('2d');
   c.drawImage(sheet, 0, 0);
-  const img = c.getImageData(0, 0, cv.width, cv.height), d = img.data;
+  const img = readPixels(c, cv.width, cv.height), d = img.data;
   const u = pal.u || GUARD_SRC_UNIFORM, f = pal.f || GUARD_SRC_FACE;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] === 0) continue;
-    if (d[i] === GUARD_SRC_UNIFORM[0] && d[i + 1] === GUARD_SRC_UNIFORM[1] && d[i + 2] === GUARD_SRC_UNIFORM[2]) {
+    if (sameColour(d, i, GUARD_SRC_UNIFORM)) {
       d[i] = u[0]; d[i + 1] = u[1]; d[i + 2] = u[2];
-    } else if (d[i] === GUARD_SRC_FACE[0] && d[i + 1] === GUARD_SRC_FACE[1] && d[i + 2] === GUARD_SRC_FACE[2]) {
+    } else if (sameColour(d, i, GUARD_SRC_FACE)) {
       d[i] = f[0]; d[i + 1] = f[1]; d[i + 2] = f[2];
     }
   }

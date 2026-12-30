@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
+import { Canvas, readPng, pngSize } from '../Tools/z80/canvas.mjs';
 import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,11 @@ const sandbox = {
   URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} },
   fetch: () => Promise.reject(new Error('no fetch')), Image: class { set src(_) {} }, performance: { now: () => 0 },
 };
+// #180 a real (small) canvas, once clean and once in a browser that changes some of the values it gives back
+sandbox.__canvas = (noise) => { const cv = new Canvas(), c = cv.getContext('2d'), read = c.getImageData.bind(c); let n = 7;
+  if (noise) c.getImageData = (...a) => { const q = read(...a); for (let i = 0; i < q.data.length; i++) { n = (n * 1103515245 + 12345) & 0x7fffffff; if ((n >> 8) % 5 === 0) q.data[i] += (n >> 12) % 7 - 3; } return q; };
+  return cv; };
+sandbox.__picture = (f) => { const file = path.join(dir, 'assets', f), [width, height] = pngSize(file); return { src: 'assets/' + f, width, height, pixels: () => readPng(file) }; };
 sandbox.Math.random = () => 0.5;
 sandbox.globalThis = sandbox; sandbox.__A = A; sandbox.mkEl = mk; sandbox.URLFull = URL; sandbox.__draws = draws;
 const results = [];
@@ -112,6 +118,13 @@ const test = `;(function () {
       setAlertSign(g); openRadio(); closeRadio(); C('#177 the ! is gone after the radio', gameState === 'play' && !alertSign);
       g.y = 20; setAlertSign(g); C('the ! of a guard near the top is drawn at Y 0', alertSign.y === 0);
       enter(4); alertSign = null; raiseAlarm(4, false, 0x5A); C('gunfire raises the alarm without a !', alertMode && !alertSign); } }
+  // #180 every recolouring gives the same picture in a browser that adds noise to what a page reads back
+  { const real = document.createElement, was = [guardPalettes, explosionBSheet], worst = {}; guardPalettes = __A('guard-palettes.json'); explosionBSheet = __picture('explosion-b.png');
+    const both = (name, make) => { const two = [false, true].map((n) => { document.createElement = () => __canvas(n); recolouredSheets.clear(); return make().data; }); let w = 0; for (let i = 0; i < two[0].length; i++) if (i % 4 === 3 || two[0][i | 3]) w = Math.max(w, Math.abs(two[0][i] - two[1][i])); worst[name] = Math.max(worst[name] || 0, w); };
+    for (const f of ['prisoner.png', 'guard.png']) for (const r of [30, 97, 146, 148, 180]) if (guardPalettes.rooms[r]) both(f, () => sheetFor(__picture(f), guardPalettes.rooms[r]));
+    both('grey', () => { const q = pixelsOf(__picture('prisoner.png')); recolourPixels(q.data.data, [40, 120, 40], [1, 2, 200]); q.c.putImageData(q.data, 0, 0); return q.cv; });
+    document.createElement = real; [guardPalettes, explosionBSheet] = was; recolouredSheets.clear();
+    C('#180 no pixel keeps its old colour when the browser adds noise', Object.keys(worst).length === 3 && Object.values(worst).every((w) => w <= 3), JSON.stringify(worst)); }
   // #177 ChkGuardWater looks for tile 6Dh on the RIGHT (L of GetTileInXY); the waves 6Fh-76h must be on both sides
   { enter(107); const g = { x: 94, y: 68, dir: 'right', anim: 0, water: false }, at = (x) => { g.x = x; g.water = null; chkGuardWater(g); return tileAt((x - 4) >> 3, 8).toString(16) + ' ' + tileAt(((x - 4) >> 3) + 1, 8).toString(16) + ' ' + g.water; };
     C('#177 a guard stands in the water as soon as his right foot does (room 107)', at(90) === '61 61 false' && at(94) === '61 6d true' && at(100) === '6d 6d true', [90, 94, 100].map(at).join('; ')); }

@@ -19,10 +19,15 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.19.2 — 2026-12-30
+
+### Fixed
+- Single green and yellow pixels in prisoners and guards, in browsers that change pixel values against tracking. (#180)
+
 ## 0.19.1 — 2026-12-30
 
 ### Fixed
-- After an update a browser could keep some files of the old version, which gave wrong colours such as a green prisoner in room 146. The game
+- After an update a browser could keep some files of the old version, which can give wrong colours. The game
   now asks for its files by version. (#179)
 
 ## 0.19.0 — 2026-12-30

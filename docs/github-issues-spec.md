@@ -1399,6 +1399,11 @@ Issues #173 and #174. The driver itself: [rom/sound-driver.md](rom/sound-driver.
 | `EndingLogic` | radio noise after the report, silence before the news and before the last words; no printing sound in the staff roll (status 10) |
 | `GS_GameOver`, `EndingLogic4` | wait until the music, or the explosion, is over |
 
+# Batch 23 (2026-12-30): colours in browsers that add noise (0.19.2)
+
+Issue #180, with a clip from the user (rooms 148 and 146, v0.19.0). `readPixels` is the only place that reads a canvas back (see-through or not, nothing
+in between) and `sameColour` the only way to compare a colour (within 8). No picture has another colour within 16 of one that is replaced.
+
 # Batch 22 (2026-12-30): files by version (0.19.1)
 
 Issue #179. `versioned()` adds `?v=APP_VERSION` to every picture, data file and the sound worklet; `index.html` does it for the two scripts, so

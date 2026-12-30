@@ -91,10 +91,10 @@ const test = `
   // --- ChkSeePlayer gates: deep water hides Snake from a clear LOS ---
   reset(); snake.x=80; snake.y=100; guard.dir='left';   // in front, in band, clear path
   __check('baseline: clear LOS sees Snake', guardSeesSnake()===true);
-  snake.anim=ANIM_DEEP_WATER; snake.underWater=false;
+  snake.anim=ANIM_DEEP_WATER; snake.deepSprite=null;
   __check('deep water: the first iterations his old sprite still shows, so he is seen', guardSeesSnake()===true);
-  snake.underWater=true;
-  __check('deep water: unseen in the same LOS', guardSeesSnake()===false); snake.underWater=false;
+  snake.deepSprite='deepwater-1';
+  __check('deep water: unseen in the same LOS', guardSeesSnake()===false); snake.deepSprite=null;
 
   // --- box: stationary hides, moving is spotted ---
   reset(); snake.x=80; snake.y=100; guard.dir='left'; snake.anim=ANIM_BOX; snake.state='idle';

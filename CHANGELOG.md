@@ -19,6 +19,27 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.15.0 — 2026-12-30
+
+The pictures of both games are now laid on each other, pixel by pixel, for every room and 63 places in the story. What differed is
+fixed. The site explains how to save and load. (#170)
+
+### Added
+- **Site:** "Saving and loading" below the game explains how it works, and a message says whether it worked.
+
+### Fixed
+- **Saving:** typing SAVE while paused opened the item menu at the E, and INTRUDER opened the radio at the R. Letters typed while paused
+  now only count as typed text. Dying after LOAD goes back to the loaded game, not to the start of the new one.
+- **Doors:** an opening door turns black line by line, also in the south and in lifts, and stays black until the room is drawn again.
+- **Who stands in front:** Snake, shots, crosshair, enemies and the status bar cover each other as in the original.
+- **Guards:** wading guards show their upper half only, the ones with a jetpack wear it, the guards that capture Snake have the right
+  colours, and the sleep sign goes away in an alarm.
+- **Explosions:** shells in the desert burst in three pictures, and explosions at the edge of the screen come out at the other side.
+- **Texts:** no enemies, CALL sign or countdown behind a text.
+- **Colours:** the parachute, the countdown, pits, the walls of rooms 169, 172 and 200, and Metal Gear and the Hind D through the goggles.
+- **Smaller things:** gas clouds, dogs, flames, the mine, Snake's pose after a fall or his last explosive, the blinking CALL sign, and the
+  status bar that shakes along in a driving lorry.
+
 ## 0.14.3 — 2026-12-29
 
 The logo, the title, the demos, the intro, game over and the ending now run beside the original too, step by step. (#169)

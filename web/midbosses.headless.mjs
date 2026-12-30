@@ -136,10 +136,10 @@ const test = `
     iter2(midBossTick, 1); __check('Fire Trooper: the first step comes in the iteration that picks the side', f.x===0x72 && f.status===2, 'x='+f.x);
     iter2(midBossTick, 7); __check('Fire Trooper: walks to 80h...', f.x===0x80 && f.status===2, 'x='+f.x);
     iter2(midBossTick, 1); __check('...and plants there one iteration later, all flames in the nozzle at Y+0Bh', f.status===3 && f.x===0x80 && ftFlames.every(q=>q.x===0x80 && q.y===0x2B && !q.hidden));
-    iter2(midBossTick, 15); __check('the jet reaches 8 x 15 = 120px down', ftFlames[7].y===0x20+120 && ftFlames[0].y===0x20+15);
+    iter2(midBossTick, 15); __check('the jet reaches 8 x 15 = 120px down; the flame added first is the farthest', ftFlames[0].y===0x20+120 && ftFlames[7].y===0x20+15);
     iter2(midBossTick, 1+0x50); __check('80 iterations of sweeping, then the flames come in', f.status===5 && f.jet===9, 'st='+f.status+' jet='+f.jet);
-    iter2(midBossTick, 1); __check('the far flame goes first', ftFlames[7].hidden && !ftFlames[6].hidden);
-    __check('Fire Trooper: keeps his firing legs while the flames come in', (() => { ftSheet={tag:'ft'}; const n=[], o=ctx.drawImage; ctx.drawImage=(...a)=>n.push(a); drawMidBosses(); ctx.drawImage=o; return n.filter(a=>a[0]===ftSheet)[1][1]===4*16; })());
+    iter2(midBossTick, 1); __check('the far flame goes first', ftFlames[0].hidden && !ftFlames[1].hidden);
+    __check('Fire Trooper: keeps his firing legs while the flames come in', (() => { ftSheet={tag:'ft'}; const n=[], o=ctx.drawImage; ctx.drawImage=(...a)=>n.push(a); drawMidBosses(); ctx.drawImage=o; return n.filter(a=>a[0]===ftSheet)[0][1]===4*16; })());
     iter2(midBossTick, 8); __check('after 9 iterations he walks again', f.status===1 && f.vx===2 && ftFlames.every(q=>q.hidden));
     // a flame stops a bullet (ActorShapeProject[ID_FLAME-1] = 2), a hidden one does not
     ftFlames[4].hidden=false; ftFlames[4].x=60; ftFlames[4].y=120; const sh={x:60,y:120};

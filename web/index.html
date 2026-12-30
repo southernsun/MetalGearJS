@@ -52,6 +52,9 @@
   @keyframes mgblink{ 0%,52%{opacity:1} 53%,100%{opacity:.18} }
   #gate.hidden{display:none}
   .help{font-size:12px;color:var(--dim);max-width:520px;text-align:center;line-height:1.6}
+  #save-help summary{cursor:pointer;color:var(--ink)}
+  #save-help summary:hover{color:var(--accent)}
+  #save-help p{margin:6px 0}
   kbd{background:#13201360;border:1px solid #1c2a1c;border-radius:4px;padding:1px 6px;color:var(--ink);font-family:Consolas,monospace}
   #err{color:#ff6b6b;font-size:12px;max-width:560px;text-align:center;white-space:pre-wrap}
   #pause{background:#13201360;border:1px solid #1c2a1c;border-radius:6px;padding:5px 14px;color:var(--ink);
@@ -122,6 +125,14 @@
     &nbsp;·&nbsp; Pause <kbd>P</kbd>
     &nbsp;·&nbsp; Bug report <kbd>B</kbd> (clip the last ~20s, add a note, file a GitHub issue)
   </div>
+  <details class="help" id="save-help">
+    <summary>Saving and loading</summary>
+    <p><b>Save:</b> press <kbd>P</kbd> to pause, type <kbd>S</kbd><kbd>A</kbd><kbd>V</kbd><kbd>E</kbd> and press <kbd>P</kbd> again.</p>
+    <p><b>Load:</b> start a game and wait until you can move Snake. Press <kbd>P</kbd>, type <kbd>L</kbd><kbd>O</kbd><kbd>A</kbd><kbd>D</kbd> and press <kbd>P</kbd> again.</p>
+    <p>You don't see the letters while you type. After the second <kbd>P</kbd>, a message tells you if it worked.</p>
+    <p>There is one saved game, and saving again replaces it. It is kept in this browser on this computer, so it is gone if you clear the site's data. You can't pause, and so can't save, in elevators, on the escape ladders or during the parachute jump.</p>
+    <p><b>Game over?</b> Press <kbd>F5</kbd> on the GAME OVER screen to continue from the last checkpoint. The game sets checkpoints by itself, but they are lost when you close the page.</p>
+  </details>
   <button id="pause">⏸ Pause</button>
   <div id="err"></div>
   <a id="gh-link" href="https://github.com/southernsun/MetalGearJS" target="_blank" rel="noopener" title="Source code on GitHub">

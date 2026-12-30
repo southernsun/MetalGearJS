@@ -24,6 +24,7 @@ const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{a
 const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
+  setTimeout: () => 0, clearTimeout: () => {},
   document: { getElementById: () => el(), addEventListener(){} },
   window: { addEventListener(){}, AudioContext: undefined, webkitAudioContext: undefined },
   location: { search: '', hash: '', href: '' },

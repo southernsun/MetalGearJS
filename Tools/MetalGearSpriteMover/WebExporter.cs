@@ -44,6 +44,8 @@ namespace MetalGearSpriteMover
             ("armed-down",  "idle", 15), ("armed-down",  "walk1", 16), ("armed-down",  "walk2", 17),
             ("armed-left",  "idle", 18), ("armed-left",  "walk1", 19), ("armed-left",  "walk2", 20),
             ("armed-right", "idle", 21), ("armed-right", "walk1", 22), ("armed-right", "walk2", 23),
+            // SetSprWater: 32 + direction with ANY weapon selected, the plastic bomb and the mine too
+            ("armed-water", "up", 32), ("armed-water", "down", 33), ("armed-water", "left", 34), ("armed-water", "right", 35),
         };
 
         public static void Export(string outDir)
@@ -97,7 +99,7 @@ namespace MetalGearSpriteMover
                         Color[] framePal = variant == 1
                             ? damagePalette
                             : (f.Dir == "deepwater" ? waterShadowPalette : palette);
-                        var bmp = sprites.RenderAligned(f.Id, framePal, originX, originY, cellW, cellH);
+                        var bmp = sprites.RenderAligned(f.Id, framePal, originX, originY, cellW, cellH, variant == 1);
                         int cx = (variant * Frames.Length + i) * cellW;
                         dc.DrawImage(bmp, new Rect(cx, 0, cellW, cellH));
 
@@ -136,12 +138,16 @@ namespace MetalGearSpriteMover
         // same 4-sprite / 2-OR-pair / 16x32 structure as Snake (NumSprEnemies[4]=4), with
         // colours 2 and 0x0D (ActorSprColors3 = 2,4Dh -> index 2 and CC|0Dh).
         // STEP 1 (debug): dump every 16x16 sprite in SprGuard so the frame layout can be read.
-        public static void ExportGuard(string outDir)
+        // guard-jet.png is the same sheet as rooms with SprSetJetGuard have it (data/spritesets.asm: 40, 41, 42, 44, 48, 89, 92,
+        // 154, 160, 162, 187, 221): SprJetGuard is unpacked over SprGuard, so an ordinary guard there wears the jetpack.
+        public static void ExportGuard(string outDir) { ExportGuardSheet(outDir, false); ExportGuardSheet(outDir, true); }
+        private static void ExportGuardSheet(string outDir, bool jet)
         {
             var sprites = SnakeSprites.Load(
                 LocateRepoFile("gfx", "sprites.asm"),
                 LocateRepoFile("data", "playersprite.asm"));
             byte[] g = sprites.DecodedPatterns("SprGuard");
+            if (jet) { byte[] j = sprites.DecodedPatterns("SprJetGuard"); Array.Copy(j, g, Math.Min(j.Length, g.Length)); }
             int n = g.Length / 32;
             int frameCount = n / 4;             // 4 sprites per frame (two OR-pairs)
             Console.WriteLine($"SprGuard: {g.Length} bytes = {n} sprites = {frameCount} frames (4 each)");
@@ -191,8 +197,8 @@ namespace MetalGearSpriteMover
                     int up = d * 2;                        // upper OR-pair for this direction
                     int lo = 8 + p * 8 + d * 2;            // lower OR-pair for this phase/direction
                     int upperY = p == 2 ? 1 : 0;           // GuardWalk2 torso dips 1px (SprOffsets2); feet stay planted
-                    Composite(up, up + 1, cellX, upperY);  // top = upper body
                     Composite(lo, lo + 1, cellX, 16);      // bottom = legs (fixed Y for every phase)
+                    Composite(up, up + 1, cellX, upperY);  // top = upper body: the lower sprite layers, so in front of the legs
                 }
 
             var bmp = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
@@ -200,8 +206,9 @@ namespace MetalGearSpriteMover
             Directory.CreateDirectory(outDir);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
-            using (var fs = File.Create(Path.Combine(outDir, "guard.png"))) enc.Save(fs);
+            using (var fs = File.Create(Path.Combine(outDir, jet ? "guard-jet.png" : "guard.png"))) enc.Save(fs);
 
+            if (jet) return;                // the atlas is the same
             // Atlas: walk1 = phase 0 (GuardWalk1), idle = phase 1 (the standing Guard<Dir>
             // frame, guard.asm GuardPatrolTurn: SpriteId = Direction + 8), walk2 = phase 2
             // (GuardWalk2). The walk cycle toggles walk1<->walk2; idle is only shown stopped.
@@ -454,16 +461,22 @@ namespace MetalGearSpriteMover
                             px[o] = c.B; px[o + 1] = c.G; px[o + 2] = c.R; px[o + 3] = 255;
                         }
                 }
-                for (int f = 0; f < frames.Length; f++)
+                // The real one (182) has ActorSprColors15: 0Dh, 4Eh, 0Eh, 4Bh; the fake one (189) ActorSprColors16: 0Dh, 4Eh, 0Bh, 4Eh.
+                foreach (bool fake in new[] { false, true })
                 {
-                    PairMd(frames[f][0], f * cellW, 0, mdTan, mdWhite);     // torso: tan + white
-                    PairMd(frames[f][1], f * cellW, 16, mdWhite, mdGray);   // coat/legs: white + gray
+                    Array.Clear(px, 0, px.Length);
+                    for (int f = 0; f < frames.Length; f++)
+                    {
+                        PairMd(frames[f][0], f * cellW, 0, mdTan, mdWhite);     // torso: tan + white
+                        PairMd(frames[f][1], f * cellW, 16, fake ? mdGray : mdWhite, fake ? mdWhite : mdGray);   // coat/legs
+                    }
+                    var bmp4 = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+                    bmp4.WritePixels(new Int32Rect(0, 0, w, h), px, w * 4, 0);
+                    var enc4 = new PngBitmapEncoder();
+                    enc4.Frames.Add(BitmapFrame.Create(bmp4));
+                    using var fs = File.Create(Path.Combine(outDir, fake ? "fakemadnar.png" : "madnar.png"));
+                    enc4.Save(fs);
                 }
-                var bmp4 = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-                bmp4.WritePixels(new Int32Rect(0, 0, w, h), px, w * 4, 0);
-                var enc4 = new PngBitmapEncoder();
-                enc4.Frames.Add(BitmapFrame.Create(bmp4));
-                using (var fs = File.Create(Path.Combine(outDir, "madnar.png"))) enc4.Save(fs);
                 Console.WriteLine("Wrote madnar.png (SprMadnar, the white-coat doctor)");
             }
             else Console.WriteLine($"SprMadnar has only {md.Length / 32} sprites — no madnar.png");
@@ -634,8 +647,8 @@ namespace MetalGearSpriteMover
             Console.WriteLine($"SprCamera: {g.Length} bytes = {n} sprites (expect 8 = 4 facings x 2 layers)");
             if (n < 8) throw new InvalidDataException($"Expected 8 camera sprites, got {n}.");
 
-            var grey = Color.FromRgb(73, 73, 73);       // SprsetPal2: 2 = 22h/2
-            var tan = Color.FromRgb(146, 109, 73);      // SprsetPal2: 0Dh = 42h/3
+            var grey = Color.FromRgb(40, 120, 40);      // 2 and 0Dh: the source colours of ExportGuard, which the browser
+            var tan = Color.FromRgb(216, 176, 104);     // replaces by those of the room (guard-palettes.json); room 118 has others
             var red = Color.FromRgb(182, 0, 0);         // SprsetPal2: 4 and 0Bh = 50h/0
             var black = Color.FromRgb(0, 0, 0);         // PalMenuWeapon: 0Fh (the OR overlap)
             var rows = new[] { (colA: grey, colB: tan, both: black), (colA: red, colB: red, both: black) };

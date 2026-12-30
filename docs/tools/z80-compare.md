@@ -15,6 +15,7 @@ node Tools/z80/run.mjs --story             an alarm that is on, bosses defeated 
 node Tools/z80/run.mjs --hunt              a bot plays: it goes after items, prisoners, enemies, doors and walls (also with --story)
 node Tools/z80/run.mjs --missions          63 places in the story: bosses, bombs, parachute, lifts, ladders (list: MISSIONS in compare.mjs)
 node Tools/z80/screens.mjs                 the title with its four demos, the start and intro, continuing from 12 checkpoints, the passwords, the ending
+node Tools/z80/pictures.mjs                the PICTURES of all rooms, pixel by pixel (options below)
 node Tools/z80/golden.mjs                  write the recording for the automatic test again
 ```
 
@@ -39,6 +40,8 @@ part of `node Tools/test.mjs` and of the tests on GitHub. When it fails it names
 | `compare.mjs` | puts both games in a room, presses the same keys, reads the state of both, compares |
 | `run.mjs` | all rooms, over several processes |
 | `screens.mjs` | what comes before and after the game; also the steps in `screens.gz` |
+| `pictures.mjs` | compares what both games draw |
+| `canvas.mjs` | the small part of a browser canvas our game draws with |
 | `golden.mjs` | records the original for the automatic test |
 
 **Random numbers.** The original reads the processor's R register, which only counts to 127. The emulator returns a number we
@@ -49,8 +52,23 @@ iteration takes on the real machine is not simulated; see "Slowdown in busy room
 [faithfulness-divergences](../faithfulness-divergences.md).
 
 **What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
-weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared: pictures, sound,
+weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared here: pictures (see below),, sound,
 the words of a text and saving on tape.
+
+## Pictures
+
+```
+node Tools/z80/pictures.mjs --rooms 60-63 --seeds 1-3 --every 5 --out folder
+node Tools/z80/pictures.mjs --missions --every 12        also --hunt, --story and --exits, as with run.mjs
+```
+
+It plays the same scenes, makes a picture of the original from its video memory, sprites and palette, lets `web/game.js` draw on
+`canvas.mjs`, and lists every step where a pixel differs: `room 16 seed 2 step 41 all 54,85 16x32 (12)` = place, size and number of
+pixels. With `--out` it saves original, ours and the difference side by side. `--layer back` leaves the sprites out.
+
+Differences that stay: room 16 (for one step the original shows a guard with the picture of a barrel, a leftover in a register), a few
+pixels where guards overlap (which of their sprites is in front), and rooms where the bot arrives without the room's sprites being
+loaded (121), which cannot happen in play.
 
 ## Results
 

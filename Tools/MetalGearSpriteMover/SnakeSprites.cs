@@ -285,7 +285,7 @@ namespace MetalGearSpriteMover
         /// common size and origin (the actor origin sits at originX/originY in the cell).
         /// Uses the identical CC-bit / palette logic as <see cref="Render"/>.
         /// </summary>
-        public BitmapSource RenderAligned(int spriteId, Color[] palette, int originX, int originY, int cellW, int cellH)
+        public BitmapSource RenderAligned(int spriteId, Color[] palette, int originX, int originY, int cellW, int cellH, bool damage = false)
         {
             string label = _idxSnakeSpr[spriteId];
             byte[] data = _patterns[label];
@@ -295,8 +295,13 @@ namespace MetalGearSpriteMover
 
             var buffer = new int[cellW * cellH]; // palette index per pixel, 0 = transparent
 
+            int n = 0;
             foreach (var r in rows)
             {
+                // SetSnakeSprCol: SnakeAttrDamage gives the first four sprites the colours 08h, 47h, 08h, 47h; the rest stays.
+                bool hurt = damage && n < 4, cc = hurt ? (n & 1) == 1 : r.Cc;
+                int colorIndex = hurt ? ((n & 1) == 1 ? 7 : 8) : r.ColorIndex;
+                n++;
                 if (r.Hidden) continue;
                 int spriteBase = (r.Pattern / 4) * 32;
                 for (int y = 0; y < 16; y++)
@@ -311,8 +316,8 @@ namespace MetalGearSpriteMover
                         // MSX2 sprite priority (see Render): non-CC planes are opaque and the
                         // front-most (earlier row) wins; only CC planes OR-combine. This keeps the
                         // deep-water white plane on top of the black plane behind it.
-                        if (r.Cc) buffer[idx] |= r.ColorIndex;
-                        else if (buffer[idx] == 0) buffer[idx] = r.ColorIndex;
+                        if (cc) buffer[idx] |= colorIndex;
+                        else if (buffer[idx] == 0) buffer[idx] = colorIndex;
                     }
             }
 

@@ -40,10 +40,11 @@ export function enterOriginal(m, s) {
   (s.weapons || []).forEach(([id, n], i) => { m.set('Weapons', id, i * 4); m.set('Weapons', bcd(n % 100), i * 4 + 1); m.set('Weapons', n / 100 | 0, i * 4 + 2); if (id < 5) m.set('WeaponsTaken', 1, id - 1); });          // SetItemAsTaken: bombs, mines and missiles can be taken again
   m.set('SelectedWeapon', s.weapon || 0); m.set('WeaponInUse', s.weapon || 0);
   for (let i = 0; i < 0x70; i++) m.set('Equipment', 0, i);
-  (s.items || []).forEach(([id, n], i) => { m.set('Equipment', id, i * 4); m.set('Equipment', bcd(n), i * 4 + 1); m.set('ItemsTaken', 1, id - 1); });
+  (s.items || []).forEach(([id, n], i) => { m.set('Equipment', id, i * 4); m.set('Equipment', id >= 0x0E && id <= 0x15 ? 0x23 + id : bcd(n), i * 4 + 1);          // a card keeps its number as a character
+    if (id !== 22) m.set('ItemsTaken', 1, id - 1); });                                             // SetItemAsTaken: never for rations
   m.set('SelectedItem', s.item || 0); m.set('NextRoomDirect', s.dir ?? 0); m.set('RadioCallFlag', 2);
   if (s.flags) for (const [k, v] of Object.entries(s.flags)) m.set(k, v);
-  for (const id of s.doors || []) m.set('DoorOpenArray', 0, id);
+  for (const id of s.doors || []) m.set('DoorOpenArray', 0, id - 1);
   for (const l of ['SetRadioArea', 'UpdateRadio', 'SetAreaMusic2', 'AddDoorsData']) m.call(l);
   m.set('PlayerX', s.x); m.set('PlayerY', s.y); m.set('PlayerXdec', 0); m.set('PlayerYdec', 0); m.set('PlayerDirection', s.face || 2);
   m.set('PlayerControlMod', 0); m.set('PlayerAnimation', 0); m.set('GameMode', 0);
@@ -52,14 +53,14 @@ export function enterOriginal(m, s) {
   m.call('InitRoom2');
 }
 
-export async function enterPort(tick, s, random) {
-  const sb = await loadPort({ random }), G = sb.__G, S = sb.__S, snake = G('snake');
+export async function enterPort(tick, s, random, screen) {
+  const sb = await loadPort({ random, screen }), G = sb.__G, S = sb.__S, snake = G('snake');
   S('gameState', 'play'); S('currentRoom', s.from ?? 0);
   snake.class = s.cls ?? 3; snake.maxLife = G('RANK_MAX_LIFE')[s.cls ?? 3]; snake.life = s.life ?? 0x30;
   snake.x = s.x; snake.y = s.y; snake.dir = DIRS[(s.face || 2) - 1]; snake.controlMod = 0; snake.invulnTimer = 0; snake.anim = 0; snake.state = 'idle';
   G('weapons').clear(); for (const [id, n] of s.weapons || []) { G('weapons').set(id, n); if (id < 5) G('weaponsTaken').add(id); }
   S('selectedWeapon', s.weapon || 0);
-  G('items').clear(); for (const [id, n] of s.items || []) { G('items').set(id, n); G('itemsTaken').add(id + 8); }
+  G('items').clear(); for (const [id, n] of s.items || []) { G('items').set(id, id >= 0x0E && id <= 0x15 ? 0x23 + id : n); if (id !== 22) G('itemsTaken').add(id + 8); }
   S('selectedItem', s.item || 0); S('enterDir', s.dir ?? 0);
   S('tickCounter', (tick * 2 + 1) & 255);
   for (const [n, v] of s.port || []) S(n, v);
@@ -294,7 +295,7 @@ function sceneOf(m, room, seed, { deep = false, story: tale = false, exits = fal
   if (menus) {
     s.immortal = true; const r = rng(s.seed * 5 + 1);
     s.items = ITEMS.concat([2, 5, 6, 7, 8, 9, 11, 0x0E, 0x16, 0x17]).filter((i) => i && (i === s.item || r(2))).map((i) => [i, i === 0x16 ? 1 + r(3) : 1]);
-    s.weapons = s.weapons.filter(([i]) => i === s.weapon || r(3)); s.poisoned = r(2);
+    s.weapons = (s.weapons || []).filter(([i]) => i === s.weapon || r(3)); s.poisoned = r(2);
     s.freq = FREQS[r(FREQS.length)];
     m.call('SetRadioArea'); m.call('UpdateRadio');
     if (m.get('NumRadioPersons') && r(4)) s.freq = m.get('RadioPersonsDat', 0x20 * r(m.get('NumRadioPersons')));          // someone who can answer in this room

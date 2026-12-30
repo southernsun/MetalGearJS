@@ -17,7 +17,9 @@ const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
   document: { getElementById: () => el(), addEventListener(){} },
-  window: { addEventListener(){}, AudioContext: undefined, webkitAudioContext: undefined },
+  setTimeout: () => 0, clearTimeout() {}, keys: [], store: {},
+  localStorage: { getItem: (k) => (k in sandbox.store ? sandbox.store[k] : null), setItem: (k, v) => { sandbox.store[k] = String(v); } },
+  window: { addEventListener(t, f){ if (t === 'keydown') sandbox.keys.push(f); }, AudioContext: undefined, webkitAudioContext: undefined },
   location: { search: '', hash: '', href: '' },
   fetch: () => Promise.reject(new Error('no fetch')),
   Image: class { set src(_) {} },
@@ -188,6 +190,18 @@ const test = `
   // #169 the checkpoint is stored when the room is set up (InitRoom2), not after the first step in it
   pendingCheckpoint = true; checkpointSnapshot = null; roomEntryInitPending = true; snake.x = 77; flushRoomEntryInit();
   __check('#169 the checkpoint holds the place where he came in', !pendingCheckpoint && checkpointSnapshot.x === 77);
+  // #170 SAVE and LOAD, with the keys a player presses (every listener gets them): the E of SAVE must not open a menu.
+  draw = () => {}; running = true; gameState = 'play'; textBox = null; mgDestroyed = false; roomEntryInitPending = false;
+  const press = (k) => { let stop = false; const e = { key: k, preventDefault(){}, stopImmediatePropagation(){ stop = true; } }; for (const f of keys) { if (stop) break; f(e); } };
+  const word = (w) => { press('p'); for (const c of w) press(c); const st = gameState; press('p'); return st; };
+  let said = ''; bugToast = (m) => { said = m; };
+  setRoom(121); word('load'); __check('#170 LOAD without a saved game says so', /No saved game/.test(said) && currentRoom === 121, said);
+  snake.class = 2; snake.x = 88; const during = word('save');
+  __check('#170 typing SAVE while paused saves, and opens no menu', during === 'play' && gameState === 'play' && !paused && said === 'Game saved' && !!store['metalgear.save'], during + ' ' + said);
+  setRoom(64); snake.class = 0; snake.x = 10; checkpointSnapshot = { room: 11 }; word('LOAD');
+  __check('#170 LOAD brings the room, place and rank back', currentRoom === 121 && snake.class === 2 && snake.x === 88 && said === 'Game loaded', currentRoom + ' ' + snake.x + ' ' + said);
+  __check('#170 after LOAD a continue goes back to the loaded game', checkpointSnapshot.room === 121);
+  maxAmmoCheat = false; const m = word('intruder'); __check('#170 the R of INTRUDER does not open the radio', maxAmmoCheat && m === 'play', m);
 })();
 `;
 

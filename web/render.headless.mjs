@@ -33,7 +33,8 @@ function makeCtx() {
   let ty = 0; const stack = [];
   rec.save = () => { stack.push(ty); }; rec.restore = () => { if (stack.length) ty = stack.pop(); };
   rec.translate = (x, y) => { ty += y; };
-  { const di = rec.drawImage; rec.drawImage = (...a) => { const i = a.length === 9 ? 6 : 2; a[i] += ty; di(...a); }; }
+  { const di = rec.drawImage; rec.drawImage = (...a) => { const i = a.length === 9 ? 6 : 2; a[i] += ty; di(...a); };
+    const fr = rec.fillRect; rec.fillRect = (x, y, w, h) => fr(x, y + ty, w, h); }
   rec.measureText = (t) => ({ width: String(t).length * 8 });
   rec.fillStyle = '#000'; rec.strokeStyle = '#000'; rec.font = ''; rec.lineWidth = 1;
   rec.textAlign = 'left'; rec.textBaseline = 'top'; rec.imageSmoothingEnabled = false;
@@ -51,7 +52,7 @@ const el = () => ({ getContext: () => recCtx, addEventListener(){}, classList:{a
 const sandbox = {
   console, Math: Object.create(Math), Date, JSON, Set, Map, Array, Object, URLSearchParams,
   isNaN, parseInt, parseFloat, requestAnimationFrame: () => 0,
-  document: { getElementById: () => el(), addEventListener(){} },
+  document: { getElementById: () => el(), createElement: () => el(), addEventListener(){} },
   window: { addEventListener(){} },
   location: { search: '', hash: '', href: '' },
   fetch: () => Promise.reject(new Error('no fetch in harness')),
@@ -72,6 +73,7 @@ const results = [];
 const check = (name, cond, extra = '') => results.push({ name, ok: !!cond, extra });
 
 // ---- scene helpers ----------------------------------------------------------------------------
+S('pixelsOf', (im) => ({ cv: im, c: { putImageData() {} }, data: { data: [] } }));       // recolouring needs a real canvas
 S('doorsData', A('doors.json')); S('doorTypes', A('door-types.json'));
 S('doorGfx', A('door-gfx.json')); S('actorsData', A('actors.json'));
 S('camerasData', A('cameras.json')); S('guardsData', {});
@@ -341,31 +343,29 @@ S('roomItems', []);
   S('endExplode', real); S('endingStatus', 0); S('endingRadio', false); S('escaped', false); S('gameState', 'play');
 }
 
-// ---- #140 west/east doors erase along their slant: the clip is applied INSIDE the shear ------
-const shearedWipe = (type) => {
+// ---- #140 / #170 west and east doors stand and go line by line (DrawDoorWest, EraseDoorWest, EraseDoorEast) ------
+const slanted = (type, k) => {
   const dd = scene(11, () => {
     const door = G('activeDoors').find((x) => x.type === 3) || G('activeDoors')[0];
     door.type = type; door.shear = type === 4 ? -4 : 4; door.srect = { x: 40, y: 40, w: 8, h: 32 };
-    door.img = img('door-sheared', 8, 32); door.open = false; door.opening = true;
-    door.openTotal = 36; door.openTimer = 18;          // half way
+    door.img = img('door-slanted', 8, 32); door.open = false; door.opening = k > 0; door.openTotal = 64; door.openTimer = 64 - 2 * k;
   });
-  const t = dd.findIndex((c) => c.op === 'transform' && c.args[1] === (type === 4 ? -4 : 4));
-  const r = dd.slice(t).find((c) => c.op === 'rect');
-  return { t, r };
+  return blits(dd, 'door-slanted').map((c) => c.args.slice(1).join());       // sx,sy,sw,sh,dx,dy,dw,dh
 };
-let w = shearedWipe(3);
-check('#140 a west door applies its shear BEFORE the erase clip', w.t >= 0 && !!w.r);
-check('#140 west half-open keeps the TOP half of the sheared door (bottom->up)',
-  w.r && w.r.args.join(',') === '0,0,8,16', w.r ? w.r.args.join(',') : 'no rect');
-w = shearedWipe(4);
-check('#140 east half-open keeps the BOTTOM half of the sheared door (top->down)',
-  w.r && w.r.args.join(',') === '0,16,8,16', w.r ? w.r.args.join(',') : 'no rect');
+{
+  const w = slanted(3, 0), e = slanted(4, 0);
+  check('#170 a west door is 8 columns, each 4 pixels lower than the one before', w.length === 8 && w[0] === '0,0,1,32,40,40,1,32' && w[7] === '7,0,1,32,47,68,1,32', w[0] + ' ' + w[7]);
+  check('#170 an east door: each 4 pixels higher', e.length === 8 && e[0] === '0,0,1,32,40,68,1,32' && e[7] === '7,0,1,32,47,40,1,32', e[0] + ' ' + e[7]);
+  check('#140 a west door keeps the TOP of every column; its first four lines are erased below it (EraseDoorWest: 35, 34...)', slanted(3, 4)[2] === '2,0,1,32,42,48,1,32' && slanted(3, 20)[2] === '2,0,1,16,42,48,1,16', slanted(3, 20)[2]);
+  check('#140 an east door half open keeps the BOTTOM half', slanted(4, 16)[2] === '2,16,1,16,42,76,1,16', slanted(4, 16)[2]);
+  check('#170 of a west door the top line stays until the room is drawn again', slanted(3, 35)[2] === '2,0,1,1,42,48,1,1' && slanted(4, 32).length === 0, slanted(3, 35)[2]);
+}
 
 // ---- the text window is part of the bitmap: the sprites stand in front of it, the room behind ------
 S('textsData', A('texts.json'));
 d = scene(95, () => { G('setText')(108, 1); G('textBox').grow = 99; });
 {
-  const box = d.findIndex((c) => c.op === 'fillRect' && c.args.join() === '54,15,148,27');
+  const box = d.findIndex((c) => c.op === 'fillRect' && c.args.join() === '54,15,148,1');
   const room = d.findIndex((c) => c.op === 'drawImage' && c.args[0].__tag === 'room95');
   const man = d.findIndex((c) => c.op === 'drawImage' && c.args[0].__tag === 'snake');
   check('the text window is drawn over the room and UNDER the sprites', room >= 0 && box > room && man > box, [room, box, man].join(' < '));
@@ -390,7 +390,7 @@ S('mgkSheet', img('mgk')); S('mgkMeta', A('mgk.json'));
 S('pixelsOf', (i) => ({ cv: img(i.__tag + '-white'), c: { putImageData() {} }, data: { data: [] } }));
 S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash', 512, 192)); S('explosionSSheet', img('exS')); S('explosionBSheet', img('exB')); S('explosionBWSheet', img('exW'));
 {
-  const at = (cnt, wreck) => { const dd = scene(118, () => { S('mgAlive', false); S('mgDestroyed', !!wreck); S('mgBlast', cnt); });
+  const at = (cnt, wreck) => { const dd = scene(118, () => { S('mgAlive', false); S('mgDestroyed', !!wreck); S('mgBlast', cnt); G('slotRoomActors')(118); });
     return { ex: [...blits(dd, 'exS'), ...blits(dd, 'exB'), ...blits(dd, 'exW')].map((c) => [c.args[0].__tag, c.args[1] / 16, c.args[5], c.args[6]].join(' ')).join('|'),
              mask: blits(dd, 'mgflash').map((c) => c.args[1] + ':' + c.args[5] + ',' + c.args[6]).join() }; };
   let r = at(3); check('#162 step 3: two small explosions, no white', r.ex === 'exS 0 120 81|exS 0 128 113' && !r.mask, r.ex + ' / ' + r.mask);
@@ -425,6 +425,90 @@ S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash',
   vm.runInContext("equipRemoved = true; selectedWeapon = 0; weapons.clear(); weapons.set(1, 9); weapons.set(6, 9); openMenu('weapon')", sandbox);
   check('#165 captured: an empty menu, the arrow behind the two weapons he had', vm.runInContext('menuEntries.length === 0 && selectIdx === 3', sandbox));
   vm.runInContext("equipRemoved = false; weapons.clear(); gameState = 'play'; roomLoadTicks = 0", sandbox);
+}
+
+// ---- #170 found by comparing every room with the original, dot by dot (Tools/z80/pictures.mjs) ----
+{
+  const run = (code) => vm.runInContext(code, sandbox);
+  const last = (dd, tag) => dd.map((c, i) => (c.op === 'drawImage' && c.args[0] && c.args[0].__tag === tag ? i : -1)).filter((i) => i >= 0).pop() ?? -1;
+  S('selectedItem', 0); S('selectedWeapon', 0); S('textBox', null);
+  // The bar is part of the bitmap: a figure at the bottom stands in front of it.
+  let dd = scene(59, (s) => { s.y = 190; });
+  check('#170 Snake stands in front of the status bar', last(dd, 'snake') > dd.map((c, i) => (c.op === 'fillRect' && c.args[1] >= 192 ? i : -1)).filter((i) => i >= 0).pop());
+  // Text window open: the figures stand still, also when their place changes.
+  const placed = (d) => blits(d, 'snake').map((c) => c.args[5] + ',' + c.args[6]).join();
+  const before = placed(scene(59));
+  draws.length = 0; G('snake').x += 2; S('gameState', 'text'); frame(); const frozen = placed(draws);
+  S('gameState', 'play'); draws.length = 0; frame(); const after = placed(draws);
+  check('#170 while a text is open the figures are not drawn anew (TextBoxPatch)', before !== '' && frozen === '' && after !== '' && after !== before, [before, frozen, after].join(' | '));
+  // Snake in the water: SnakeAttrWater 0F6h, SnakeAttrWaterW 0F5h on bit 3 of TickCounter.
+  const wet = (bob) => blits(scene(59, (s) => { s.anim = G('ANIM_WATER'); s.bob = bob; }), 'snake')[0].args[6];
+  check('#170 in the water he goes one line up and down', wet(0) - wet(1) === 1, wet(0) + ' ' + wet(1));
+  G('snake').anim = G('ANIM_NORMAL'); G('snake').bob = 0;
+  // SetSprWater: any weapon in his hands.
+  S('selectedWeapon', 1); G('snake').anim = G('ANIM_WATER'); check('#170 with a weapon in the water: the armed pose', /^armed-water-/.test(G('playerSpriteKey')()), G('playerSpriteKey')());
+  S('selectedWeapon', 0); G('snake').anim = G('ANIM_NORMAL');
+  // The beam of a camera: nine sprites every 16 lines, the tenth only 7 further (CameraLaser10, 8Fh).
+  dd = scene(59, () => { S('laserShots', [{ x: 100, y: 16, max: 10, anim: 10 }]); });
+  const beam = dd.filter((c) => c.op === 'fillRect' && c.args[2] === 2 && c.args[3] === 16).map((c) => c.args[1]);
+  check('#170 the last piece of a camera beam is 7 lines below the one before', beam.length === 10 && beam[1] - beam[0] === 16 && beam[9] - beam[8] === 7, beam.join());
+  S('laserShots', []);
+  // Walls are made of the tiles their room has loaded: other tiles in 169, 172 and 200.
+  const gfx = A('door-gfx.json');
+  check('#170 rooms 172, 200 and 169 have a wall picture of their own', gfx[12].byRoom[172].img === 'wall-12.r172.png' && gfx[12].byRoom[200].img === 'wall-12.r200.png' && gfx[17].byRoom[169].img === 'wall-17.r169.png');
+  check('#170 the left column of the wall in room 169 can be walked through, in room 93 not', gfx[17].byRoom[169].solid.every((r) => r.join() === '0,1') && gfx[17].solid.every((r) => r.join() === '1,1'));
+  // SprSetJetGuard: the ordinary guards wear the jetpack there.
+  check('#170 the rooms with jetpack guards (SpritesetRooms)', [...G('JETGUARD_SET_ROOMS')].join() === '40,41,42,44,48,89,92,154,160,162,187,221');
+  // The goggles colour the big machines, because they are tiles.
+  S('mgImg', img('mg')); G('infraredImgs').mg = img('mg-infrared');
+  check('#170 Metal Gear is grey through the goggles', blits(scene(118, () => S('selectedItem', G('SELECTED_GOGGLES'))), 'mg-infrared').length === 1 && blits(scene(118, () => S('selectedItem', 0)), 'mg').length === 1);
+  // The pit has the colours of its room.
+  const pits = A('pitfall.json'); S('pitfallRows', pits); S('pitfallImg', img('pit', 64, 384));
+  const pit = (room, item) => blits(scene(room, () => { S('selectedItem', item || 0); S('pitfalls', [{ x: 100, y: 100, state: 'open', size: 32 }]); }), 'pit').map((c) => c.args[2]);
+  check('#170 a pit is drawn with the colours of the room, and grey through the goggles', Math.floor(pit(76)[0] / 64) === 0 && Math.floor(pit(205)[0] / 64) === pits.rooms[205] && Math.floor(pit(76, G('SELECTED_GOGGLES'))[0] / 64) === pits.goggles, [pit(76)[0], pit(205)[0]].join());
+  S('pitfalls', []); S('selectedItem', 0);
+  // An explosion that sticks out of the picture on the left: the sprite's X is one byte.
+  S('shotsSheet', img('shots', 256, 32)); S('shotsMeta', A('shots.json'));
+  const parts = blits(scene(59, () => { G('playerShots').push({ type: 6, status: 2, timer: 3, medium: true, slot: 0, x: 10, y: 100 }); }), 'shots').map((c) => c.args[5]);
+  check('#170 the left half of an explosion at X 10 is seen at X 250', parts.join() === '250,10', parts.join());
+  run('playerShots.length = 0');
+  // SetShotSpr: a shot is seen where it was before a step that ends at a wall.
+  run("playerShots.length = 0; newShot({ type: 7, x: 50, y: 60 }); playerShots[0].x = 54"); check('#170 a new shot is shown at its starting point', run('playerShots[0].shownX') === 50); run('playerShots.length = 0');
+}
+
+{ // #170, found by laying the pictures of both games on each other (Tools/z80/pictures.mjs)
+  const run = (code) => vm.runInContext(code, sandbox), black = (dd) => { const a = dd.findIndex((c) => c.op === 'drawImage'); return dd.slice(a).filter((c) => c.op === 'fillRect').map((c) => c.args.join()); };
+  // EraseDoor*: black lines, whatever is behind the door, and black until the room is drawn again.
+  const door = (type, k, erased) => black(scene(11, () => { const l = G('activeDoors'); l.length = 1; Object.assign(l[0], { type, x: 40, y: 40, img: null, open: !!erased, erased: !!erased, opening: k > 0, openTotal: 64, openTimer: 64 - 2 * k }); }));
+  const has = (type, k, r, erased) => door(type, k, erased).includes(r);
+  check('#170 a north door goes black from the left', has(1, 10, '40,40,10,32'), door(1, 10).slice(0, 3).join(' '));
+  check('#170 a south door without a picture goes black from the right', has(2, 10, '62,40,10,8'), door(2, 10).slice(0, 3).join(' '));
+  check('#170 west: columns from below, never the top line', has(3, 4, '40,72,1,4') && has(3, 99, '47,69,1,35'), door(3, 4).slice(0, 3).join(' '));
+  check('#170 east: columns from above', has(4, 4, '40,68,1,4') && has(4, 4, '47,40,1,4'), door(4, 4).slice(0, 3).join(' '));
+  check('#170 a lift door goes black from the centre', has(5, 5, '47,40,10,32'), door(5, 5).slice(0, 3).join(' '));
+  check('#170 an opened door stays black until the room is drawn again', has(2, 0, '40,40,32,8', true) && !door(2, 0).includes('40,40,32,8'));
+  // BigExplosionLogic: three pictures, 16x16, 16x16 and 32x32.
+  S('explosionBSheet', img('exB', 64, 16)); S('shellBurstImg', null); S('tankShellSheet', img('shell'));
+  const burst = (n) => { const dd = scene(65, () => run(`tankShells.length = 0; tankShells.push({ x: 100, y: 90, explode: ${n} })`)); run('tankShells.length = 0');
+    return [...blits(dd, 'exB'), ...blits(dd, 'exB-white'), ...blits(dd, 'shots'), ...blits(dd, 'shell')].map((c) => c.args.slice(1).join()).join('|'); };
+  check('#170 a shell that lands bursts in three pictures', burst(0x0D) === '0,0,16,16,92,83,16,16' && burst(8) === '16,0,16,16,92,83,16,16' && burst(7) === '256,0,32,32,84,75,32,32', [burst(13), burst(8), burst(7)].join(' / '));
+  { const d = [255, 0, 0, 255, 255, 255, 0, 255, 255, 255, 255, 255], real = G('pixelsOf'); S('pixelsOf', (i) => ({ cv: i, c: { putImageData() {} }, data: { data: d } })); S('shellBurstImg', null); run('shellBurst()'); S('pixelsOf', real);
+    check('#170 its red and yellow change places (BigExplSprCols)', d.join() === '255,255,0,255,255,0,0,255,255,255,255,255', d.join()); }
+  // The digits of the countdown are palette red.
+  { const d = [255, 36, 36, 255], real = G('pixelsOf'); S('pixelsOf', (i) => ({ cv: i, c: { putImageData() {} }, data: { data: d } })); S('redDigitsImg', null); run('redDigits({ width: 8 })'); S('pixelsOf', real); S('redDigitsImg', null);
+    check('#170 the countdown is red without a tint', d.join() === '255,0,0,255', d.join()); }
+  // The lorry shakes the page, so the status bar goes along.
+  const wob = G('LORRY_WOBBLE'), at = wob.findIndex((v) => v), low = (cnt) => scene(4, () => { S('gameState', 'lorry'); S('lorryCnt', cnt); }).filter((c) => c.op === 'fillRect' && c.args[1] > 180 && c.args[3] < 60).map((c) => c.args[1]);
+  const still = low(0x90), shaken = low(at * 2);
+  check('#170 a driving lorry shakes the status bar too', still.length > 0 && still.join() === shaken.map((y) => y + wob[at]).join(), wob[at] + ': ' + still + ' / ' + shaken);
+  // Guards: split over their sprites, wading ones show their upper half twice, no sleep sign in an alarm.
+  const wasG = G('guardSheet'), wasA = G('guardAtlas'); S('guardSheet', img('gsheet')); S('guardAtlas', A('guard.json')); S('zzzImg', img('zzz')); S('zzzMeta', A('zzz.json'));
+  const gd = (o, alarm) => { const dd = scene(4, () => { S('alertMode', !!alarm); const g = G('makeGuard')({ x: 120, y: 100, dir: 'left', path: [] }); Object.assign(g, o); G('guards').push(g); }); S('alertMode', false); return dd; };
+  const at5 = (dd, tag) => blits(dd, tag).map((c) => c.args.slice(5).join()).join('|');
+  check('#170 a wading guard is his head part drawn twice', at5(gd({ wading: true, spr: 0 }), 'gsheet').split('|').every((r) => /,16,16$/.test(r)) && blits(gd({ wading: true, spr: 0 }), 'gsheet').length >= 1, at5(gd({ wading: true, spr: 0 }), 'gsheet') + ' & ' + at5(gd({ wading: true, spr: 1 }), 'gsheet'));
+  check('#170 the sleep sign is gone in an alarm', blits(gd({ asleep: true }), 'zzz').length === 1 && !blits(gd({ asleep: true }, true), 'zzz').length);
+  G('guards').length = 0; S('guardSheet', wasG); S('guardAtlas', wasA);
+  S('gameState', 'play');
 }
 
 let pass = 0;

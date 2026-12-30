@@ -97,10 +97,11 @@ const test = `
   // window geometry: type 3 = the radio text box at (32,116), 195x66: where TextBoxEffectDat's
   // growing ends (0x20 steps), measured the same in a recording of the original. TextBoxXYSize's 200x72 is only the saved area.
   __calls.length = 0; drawTextWindow();
-  __check('type-3 window box at ROM geometry', __calls.some(c => c.m === 'fillRect'
-    && c.a[0] === 0x20 && c.a[1] === 0x74 && c.a[2] === 195 && c.a[3] === 66));
-  __check('white border frames the box (DrawTextBoxIn3)', __calls.some(c => c.m === 'strokeRect'
-    && c.a[0] === 0x20 + 0.5 && c.a[1] === 0x74 + 0.5));
+  // DrawTextBoxIn: the last four bars are the white frame: top, bottom, left, right.
+  const win = () => { const f = __calls.filter(c => c.m === 'fillRect').slice(-4); return f.length < 4 ? '-' : [f[0].a[0], f[0].a[1], f[0].a[2], f[2].a[3]].join(); };
+  __check('type-3 window box at ROM geometry', win() === '32,116,195,66', win());
+  // An even X: the black of the inside starts at 34 and is 192 wide, so the column next to the right side keeps the picture.
+  __check('the inside is filled in whole bytes (DrawTextBoxIn3)', __calls.some(c => c.m === 'fillRect' && c.a.join() === '32,117,192,63'), __calls.filter(c => c.m === 'fillRect' && c.a[3] === 63).map(c => c.a.join()).join(' '));
 
   dismissText(); tick();
   __check('dismiss advances to page 1', textBox.page === 1 && textBox.shown === 0 && !textBox.wait);
@@ -121,7 +122,7 @@ const test = `
   // --- the window grows one step per tick before anything is printed (TextBoxAppear, TextBoxEffectDat) ---
   {
     setText(1); textBox.cfg = 1; tickCounter = 0; const box = [];
-    for (let i = 0; i < 24 && textBox.shown === 0; i++) { tick(); __calls.length = 0; drawTextWindow(); const c = __calls.find(c => c.m === 'fillRect'); box.push(c ? c.a.join() : '-'); }
+    for (let i = 0; i < 24 && textBox.shown === 0; i++) { tick(); __calls.length = 0; drawTextWindow(); box.push(win()); }
     __check('one more tick, TW_Init draws nothing, then step 1 = 24x7 at (116,25)', box.shift() === '-' && box[0] === '-' && box[1] === '116,25,24,7', box.slice(0, 3).join(' | '));
     __check('step 9 = 88x23 at (84,17)', box[9] === '84,17,88,23', box[9]);
     __check('step 18 is the full window, 160x41 at (48,8)', box[17] !== box[18] && box[18] === '48,8,160,41' && box[19] === box[18], box[18]);

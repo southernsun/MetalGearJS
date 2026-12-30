@@ -175,6 +175,11 @@ parsed from the disassembly:
     node Tools/coverage/refresh.mjs
     node Tools/coverage/coverage.mjs
 
+### Saving and loading
+
+Pause with **P**, type `SAVE` or `LOAD`, and press **P** again (LOAD works once you can move Snake in a running game). There is one
+saved game, kept in the browser. **F5** on the GAME OVER screen continues from the last checkpoint.
+
 ### In-game bug reporter (dev/QA)
 
 Pressing **B** freezes the last ~20s of gameplay (canvas video + audio) and asks for a short

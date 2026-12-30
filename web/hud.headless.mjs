@@ -33,7 +33,7 @@ const D = {};              // captured document listeners, exposed as __D (the #
 const sandbox = {
   console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat,
   requestAnimationFrame: () => 0,
-  document: { getElementById: () => el(), addEventListener(t, fn) { (D[t] ||= []).push(fn); }, hidden: false },
+  document: { getElementById: () => el(), createElement: () => el(), addEventListener(t, fn) { (D[t] ||= []).push(fn); }, hidden: false },
   window: { addEventListener(t, fn) { (H[t] ||= []).push(fn); }, AudioContext: undefined, webkitAudioContext: undefined },
   location: { search: '', hash: '', href: '' },
   fetch: () => Promise.reject(new Error('no fetch in harness')),

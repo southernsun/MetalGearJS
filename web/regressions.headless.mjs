@@ -66,10 +66,10 @@ const test = `;(function () {
   enter(4); C('#11 room 4: both guards start upwards', guards.map((g) => g.dir).join() === 'up,up', guards.map((g) => g.dir).join());
   enter(30); C('#18 room 30: guard 1 starts down, guard 2 right (not up at the entrance)', guards.map((g) => g.dir).join() === 'down,right', guards.map((g) => g.dir).join());
 
-  // #13 a text cannot swallow the death countdown
+  // #13 a text cannot swallow the death countdown (DeadLogic: 80h iterations of one tick, from the one after SetDead)
   enter(128); enterDead(); setText(33, 2);
   { let n = 0; while (gameState === 'dead' && n < 400) { update(); n++; }
-    C('#13 dying always reaches GAME OVER, even if a text is triggered', gameState === 'gameover' && n <= 128, gameState + ' ' + n); }
+    C('#13 dying always reaches GAME OVER, even if a text is triggered', gameState === 'gameover' && n === 129, gameState + ' ' + n); }
 
   // #15/#149 Zzz: placed from the ROM offset tables relative to the guard sprite, one frame per 16 iterations
   enter(140); { const g = guards[0]; assets.guardZ = 1; zzzImg = { tag: 'zzz' }; zzzMeta = __A('zzz.json');
@@ -199,7 +199,7 @@ const test = `;(function () {
   // #57 / #58 / stun
   enter(4); { const g = guards[0]; tickCounter = 1; raiseAlarm(4, false, null, g); enterAlert(g); const n = ticksWhile(() => alertSign, () => chkEraseAlertSign());
     C('#57 the ! sign lasts 10h iterations = 32 ticks', n >= 31 && n <= 32, 'n=' + n); }
-  enter(4); { const g = guards[0]; let last = g.walkPhase, at = []; for (let i = 1; i <= 70; i++) { step(); if ((tickCounter & 1) === 0) updateGuardOne(g); if (g.walkPhase !== last) { at.push(i); last = g.walkPhase; } }
+  enter(4); { const g = guards[0]; let last = (g.spr & 1), at = []; for (let i = 1; i <= 70; i++) { step(); if ((tickCounter & 1) === 0) updateGuardOne(g); if ((g.spr & 1) !== last) { at.push(i); last = (g.spr & 1); } }
     C('#58 a patrol guard swaps walk frames every 8 iterations = 16 ticks', at.length >= 3 && at[1] - at[0] === 16 && at[2] - at[1] === 16, at.join()); }
   enter(4); { const g = guards[0], y0 = g.y; g.stunnedCnt = GUARD_STUN_TICKS; let top = y0;
     const n = ticksWhile(() => g.stunnedCnt > 0, () => { updateGuardOne(g); top = Math.min(top, g.y); });

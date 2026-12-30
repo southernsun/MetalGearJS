@@ -144,7 +144,7 @@ const test = `
     while (!powerSwitchOn && n<100) { iter2(jetpackTick,1); n++; }
     __check('the switch guard comes down facing up, 2px per step, and flips the switch in the step AFTER he reaches Y 86h', y0===0x60 && j.y===0x86 && n===20 && j.dir==='right', 'n='+n+' y='+j.y+' '+j.dir);
     __check('InitPowerSwitch: the fade starts at BRIGHT 4 going up, and the floor changes colour from the 4th step on', powerFadeBright===4 && powerFadeDelta===1 && !electricLive());
-    iter2(powerSwitchTick,3); const early=electricLive(); iter2(powerSwitchTick,1); __check('...the first colour shown is 5', !early && electricLive() && powerFadeBright===5, 'bright='+powerFadeBright);
+    iter2(powerSwitchTick,2); const early=electricLive(); iter2(powerSwitchTick,1); __check('...the first colour shown is 5', !early && electricLive() && powerFadeBright===5, 'bright='+powerFadeBright);
     let gaps=0; for (let i=0;i<600;i++) { iter2(powerSwitchTick,1); if (!electricLive()) gaps++; } __check('...and the floor keeps pulsing for as long as the switch lives', gaps===0, 'gaps='+gaps);
     iter2(jetpackTick,0x20); __check('takeoff: 1Fh pixels in 20h steps', j.y===0x86-0x1F && j.mode==='fly' && j.wait===0x2D, 'y='+j.y+' '+j.mode);
     for (const [x,y,d] of [[j.x,200,'down'],[j.x,2,'up'],[2,j.y,'left'],[250,j.y,'right']]) { snake.x=x; snake.y=y; iter2(jetpackTick,1); __check('a flying guard turns to Snake: '+d, j.dir===d, j.dir); }

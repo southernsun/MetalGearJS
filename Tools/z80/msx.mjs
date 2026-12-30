@@ -109,7 +109,8 @@ export class Msx {
       case 0x141: c.a = this.keys[c.a & 15] ?? 255; break;                                  // SNSMAT
       case 0x93: break;                                                                     // WRTPSG
       case 0x96: c.a = 255; break;                                                          // RDPSG: joystick at rest
-      case 0x5F: case 0x24: break;                                                          // CHGMOD, ENASLT
+      case 0x5F: this.ram[0xF3E0 - 0xC000] = 0x62; break;                                  // CHGMOD: RG1SAV, 16x16 sprites
+      case 0x24: break;                                                                     // ENASLT
       case 0x138: c.a = 0; break;                                                           // RSLREG
       default: c.f |= 1; this.unknown = (this.unknown || new Set()).add(a);                 // cassette: "failed"
     }
@@ -148,12 +149,31 @@ export class Msx {
   }
   save() { const c = this.cpu; return { ram: this.ram.slice(), bank: [...this.bank], vram: this.vdp.vram.slice(), reg: this.vdp.reg.slice(), pal: this.vdp.pal.slice(), sp: c.sp, alt: [...c.alt] }; }
   load(s) { this.ram.set(s.ram); this.bank = [...s.bank]; this.vdp.vram.set(s.vram); this.vdp.reg.set(s.reg); this.vdp.pal.set(s.pal); this.cpu.sp = s.sp; this.cpu.alt = [...s.alt]; }
-  // The visible picture as RGB (256x212), without sprites.
-  picture() {
-    const out = new Uint8Array(256 * 212 * 3), page = (this.vdp.reg[2] >> 5) & 3, sc = this.vdp.reg[23];
-    for (let y = 0; y < 212; y++) for (let x = 0; x < 256; x++) {
-      const c = this.vdp.get(x, (page << 8) + ((y + sc) & 255)), p = (y * 256 + x) * 3, rb = this.vdp.pal[c * 2], g = this.vdp.pal[c * 2 + 1];
-      out[p] = Math.round(((rb >> 4) & 7) * 255 / 7); out[p + 1] = Math.round((g & 7) * 255 / 7); out[p + 2] = Math.round((rb & 7) * 255 / 7);
+  // The visible picture: 256x212 colours of three times 3 bits (r << 6 | g << 3 | b). sprites: true draws them on top, without
+  // the limit of eight on a line (the game shuffles them, so they flicker instead of missing); 'only' gives a picture of -1 and them.
+  picture(sprites = true) {
+    const v = this.vdp, out = new Int16Array(256 * 212), page = (v.reg[2] >> 5) & 3, sc = v.reg[23], pal = [];
+    for (let c = 0; c < 16; c++) pal.push(((v.pal[c * 2] >> 4) & 7) << 6 | (v.pal[c * 2 + 1] & 7) << 3 | (v.pal[c * 2] & 7));
+    if (sprites !== 'only' && !(v.reg[1] & 0x40)) return out;                                // screen off
+    for (let y = 0; y < 212; y++) for (let x = 0; x < 256; x++) out[y * 256 + x] = sprites === 'only' ? -1 : pal[v.get(x, (page << 8) + ((y + sc) & 255))];
+    if (!sprites || (v.reg[8] & 2)) return out;
+    const att = ((v.reg[11] & 3) << 15 | (v.reg[5] & 0xFC) << 7), gen = (v.reg[6] & 63) << 11, size = v.reg[1] & 2 ? 16 : 8;
+    for (let y = 0; y < 212; y++) {
+      const row = [];
+      for (let n = 0; n < 32; n++) {
+        const at = att + n * 4, sy = v.vram[at]; if (sy === 216) break;
+        const l = (y + sc - sy - 1) & 255; if (l >= size) continue;
+        const col = v.vram[att - 512 + n * 16 + l], pat = gen + (size === 16 ? v.vram[at + 2] & 0xFC : v.vram[at + 2]) * 8 + l;
+        row.push({ x: v.vram[at + 1] - (col & 0x80 ? 32 : 0), col, bits: size === 16 ? v.vram[pat] << 8 | v.vram[pat + 16] : v.vram[pat] << 8 });
+      }
+      for (let x = 0; x < 256; x++) {
+        const on = (q) => x >= q.x && x < q.x + 16 && (q.bits >> (15 - (x - q.x))) & 1;
+        for (let i = 0; i < row.length; i++) {
+          if (!on(row[i])) continue; let c = row[i].col & 15; if (!c && !(v.reg[8] & 32)) continue;
+          for (let j = i + 1; j < row.length && row[j].col & 0x40; j++) if (on(row[j])) c |= row[j].col & 15;      // CC: the colours of the pair are combined
+          out[y * 256 + x] = pal[c]; break;
+        }
+      }
     }
     return out;
   }

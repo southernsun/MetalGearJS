@@ -436,7 +436,16 @@ touchenemy}.asm` was laid next to every actor id (life, three hit boxes, touch d
   the original it is card 7's own byte in `ItemsTaken`. Why not caught: `enterPort` in `compare.mjs` and the `midbosses` suite set the flag
   by hand, so the harness did the game's work. Comparing `ItemsTaken` after a password showed it.
   Check: `checkpoints` wants every stored yes/no flag to be set somewhere in the game itself; `midbosses` takes the card.
-- **Not covered by that:** pictures, sound, saving on tape, and the real length of an iteration.
+- **Right state, wrong picture (#170, v0.15.0).** About 1 picture in 9 differed: doors that left out lines instead of drawing black
+  ones (`EraseDoor*`), our own drawing order instead of sprite numbers, figures behind a text, wading guards, bursting shells, colours.
+  Why not caught: the comparison read positions and counters only, and `render` checks what somebody thought of asserting. Some gaps
+  stood in code comments ("not drawn", "approximated") without a row in the divergences, so nobody looked again.
+  Check: `Tools/z80/pictures.mjs` lays the video memory of the original over our canvas; `render` has a number for each thing found.
+- **SAVE opened a menu (#170, v0.15.0).** The letters typed while paused also reached the listeners for the item menu (E) and the radio
+  (R). Why not caught: the suites called `chkPasswords()` with a filled buffer, or `saveGame()` itself, never the keys; the comparison has
+  no keyboard events of ours at all. It came out when the site had to explain saving and the steps were tried in a browser.
+  Check: `checkpoints` types SAVE, LOAD and INTRUDER through every keydown listener in the order of the page.
+- **Not covered by that:** sound, saving on tape, the pictures of title, menus and radio, and the real length of an iteration.
 
 ## Failure mode 6 — a suite that depends on files only the developer's machine has
 

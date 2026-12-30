@@ -41,10 +41,9 @@ namespace MetalGearSpriteMover
             p[10] = FromLevels(6, 4, 3);  // tan   — face / skin
             p[12] = FromLevels(3, 3, 3);  // gray  — leg detail
             // The parachute canopy (SnakeAttrParach): base 0Dh with a CC 0Eh overlay
-            // (0Fh where combined). Around the jump rooms slot 0Dh is (53h,4) tan —
-            // SprsetPal20 (room 117) and SprsetPal5 (room 44) agree — and slot 0Eh is
-            // PalMenuWeapon's (77h,7) white.
-            p[13] = FromLevels(5, 4, 3);  // tan   — canopy
+            // (0Fh where combined). He only falls in room 204, where slot 0Dh is blue
+            // (measured in the original's palette there: node Tools/z80/pictures.mjs --missions).
+            p[13] = FromLevels(0, 2, 5);  // blue  — canopy
             p[14] = FromLevels(7, 7, 7);  // white — canopy highlight
             p[15] = FromLevels(0, 0, 0);  // black — overlap shading / outline
             return p;
@@ -73,24 +72,13 @@ namespace MetalGearSpriteMover
         }
 
         /// <summary>
-        /// Palette for Snake's post-hit damage flash. The ROM swaps his sprite colour table to
-        /// <c>SnakeAttrDamage</c> (data/playersprite.asm) while <c>DamageDelayTimer</c> is non-zero
-        /// (SetSnakeSprCol, Banks0123.asm:5489) — every sprite becomes colour <c>08h</c> with the
-        /// <c>0Fh</c> OR-overlap outline. Room-palette index 8 is <c>(255,0,0)</c> (verified via
-        /// RoomViewer <c>--palette</c>, identical across rooms) and the 0Fh overlap is black. We
-        /// reproduce it as a palette mapping Snake's body indices to red and the outline to black, so
-        /// a frame rendered with this palette IS the red flash variant — a baked equivalent of the
-        /// hardware per-sprite colour swap (a technique divergence with the same on-screen result).
+        /// The colours for Snake's post-hit flash: SnakeSprites.RenderAligned gives the sprites the colours of SnakeAttrDamage
+        /// (08h, 47h, 08h, 47h) and combines them itself; here is only the red that belongs to 8.
         /// </summary>
         public static Color[] DamageColors()
         {
             var p = SnakeColors();
-            var red = Color.FromRgb(255, 0, 0);     // room palette index 8 = SnakeAttrDamage colour 08h
-            p[7] = red;                             // body  -> red
-            p[10] = red;                            // face  -> red
-            p[12] = red;                            // legs  -> red
-            p[14] = red;                            // deep-water body -> red (the puddle flashes red too)
-            p[15] = Color.FromRgb(0, 0, 0);         // 0Fh overlap / holes -> black
+            p[8] = FromLevels(7, 0, 0);
             return p;
         }
     }

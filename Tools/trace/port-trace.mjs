@@ -34,7 +34,7 @@ export function autoSyncFrame(rom) {
 // Load the real game.js in a vm sandbox whose fetch() reads web/ from disk, so the REAL
 // loadAssets() runs: real collision, doors, actors, texts — nothing hand-wired.
 const fileCache = new Map();
-export async function loadPort({ random } = {}) {
+export async function loadPort({ random, screen } = {}) {        // screen: { canvas, make(w, h), image(file) -> { width, height, pixels() } }: then our game draws for real
   // A do-nothing 2D context: the trace never draws, but some setup paths touch pixel data.
   const ctx2d = new Proxy({ getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(0), width: w, height: h }),
                             measureText: () => ({ width: 0 }) },
@@ -46,7 +46,7 @@ export async function loadPort({ random } = {}) {
     Math: random ? Object.create(Math, { random: { value: random, writable: true } }) : Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, Promise, isNaN, parseInt, parseFloat,
     Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Float32Array, setTimeout, clearTimeout,
     requestAnimationFrame: () => 0,
-    document: { getElementById: () => el(), createElement: () => el(), addEventListener() {}, hidden: false, body: el() },
+    document: { getElementById: (id) => (screen && id === 'screen' ? screen.canvas : el()), createElement: (t) => (screen && t === 'canvas' ? screen.make() : el()), addEventListener() {}, hidden: false, body: el() },
     window: { addEventListener() {}, AudioContext: undefined, webkitAudioContext: undefined },
     location: { search: '', hash: '', href: '' },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -59,7 +59,9 @@ export async function loadPort({ random } = {}) {
       return { ok: true, status: 200, json: async () => JSON.parse(text), text: async () => text };
     }),
     Image: class { constructor() { this.width = 0; this.height = 0; }
-                   set src(s) { this._src = s; Promise.resolve().then(() => this.onload && this.onload()); } },
+                   set src(s) { this._src = s;
+                     const q = screen && screen.image(path.join(webDir, String(s).split('?')[0])); if (q) { this.width = q.width; this.height = q.height; this.pixels = q.pixels; }
+                     Promise.resolve().then(() => (screen && !q ? this.onerror : this.onload)?.()); } get src() { return this._src; } },
   };
   sandbox.globalThis = sandbox;
   const src = fs.readFileSync(path.join(webDir, 'game.js'), 'utf8').replace(/\bmain\(\);\s*$/, '\n');

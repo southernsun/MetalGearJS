@@ -1349,3 +1349,18 @@ Issue #169.
 | `SetMaxAmmount`, `SetMaxRations` | raise the limits only |
 | `AddCardToEquip3` | marks each card as taken |
 | `EndingLogic` | a closed text leads on in the same iteration; seven fade steps |
+
+# Batch 17 (2026-12-30): the pictures beside the original, saving explained (0.15.0)
+
+Issue #170.
+
+| Area | What the original does |
+| --- | --- |
+| `EraseDoorNorth` ... `EraseDoorElevator` | draw black lines over the door; nothing is drawn again before the next room |
+| sprite attributes | layers 0-3 Snake, 4-8 shots, 9 crosshair, 10-31 enemies; lower is in front |
+| `TextBoxPatch` | no sprites, CALL sign or countdown while a text is shown, except while Metal Gear explodes |
+| `BigExplosionLogic`, `BigExplSprCols` | Wait from 0Dh, from 8 and below: 16x16, 16x16, 32x32 white; red and yellow swapped |
+| `GuardWaterUp1` ... | the head pair twice, at Y - 10h / 0Fh |
+| `SnoringSymbolLogic` | the sign goes away in an alarm |
+| `SetVertScroll` | the lorry moves the whole page, status bar included |
+| typed letters | while paused they only fill the password buffer; LOAD also becomes the checkpoint |

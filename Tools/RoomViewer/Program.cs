@@ -92,7 +92,9 @@ internal static class Program
             for (int i = 0; i < psRows.Length; i++)
             {
                 var r = psRows[i];
-                var scene = psRenderer.BuildScene(r.room);
+                foreach (bool infrared in new[] { false, true })      // the second one is seen with the goggles
+                {
+                var scene = psRenderer.BuildScene(r.room, infrared ? data.Asm.Bytes("RoomPalette10") : null);
                 using var bmp = new System.Drawing.Bitmap(8, 16, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 foreach (var (tile, oy) in new[] { (r.upper, 0), (r.lower, 8) })
                 {
@@ -101,7 +103,8 @@ internal static class Program
                         for (int x = 0; x < 8; x++)
                             bmp.SetPixel(x, oy + y, scene.Palette[t.Get(x, y)]);
                 }
-                bmp.Save(Path.Combine(psOut, r.file), System.Drawing.Imaging.ImageFormat.Png);
+                bmp.Save(Path.Combine(psOut, infrared ? r.file.Replace(".png", ".goggles.png") : r.file), System.Drawing.Imaging.ImageFormat.Png);
+                }
                 psJson.Append("  \"").Append(r.room == 40 ? "roof" : "normal").Append("\": {\"img\":\"")
                       .Append(r.file).Append("\",\"w\":8,\"h\":16,\"offX\":-4,\"offY\":-8,\"tiles\":[")
                       .Append(r.upper).Append(',').Append(r.lower).Append("]}")
@@ -208,6 +211,10 @@ internal static class Program
             // Metal Gear's body + the bare background that replaces it (room 118).
             ExportTileBlock(rr, data, 118, "MetalGearTileMap", Path.Combine(outDir, "metalgear.png"));
             ExportTileBlock(rr, data, 118, "MetalGearTileMap2", Path.Combine(outDir, "metalgear-bg.png"));
+            // The same with the infrared goggles (ChkGogglesPal): they are tiles, so RoomPalette10 colours them too.
+            byte[] infrared = data.Asm.Bytes("RoomPalette10");
+            foreach (var (room, label, name) in new[] { (50, "HindDTileMap", "hindd"), (50, "HindDTileMap2", "hindd-wreck"), (118, "MetalGearTileMap", "metalgear"), (118, "MetalGearTileMap2", "metalgear-bg") })
+                ExportTileBlock(rr, data, room, label, Path.Combine(outDir, name + ".goggles.png"), infrared);
             ExportFlashMask(rr, data, 118, 0x60, 0x20, new[] { "MetalGearTileMap", "MetalGearTileMap2" }, Path.Combine(outDir, "metalgear-flash.png"));
             return;
         }
@@ -542,9 +549,9 @@ internal static class Program
             var scene = renderer.BuildScene(room);
             byte[] m = data.Asm.Bytes(label);
             int rows = m[0], cols = m[1];
-            if (type > 0)
+            string SolidIn(int inRoom)
             {
-                byte[] collBytes = data.Asm.Bytes(data.Asm.Symbols("IdxColisTiles")[data.GfxSetId(room)]);
+                byte[] collBytes = data.Asm.Bytes(data.Asm.Symbols("IdxColisTiles")[data.GfxSetId(inRoom)]);
                 var rowsOut = new List<string>();
                 for (int r = 0; r < rows; r++)
                 {
@@ -556,9 +563,10 @@ internal static class Program
                     }
                     rowsOut.Add("[" + string.Join(",", bits) + "]");
                 }
-                wallSolid[type] = "[" + string.Join(",", rowsOut) + "]";
+                return "[" + string.Join(",", rowsOut) + "]";
             }
-            System.Drawing.Bitmap Render_(Render.Palette pal)
+            if (type > 0) wallSolid[type] = SolidIn(room);
+            System.Drawing.Bitmap RenderIn(Render.RoomScene scene, Render.Palette pal)
             {
                 var bmp = new System.Drawing.Bitmap(cols * 8, rows * 8, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 for (int r = 0; r < rows; r++)
@@ -571,9 +579,23 @@ internal static class Program
                     }
                 return bmp;
             }
+            System.Drawing.Bitmap Render_(Render.Palette pal) => RenderIn(scene, pal);
             using (var bmp = Render_(scene.Palette))
                 bmp.Save(Path.Combine(outDir, file), System.Drawing.Imaging.ImageFormat.Png);
             if (type > 0) SaveVariants(type, file, data.PaletteId(room), Render_);
+            // DrawTileBlkTimp takes the tiles the ROOM has loaded: with another tile set the same numbers are another picture (54 and 172/200).
+            var byRoom = new List<string>();
+            if (type > 0)
+                for (int r = 0; r <= 250; r++)
+                {
+                    if (!data.RoomDefined(r) || data.GfxSetId(r) == data.GfxSetId(room) || !data.Doors(r).Any(d => d.Type == type)) continue;
+                    var other = renderer.BuildScene(r);
+                    string stem = Path.GetFileNameWithoutExtension(file) + ".r" + r;
+                    using (var bmp = RenderIn(other, other.Palette)) bmp.Save(Path.Combine(outDir, stem + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    using (var bmp = RenderIn(other, PaletteWith(data.Asm.Bytes("RoomPalette10")))) bmp.Save(Path.Combine(outDir, stem + ".goggles.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    byRoom.Add($"\"{r}\":{{\"img\":\"{stem}.png\",\"gogglesImg\":\"{stem}.goggles.png\",\"solid\":{SolidIn(r)}}}");
+                }
+            if (byRoom.Count > 0) variantJson[type] += ",\"byRoom\":{" + string.Join(",", byRoom) + "}";
         }
         if (data.RoomDefined(165))
         {
@@ -1021,12 +1043,18 @@ internal static class Program
     /// </summary>
     private static void ExportPitfall(Render.RoomRenderer renderer, GameData data, string outDir)
     {
-        var palette = renderer.BuildScene(0).Palette;
+        // One picture per room palette (colours 5 and 9 are the room's), below each other, and the last one for the goggles.
+        int[] pitRooms = { 76, 93, 109, 113, 123, 124, 166, 189, 190, 193, 201, 205, 220, 221 };
+        var palIds = pitRooms.Select(data.PaletteId).Distinct().ToList();
+        var palettes = palIds.Select(id => renderer.BuildScene(pitRooms.First(r => data.PaletteId(r) == id)).Palette).ToList();
+        palettes.Add(renderer.BuildScene(0, data.Asm.Bytes("RoomPalette10")).Palette);
         byte[] gfx = data.Gfx("GfxPitfall");
         byte[] map = data.Asm.Bytes("PitfallTileMap");
         byte[] cols = data.Asm.Bytes("ColorsPitfall");
-        using var bmp = new System.Drawing.Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        int cx = 0, cy = 0;
+        using var bmp = new System.Drawing.Bitmap(64, 64 * palettes.Count, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        for (int row = 0; row < palettes.Count; row++) {
+        var palette = palettes[row];
+        int cx = 0, cy = 64 * row;
         foreach (byte b in map)
         {
             if (b == 0xFF) break;
@@ -1050,17 +1078,19 @@ internal static class Program
             }
             cx += 8;
         }
+        }
         bmp.Save(Path.Combine(outDir, "pitfall.png"), System.Drawing.Imaging.ImageFormat.Png);
-        Console.WriteLine("Pitfall: wrote pitfall.png (64x64)");
+        File.WriteAllText(Path.Combine(outDir, "pitfall.json"), "{\"rooms\":{" + string.Join(",", pitRooms.Select(r => $"\"{r}\":{palIds.IndexOf(data.PaletteId(r))}")) + $"}},\"goggles\":{palIds.Count}}}\n");
+        Console.WriteLine($"Pitfall: wrote pitfall.png (64x{bmp.Height}) + pitfall.json");
     }
 
     /// <summary>
     /// Render a DrawTilesBlock-style tile map (header: rows, cols; then row-major tile
     /// numbers from the given room's TILESET) to a PNG â€” e.g. the Hind D body/wreck.
     /// </summary>
-    private static void ExportTileBlock(Render.RoomRenderer renderer, GameData data, int room, string label, string outPath)
+    private static void ExportTileBlock(Render.RoomRenderer renderer, GameData data, int room, string label, string outPath, byte[]? extraPalBlock = null)
     {
-        var scene = renderer.BuildScene(room);
+        var scene = renderer.BuildScene(room, extraPalBlock);
         byte[] m = data.Asm.Bytes(label);
         int rows = m[0], cols = m[1];
         var buffer = new int[cols * 8 * rows * 8];

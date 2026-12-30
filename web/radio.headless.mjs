@@ -72,7 +72,7 @@ const test = `
 
   // --- pacing gate: the call system advances only on ROM iterations (every other 60Hz tick;
   //     TickInProgress skip, Banks0123.asm:456-463) ---
-  function iter() { tickCounter = 2; chkIncomingCall(); }   // one ROM iteration
+  function iter(t = 1) { tickCounter = t * 2; chkIncomingCall(); }   // one ROM iteration
   tickCounter = 1; const tOdd = incomingCallTimer; chkIncomingCall();
   __check('odd 60Hz ticks do not advance the call (ROM iteration = 2 ticks)',
     incomingCallTimer === tOdd && radioCallFlag === 0, 't='+incomingCallTimer);
@@ -87,9 +87,9 @@ const test = `
 
   // --- ring SFX cadence (DrawCallTimer timing): fires when callTickCounter % 16 == 0 ---
   rings = 0;
-  callTickCounter = 15; iter();                      // increments to 16 -> on the beat
+  iter(16);                                           // increments to 16 -> on the beat
   __check('ring SFX fires on an iteration % 16 == 0', rings === 1, 'rings='+rings);
-  callTickCounter = 3; iter(); iter();
+  iter(3); iter(4);
   __check('no ring SFX off the 16-iteration beat', rings === 1, 'rings='+rings);
 
   // --- menus pause the cycle (PlayModeLogic never runs in GameMode 2/3) ---
@@ -112,7 +112,7 @@ const test = `
   __check('ringing again after re-entry', radioCallFlag === 1);
   stops = 0; setRoom(7);
   __check('leaving mid-ring stops the ring SFX and the call', stops === 1 && radioCallFlag === 2, 'stops='+stops);
-  rings = 0; callTickCounter = 15; iter();
+  rings = 0; iter(16);
   __check('no ring after the call is gone', rings === 0, 'rings='+rings);
 
   // --- CALL sign blink (DrawCallTimer / drawCallSign) ---

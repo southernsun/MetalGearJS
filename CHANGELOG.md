@@ -19,6 +19,11 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.19.3 — 2026-12-30
+
+### Changed
+- The text "Saving and loading" is gone from the page: the window behind `[` explains itself.
+
 ## 0.19.2 — 2026-12-30
 
 ### Fixed

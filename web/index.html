@@ -52,9 +52,6 @@
   @keyframes mgblink{ 0%,52%{opacity:1} 53%,100%{opacity:.18} }
   #gate.hidden{display:none}
   .help{font-size:12px;color:var(--dim);max-width:520px;text-align:center;line-height:1.6}
-  #save-help summary{cursor:pointer;color:var(--ink)}
-  #save-help summary:hover{color:var(--accent)}
-  #save-help p{margin:6px 0}
   kbd{background:#13201360;border:1px solid #1c2a1c;border-radius:4px;padding:1px 6px;color:var(--ink);font-family:Consolas,monospace}
   #err{color:#ff6b6b;font-size:12px;max-width:560px;text-align:center;white-space:pre-wrap}
   #pause{background:#13201360;border:1px solid #1c2a1c;border-radius:6px;padding:5px 14px;color:var(--ink);
@@ -170,15 +167,6 @@
     &nbsp;·&nbsp; Save / load <kbd>[</kbd>
     &nbsp;·&nbsp; Bug report <kbd>B</kbd> (clip the last ~20s, add a note, file a GitHub issue)
   </div>
-  <details class="help" id="save-help">
-    <summary>Saving and loading</summary>
-    <p>Press <kbd>[</kbd> or click <b>Saved games</b> below. The game stops and you choose: <b>Save game</b>, <b>Load game</b> or <b>Continue</b>. On many keyboards <kbd>[</kbd> is the key to the right of <kbd>P</kbd>.</p>
-    <p><b>Save:</b> give it a name and press <kbd>Enter</kbd>. You can keep as many games as you like. <b>Replace</b> saves over an older one.</p>
-    <p><b>Load:</b> choose a game. This works at any moment, also on the title screen. What you did since your last save is lost.</p>
-    <p>You can save as soon as you can move Snake, so not in a menu, on the radio or during a text, and not in elevators, on the escape ladders or during the parachute jump.</p>
-    <p><b>Last checkpoint</b> is saved by the game itself, and is still there after you close the page. On the GAME OVER screen <kbd>C</kbd> continues from it.</p>
-    <p>Everything is kept in this browser on this computer, so it is gone if you clear the site's data.</p>
-  </details>
   <div class="row">
     <button id="pause">⏸ Pause</button>
     <button id="saves-open" type="button">Saved games</button>
@@ -190,7 +178,7 @@
   </a>
   <div id="version" title="Running build — quote this in bug reports">&nbsp;</div>
   </div><!-- #frame -->
-  <script src="sound.js?v=0.19.2"></script>
-  <script src="game.js?v=0.19.2"></script>
+  <script src="sound.js?v=0.19.3"></script>
+  <script src="game.js?v=0.19.3"></script>
 </body>
 </html>

@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.16.0';
+const APP_VERSION = '0.17.0';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -252,8 +252,7 @@ const BULLET_DAMAGE = actorTouchDmg(ID_GUARD_BULLET); // ActorTouchDamage[ID_GUA
 const INVULN_TICKS  = 0x20;           // DamageDelayTimer: i-frames after any enemy hit (32 ROM iterations)
 const SNAKE_MAX_LIFE = 0x18;          // InitPlayerVars starting life (24); MaxLife also 24 this slice
 const DEAD_TICKS = 0x80;              // DeadTimer: dead-state countdown before the GAME OVER screen (128 @ 60Hz)
-const GAME_OVER_TICKS = 0x100;       // GS_GameOver F5 window — the ROM waits for the game-over music to
-                                     //   finish (SoundWorkArea+2); no equivalent signal here, so a fixed span — registered divergence, #35
+const GAME_OVER_TICKS = 0x100;       // GS_GameOver without sound data; with it the end of the music decides (SoundWorkArea+2)
 
 // ---- Player handgun shots (ChkHandGunShot + ShootDirSpeeds + BulletLogic) -------------------
 // Literal ROM values: shot speed ±6 px/frame along the facing axis (ShootDirSpeeds), a range timer
@@ -325,7 +324,7 @@ if (pauseBtn) pauseBtn.addEventListener('click', () => { togglePause(); pauseBtn
 // ---- Assets ----------------------------------------------------------------
 // `assets.room` / `assets.collision` always point at the *active* room; the room
 // manager swaps them. All rooms are preloaded into `rooms` so cuts are instant.
-const assets = { room: null, sheet: null, atlas: null, collision: null, punchBuf: null, doorBuf: null };
+const assets = { room: null, sheet: null, atlas: null, collision: null };
 const rooms = new Map();      // room number -> { img, collision }
 let connections = {};         // room number (string) -> { up, down, left, right }
 let manifest = { rooms: [], start: 0 };
@@ -352,8 +351,6 @@ const recolouredSheets = new Map();   // sheet -> (palette key -> recoloured can
 let guardAtlas = null;        // guard atlas (frameWidth/Height, anchor, frames)
 let alertIcon = null;         // decoded "!" alert icon image
 let alertIconRed = null;      // decoded red "!" for a red alert (GuardSetAlarm red sign)
-let alertSource = null;       // currently-playing alert music node (so it can be stopped)
-let alertPlaying = false;     // latch so the alert sound isn't retriggered each frame
 let audioCtx = null;
 let audioBus = null;          // master mix node -> speakers AND the bug-report capture tap
 let captureDest = null;       // MediaStreamAudioDestinationNode feeding the bug recorder's audio
@@ -375,7 +372,6 @@ let callRooms = new Set();    // rooms whose RoomsMusic byte has bit 3 = incomin
 let radioCallFlag = 2;        // RadioCallFlag: 0=pending, 1=incoming call (ringing), 2=stopped
 let incomingCallTimer = 0;    // IncomingCallTimer (pending delay, then the ring countdown)
 let callTickCounter = 0;      // the call system's TickCounter, in ROM ITERATIONS (see chkIncomingCall)
-let callRingSrc = null;       // the playing ring SFX source — tracked so SetAreaMusic6 can cut it
 // ---- Radio / transceiver state (RadioLogic, GameMode 4 — Banks0123.asm:10675) ---------------
 let radioState = 1;           // EquipRadioStatus: 1=idle, 2=signal up, 3=reply, 4=signal off
 let radioFreq = 0x85;         // RadioFreq (BCD byte, shown as "120."+digits) — the game starts
@@ -394,7 +390,6 @@ let radioDirTrigger = null;   // latched left/right press for the next radio ite
 let missileDirTrigger = null; // ControlsTrigger edge steering the remote missile (ControlMissile)
 let ladderDirTrigger = null;  // ControlsTrigger edge for ChkStartClimb / ChkExitLadders (#52)
 let radioUpTrigger = false;   // latched UP press (SEND)
-let radioNoiseSrc = null;     // looping radio-noise ambience (SFX 0x50; muted by 0x5C)
 let radioBgImg = null, snakePortraitImg = null, freqDigitsImg = null, ledOnImg = null,
     ledHalfImg = null;
 let snakeTalkImgs = [];       // SnakePicture0/1/2 talking-portrait frames
@@ -410,7 +405,6 @@ let elevatorImg = null, elevatorMeta = null;   // the composed SprElevator cabin
 // ---- Laser beams + cameras (laserconfig.asm / camera.asm / lasershot.asm) -------------------
 let lasersData = null;        // lasers.json: room -> beams [{on,y,x,len,axis}] + seq (room 72)
 let camerasData = null;       // cameras.json: room -> [{y,x,dir,laser,path}]
-let musicLoops = null;        // music-loops.json: trackKey -> {start,end} seconds (issue #16)
 let cameraImg = null;         // camera.png: 4 facings x 2 rows (normal blue / flash red)
 let targetImg = null;         // target.png: the binocular reticle (SprTarget, exported 32x32 white)
 let targetMeta = null;        // target.json: {width,height,originX,originY} from BinocularSprAtt
@@ -551,7 +545,8 @@ async function loadAssets() {
   elevatorsData = await loadJSON('assets/elevatorrooms.json').catch(() => null);
   lasersData = await loadJSON('assets/lasers.json').catch(() => null);    // LasersRoom24/25/72
   camerasData = await loadJSON('assets/cameras.json').catch(() => null);  // RoomsWithCamera + paths
-  musicLoops = await loadJSON('assets/music-loops.json').catch(() => null);  // per-track loop points
+  soundData = await loadJSON('assets/sound-data.json').then(MGSound.parse).catch((e) => { console.warn('No sound:', e); return null; });
+  if (soundData) soundDriver = new MGSound.Driver(soundData, () => {});
   cameraImg = await loadImage('assets/camera.png').catch(() => null);     // SprCamera 4 dirs x 2 colours
   [targetImg, targetMeta] = await Promise.all([
     loadImage('assets/target.png').catch(() => null),                     // SprTarget binocular reticle
@@ -629,7 +624,7 @@ async function loadAssets() {
 let previousRoom = -1;        // PreviousRoom (some init logic keys on where Snake came from)
 let enterDir = 0;             // NextRoomDirect (1=Up/from-south 2=Down 3=Left 4=Right) on edge crossings
 let roomEntryInitPending = false;   // see flushRoomEntryInit (LocatePlayerEntry -> SetupEnemyRoom order)
-function setRoom(n) {
+function setRoom(n, quiet) {
   alertSign = null; roomLoadTicks = 0;               // SetupEnemyRoom: AlertIconTimer = 0
   const r = rooms.get(n);
   if (!r) { console.warn('Room not loaded:', n); return; }
@@ -641,7 +636,7 @@ function setRoom(n) {
   // below replaces `dogs` with the new room's.
   numBasementDogs = dogs.reduce((c, d) => c + (d.basement && d.life > 0 ? 1 : 0), 0);
   currentRoom = n;
-  areaAlarm(n);
+  if (soundOn && !quiet) { areaAlarm(n); setAreaMusic(); }      // NextRoomLogic: SetAreaMusic2
   chkAlarmEnd();                                    // SetupEnemyRoom begins with it, before it clears EnemyList
   if (gameState === 'play') chkSaveGameStatus(n);   // ChkSaveGameStatus: arm a checkpoint on the pair
   if (n === 111) switchOffMsx = true;               // ChkSwitchMsxOff: room 111 arms Big Boss's MSX order
@@ -688,7 +683,6 @@ function setRoom(n) {
   roomEntryInitPending = true;
   targetSprite = false;     // InitRoom2 frees the shots' sprites
   playerShots.length = 0; shotStatus.fill(0);   // room change clears any in-flight player shots
-  updateAreaMusic();        // SetAreaMusic6: the RoomsMusic nibble picks the track
 
   // SetAreaMusic6 (Banks0123.asm:1609-1612): entering a room first cuts a playing ring SFX.
   // Then ChkRadioCalls (Banks0123.asm:1689): RadioCallFlag defaults to 2 (stopped); a room whose
@@ -697,9 +691,7 @@ function setRoom(n) {
   // gates — Schneider's frequency once he's captured, Jennifer below Class 3 / her brother dead,
   // the antenna for MapZone >= 5 — depend on systems outside this slice; every exported room
   // passes them, so they are not invented here.
-  stopCallRing();
-  if (callRooms.has(n) && incomingCallPossible(n)) { incomingCallTimer = 32; radioCallFlag = 0; }
-  else radioCallFlag = 2;
+  chkRadioCalls(n);
 
   // UpdateRadio (Banks0123.asm:2379): load the room's radio callers (radiocalls.json =
   // idxRoomRadio flattened); an auto-tune entry sets the frequency on entry (UpdateRadio3).
@@ -711,16 +703,14 @@ function setRoom(n) {
 // after a boss: quiet areas switch the alarm OFF (C = 0), whoever carries the transmitter gets it switched ON everywhere else.
 const alarmFreeRoom = (n) => mapZoneFor(n) === 4 || mapZoneFor(n) >= 8 || NO_ALERT_ROOMS.has(n) || (n >= 64 && n < 69) || n >= 0xF0;
 function areaAlarm(n) {
-  if (alarmFreeRoom(n)) { if (alertMode) stopAlarm(); alertRespawnTimer = 0x1E; return; }
+  if (alarmFreeRoom(n)) { alertMode = false; alertRespawnTimer = 0x1E; return; }
   if (!transmiTaken) return;
-  const on = alertMode;
   alertMode = true; alertRespawnTimer = 0x1E;
-  if (!on) playAlert();
 }
 // SetAreaMusic (:1548): beating a boss, the Arnolds, Coward Duck or the four guards of room 150 ends the alarm.
 function areaAlarmReset() {
-  if (alertMode) stopAlarm();
-  if (!binocPeeking) areaAlarm(currentRoom);
+  if (binocPeeking) return;
+  alertMode = false; areaAlarm(currentRoom); setAreaMusic();      // only AlertMode: the reinforcements still to come stay as they are
 }
 
 // ---- EnemyList: 16 places, 22 sprites -------------------------------------------------------
@@ -1084,15 +1074,15 @@ function deleteSave(id) { return storeSaves(savedGames().filter((e) => e.id !== 
 function loadGame(id) {                         // from anywhere: in a game, on the title, in a demo, on GAME OVER
   const e = savedGames().find((x) => x.id === id);
   if (!e) return false;
-  demoActive = false; demoMusic = false; demoTutorialCnt = 0;
+  demoActive = false; demoTutorialCnt = 0;
   held.clear(); fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null;
-  if (bossMusicSrc) { try { bossMusicSrc.stop(); } catch (x) {} bossMusicSrc = null; }
-  stopRadioNoise(); stopAlert(); stopAreaMusic();
+  if (soundPlaying(4)) restoreMusic();
+  soundOn = true;
   if (freshGame) clearGameVars();               // nothing of the running game stays
   restoreProgress(e.s);
   stopWalkAnim();
   checkpointSnapshot = e.s; pendingCheckpoint = false;     // the tape fills GameProgressBuffer: a continue goes back to it
-  startAreaMusic();
+  areaMusic = 0; setAreaMusic();                // InitGame4
   if (gate) gate.classList.add('hidden');
   return true;
 }
@@ -1146,7 +1136,7 @@ function renderSaves(msg, bad) {
       b.addEventListener('click', () => { if (asked) act(); else { asked = true; b.textContent = sure; b.classList.add('sure'); } });
       btns.append(b);
     };
-    button('Load', '', () => { if (loadGame(e.id)) { closeSaves(true); unlockAudio().then(startAreaMusic); } else renderSaves('This game could not be loaded.', true); });
+    button('Load', '', () => { if (loadGame(e.id)) { closeSaves(true); unlockAudio(); } else renderSaves('This game could not be loaded.', true); });
     if (ok && !e.auto) button('Save here', 'Replace it?', () => savesDone(saveGame('', e.id), `Saved in "${e.name}".`));
     button('Delete', 'Delete it?', () => savesDone(deleteSave(e.id), `"${e.name}" is deleted.`));
     txt.append(nm, inf, btns); row.append(pic, txt); list.append(row);
@@ -1223,7 +1213,7 @@ function spawnItem(id, x, y) {
   spawnedItemLatch = true;
   if (roomItems[0]) return;                              // slot 0 busy: latch spent, nothing spawns
   roomItems[0] = { id, y, x };
-  playSpawn();                                           // SFX 0x25 "spawn item"
+  soundChk(SND.spawn);                                           // SFX 0x25 "spawn item"
 }
 
 // ---- Rank progression (Banks0123.asm: IncRescued :9634 / IncClassLv :9643 / UpdateLevels
@@ -1248,7 +1238,7 @@ function incRescued() {
 function incClassLv() {
   if (snake.class >= 3) return;
   snake.class++;
-  playBuf(assets.rankUpBuf);
+  soundChk(SND.rankUp);
   updateLevels(true);
 }
 // UpdateLevels: MaxLife 24/32/40/48 per Class; rank-up REFILLS life, a downgrade only clamps
@@ -1265,7 +1255,7 @@ function downgradeRank() {
   rescuedCnt = 0;
   if (snake.class === 0) return;
   snake.class--;
-  playBuf(assets.rankDownBuf);
+  soundChk(SND.rankDown);
   updateLevels(false);
 }
 
@@ -1388,7 +1378,7 @@ function updateTextBox() {
     const ch = textCharAt(t, t.shown++);
     // TW_PrintChar6 (:8035-8043): the print SFX is suppressed during the ending staff roll
     // (`ld a,(EndingStatus) / cp 10 / call nz`). Spaces are always silent. (#82)
-    if (ch !== ' ' && endingStatus !== 10) playBuf(assets.textBuf);   // SFX 0x23
+    if (ch !== ' ' && endingStatus !== 8) sound(SND.text);   // SFX 0x23
     const it = tickCounter & 0x1C; t.talk = it === 0 ? 1 : (it & 4) ? 2 : 0;       // DrawSnakeFrame, with every character
     return;
   }
@@ -1509,7 +1499,6 @@ function shooterAlarm(n) {
   if (![88, 90, 91].includes(n) || !actorsData || !actorsData[n] || !actorsData[n].guards.some((g) => g.shooter)) return;
   if (!alertMode) {
     alertMode = true; redAlertFlag = devForceRed || redAlertBit(n); redAlertMusic = devForceRed; roomAlert = n;
-    if (gameState !== 'binoculars') playAlert();
   }
   alertRespawnTimer = 0x80; numRespawnGuards = 0x0A;          // InitShooter's 0x0A80, also when the alarm was on already
 }
@@ -1520,7 +1509,7 @@ function pitfallTick() {
   }
   for (const p of pitfalls) {
     if (!here(p)) continue;
-    if (p.state === 'closed') { if (p.touched) { p.state = 'opening'; playBuf(assets.pitfallBuf); } }    // SFX 7 "Pitfall opens"
+    if (p.state === 'closed') { if (p.touched) { p.state = 'opening'; soundChk(SND.pitfall); } }    // SFX 7 "Pitfall opens"
     else if (p.state === 'opening' && (p.size += 2) >= 0x40) { p.size = 0x40; p.state = 'open'; }
   }
 }
@@ -1594,7 +1583,7 @@ function scorpionTick() {
     const s = scorpions[i];
     if (!here(s)) continue;
     if (s.life <= 0) {                               // KillActor on the logic tick
-      playBuf(assets.guardDeadBuf);
+      sound(SND.guardDead);
       scorpions.splice(i, 1);
       continue;
     }
@@ -1662,7 +1651,7 @@ function mineTick() {
     const m = mines[i];
     if (!here(m)) continue;
     if (m.exploding > 0) { if (--m.exploding <= 0) mines.splice(i, 1); continue; }
-    if (m.life === 0) { m.exploding = 0x10; playBuf(assets.guardDeadBuf); }   // touched (ChkTouchEnemy2: LIFE = 0): KillActor, SFX 0x16
+    if (m.life === 0) { m.exploding = 0x10; sound(SND.guardDead); }   // touched (ChkTouchEnemy2: LIFE = 0): KillActor, SFX 0x16
   }
 }
 // ExplosionAnim: the small explosion, frames at ANIM_CNT 0, 5 and 10
@@ -1695,7 +1684,7 @@ let desertSecurity = null, desertGuardTextShown = false;
 function buildDesertSecurity(n) {
   // InitDesertSecurity: an unconditional StopAlert on entering room 69 (clears the alert so the
   // uniform/"Come in" flow can run), then dismiss if Snake arrived from building 2 (room 73). (#97)
-  if (n === 69) areaAlarmReset();                          // StopAlert ends in SetAreaMusic2: the transmitter starts it again
+  if (n === 69) stopAlarm();                          // StopAlert ends in SetAreaMusic2: the transmitter starts it again
   desertSecurity = (n === 69 && previousRoom !== 73) ? { status: 0, timer: 0x10, doorStep: 0 } : null;
 }
 function desertSecurityTick() {
@@ -1821,7 +1810,7 @@ function elevReliefTick() {
     if (!g || g.remove || !here(g)) continue;
     if (g.stunnedCnt > 0) { g.stunnedCnt--; stunnedBounce(g); continue; }
     g.anim = (g.anim + 1) & 0xff;
-    if (g.life <= 0) { g.remove = true; playBuf(assets.guardDeadBuf); }   // RunEnemyLogic -> KillActor
+    if (g.life <= 0) { g.remove = true; sound(SND.guardDead); }   // RunEnemyLogic -> KillActor
     else if (g.punched) { if (chkKillPunching(g)) g.remove = true; else { endStep(g); if (leftRoom(g)) g.remove = true; } }
     else elevGuardLogic(g);
   }
@@ -1924,8 +1913,8 @@ function barrelTick() {
     // -> X = 199, speed -80h, Direction = DIR_DOWN; left wall: X < 56 -> X = 57, speed +80h,
     // Direction = DIR_LEFT. (The ROM re-uses DIR_DOWN/DIR_LEFT as "moving left"/"moving right"
     // markers here — they are never a real facing for this actor.) SFX 0x1D on either.
-    if (b.x >= 200) { b.x = 199 + b.x % 1; b.vx = -0.5; b.dir = ROM_DIR_DOWN; playBuf(assets.barrelHitBuf); }
-    else if (b.x < 56) { b.x = 57 + b.x % 1; b.vx = 0.5; b.dir = ROM_DIR_LEFT; playBuf(assets.barrelHitBuf); }
+    if (b.x >= 200) { b.x = 199 + b.x % 1; b.vx = -0.5; b.dir = ROM_DIR_DOWN; soundChk(SND.barrelHit); }
+    else if (b.x < 56) { b.x = 57 + b.x % 1; b.vx = 0.5; b.dir = ROM_DIR_LEFT; soundChk(SND.barrelHit); }
     // RB_IncrementSpeed (rollingbarrels.asm:64-73): `ld a,(Direction); rra` — carry = bit 0 — picks
     // +8 (accelerate right) or -8 (accelerate left), in 8.8 fixed point.
     // ROM QUIRK, reproduced deliberately: InitRollingBarrel never sets Direction, and SetupEnemyRoom
@@ -2001,7 +1990,7 @@ function chkElectricFloor() {
   const tileAt = (x) => c.tiles[((snake.y >> 3) * c.width) + (x >> 3)];   // GetTilePlayer row
   const l = tileAt(snake.x - 4), r = tileAt(snake.x + 4);
   if (l === pair[0] || l === pair[1] || r === pair[0] || r === pair[1]) {
-    playBuf(assets.electricBuf);                   // SFX 0x18
+    sound(SND.electric);                   // SFX 0x18
     snake.invulnTimer = 8;                         // DamageDelayTimer = 8
     snake.life = Math.max(0, snake.life - 2);      // DecrementLife_2
     if (snake.life === 0) enterDead();
@@ -2192,10 +2181,9 @@ function startFall(jumpId) {
     snake.state = 'idle'; snake.entryPose = pose;  // AnimatePlayer turns him in his first iteration here
   } else {                                         // FreeFall: lands dead in the yard
     const room = PARACHUTE_LANDING[jumpId] || 10;
-    changeRoom(room);
+    changeRoom(room, true);                        // NextRoomLogic leaves the music alone when he is dead
     [snake.x, snake.y] = LANDING_XY[room];         // SetLandingPos2
-    snake.invulnTimer = 0;
-    damage(0xFF);
+    snake.life = 0; enterDead();                   // DecrementLife_B: no sound of a hit
   }
 }
 // ParachuteLogic (Banks0123.asm:8564): fall 1px/iteration, swaying ±1 with TickCounter
@@ -2225,7 +2213,7 @@ function chkRoofAirFlow() {
   if (snake.x < 0x48 || snake.x >= 0xC0) return false;
   if (held.has('dir:down')) return true;           // InAirFlow: he holds his place and can still go left or right
   snake.controlMod = CONTROL_AIRFLOW;
-  playBuf(assets.airflowBuf);                      // SFX "Pushed back by roof air"
+  soundChk(SND.airflow);                      // SFX "Pushed back by roof air"
   return true;
 }
 function airFlowControl() {                        // his legs stay as they were: nothing animates him
@@ -2283,7 +2271,7 @@ function jetpackTick() {
       continue;
     }
     if (j.life <= 0) {
-      j.dying = 0; playBuf(assets.guardDeadBuf);
+      j.dying = 0; sound(SND.guardDead);
       // NumSprites is 4 until he flies, for the shadow stays where it is; so its two sprites are never given back.
       if (j.mode !== 'fly') { extraActors.push({ nspr: 2, gone: true, alive: () => false }); j.nspr = 4; }
       if (numRespawnGuards > 0) numRespawnGuards--;      // KillActor -> DecRespawnGuards: ids 14h, 15h and 16h all count
@@ -2296,7 +2284,7 @@ function jetpackTick() {
         if (!j.started) { j.started = true; if (!alertMode) raiseAlarm(currentRoom, false, 0x5A); }
         if (j.y < 0x86) j.y += 2;                  // MoveActor, until he stands at the switch
         else {
-          playBuf(assets.clickBuf);                // SFX 0x15
+          soundChk(SND.click);                // SFX 0x15
           startPowerSwitch(0x44, 0x70); powerSwitchAnim = 1;            // the floor goes LIVE
           j.dir = dirToPlayer(j).far;
           j.mode = 'takeoff'; j.wait = 0x20;
@@ -2448,7 +2436,7 @@ function basementDogMove(d) {
   } else {                                                                  // DogBaseChase
     dogChgDir(d);
     if (--d.wait <= 0) {
-      playBuf(assets.barkBuf);                                              // SFX 3
+      soundChk(SND.bark);                                              // SFX 3
       d.wait = 0x18;
       if (d.dir <= 2) dogRunVert(d); else dogRunHoriz(d);
     }
@@ -2460,7 +2448,7 @@ function dogTick() {
   for (let i = dogs.length - 1; i >= 0; i--) {
     const d = dogs[i];
     if (!here(d)) continue;
-    if (d.life <= 0) { playBuf(assets.guardDeadBuf); dogs.splice(i, 1); continue; }
+    if (d.life <= 0) { sound(SND.guardDead); dogs.splice(i, 1); continue; }
     d.anim = (d.anim + 1) & 0xff;
     if (d.basement) basementDogMove(d);
     else if (d.status === 0) {                     // DogSleep
@@ -2471,7 +2459,7 @@ function dogTick() {
         else { d.status = 0; d.wait = d.sleep; }
       }
     } else if (dogBlocked(d, d.dir, 8, PROBES_SHAPE1)) dogAim(d);             // DogMove: charge...
-    else if (--d.wait <= 0) { playBuf(assets.barkBuf); dogAim(d); }           // ...and aim again, with a bark (SFX 3)
+    else if (--d.wait <= 0) { soundChk(SND.bark); dogAim(d); }           // ...and aim again, with a bark (SFX 3)
     d.x += d.vx; d.y += d.vy;                      // MoveActor
     if (leftRoom(d)) dogs.splice(i, 1);            // a bite (ChkTouchEnemies) raises no alarm
   }
@@ -2523,17 +2511,17 @@ function buildDuck(n) {
   if (!a || !a.duck || card8Taken()) { duck = null; return; }
   duck = { x: a.duck.x, y: a.duck.y, homeX: a.duck.x, status: 0, timer: 3,
            vx: 0, anim: 0, frame: 0, life: 0x14, ...shotBoxes(ID_COWARD_DUCK) };
-  startBossMusic();                                // SetBossMusic
+  setBossMusic();                                // SetBossMusic
 }
 function duckTick() {
   if ((tickCounter & 1) !== 0 || !duck || !here(duck)) return;
   const d = duck;
   if (d.life <= 0) {                               // DismissActor4: the CARD8 drop
-    playBuf(assets.guardDeadBuf);
+    sound(SND.guardDead);
     roomItems[0] = { id: 0x1D, x: 0x38, y: 0x70 }; // CARD8 pickup
-    playBuf(assets.spawnBuf);
+    soundChk(SND.spawn);
     duck = null;
-    stopBossMusic(); areaAlarmReset();
+    areaAlarmReset();
     return;
   }
   d.anim = (d.anim + 1) & 0xff;
@@ -2559,9 +2547,8 @@ function duckLogic(d) {
         const b = { sx: d.x, sy: d.y - 0x10, x: d.x, y: d.y - 0x10, angY: 64, dAngY: -2, angX: 64, dAngX: -4,
           ccw: d.x < 0x80, short: (rndByte() & 1) !== 0, counter: d.x < 0x80 ? 2 : 0, anim: 0 };
         if (!takeSlot(b, ID_BOOMERANG)) return;
-        boomerangs.push(b);
+        boomerangs.push(b); soundChk(SND.boomerang);
       }
-      playBuf(assets.boomerangBuf);                // SFX 6
       return;
     case 3:                                        // CD_ChoseLRCenter
       if (--d.timer > 0) return;
@@ -2655,13 +2642,13 @@ function buildMidBosses(n) {
                      // InitTank (tank.asm:7-25): MovingTime 0x9A, Status 0 (TankMove), speed +0.5 down.
                      moveTime: 0x9A, tankStatus: 0, tankStatusCopy: 0, stopTime: 0, dmgTable: TANK_DMG,
                      ...shotBoxes(ID_TANK) });
-    startBossMusic();
+    setBossMusic();
   } else if (n === 71 && !dozerKO) {
     // ActorsRoom071: (0x70, 0x20), the 48x48 blade block centered on the actor.
     midBosses.push({ kind: 'dozer', x: 0x70, y: 0x20, vy: 0x60 / 256, life: 0x28, anim: 0,
                      phase: 0, timer: 0x30, dmgTable: DOZER_DMG,
                      ...shotBoxes(ID_BULLDOZER) });
-    startBossMusic();
+    setBossMusic();
   } else if (n === 71) {
     areaAlarmReset();       // InitBulldozer -> DismissActor9 -> SetBulldozerKO -> SetAreaMusic: his empty room ends the alarm
   } else if (n === 83 && !itemsTaken.has(SELECTED_CARD1 + 6 + 8)) {        // InitArnold: Card7Taken is card 7's byte in ItemsTaken
@@ -2685,7 +2672,7 @@ function buildMidBosses(n) {
       return { x: 0x70, y: 0x20, a0, anim: a0, hidden: true, life: 0xFF, kind: 'flame', dmgTable: null,
                ...shotBoxes(ID_FLAME) };
     });
-    startBossMusic();
+    setBossMusic();
   }
 }
 // SetArnoldRndWait (arnold.asm:266): r = (R xor ANIM_CNT) >> 3, wait = r + r/2 + 1 = 1..47 iterations.
@@ -2707,7 +2694,7 @@ function midBossTick() {
       if (s.timer > 1) { s.x += s.vx; s.y += 6; }           // MoveActor; it stands still from the moment it bursts
       if (leftRoom(s)) { tankShells.splice(i, 1); continue; }
       if (--s.timer <= 0) {                                 // flying time elapsed
-        playBuf(assets.explosionBuf);                       // SFX 0x1A
+        soundChk(SND.explosion);                       // SFX 0x1A
         // The actor TRANSFORMS into ID_BIG_EXPLOSION (Timer 0x12, Moving 0) rather than being
         // removed — a lingering hitbox at the landing point.
         s.explode = 0x12; s.timer = null;
@@ -2730,7 +2717,7 @@ function midBossTick() {
       b.drawnY = Math.floor(b.y);                            // his sprites follow an iteration later
       if (Math.abs(snake.x - b.x) < 5 && b.cannon === 1) {     // cannon column: PlayerX-X+4 < 9 unsigned = ±4 (#102)
         const s = { x: b.x, y: b.y + 4 };
-        if (takeSlot(s, ID_TANK_SHELL_BOSS)) { tankShells.push(s); playBuf(assets.rocketBuf); }                          // shell shot
+        if (takeSlot(s, ID_TANK_SHELL_BOSS)) { tankShells.push(s); soundChk(SND.rocket); }                          // shell shot
         b.cannon = 0x1E;
       } else if (b.cannon > 1) b.cannon--;
       if (!b.mgOn && --b.mgTimer <= 0) { b.mgOn = true; b.mgTimer = 0x2D; }   // falls through: the burst starts at once
@@ -2742,8 +2729,8 @@ function midBossTick() {
         // TankShotLogic (tankshot.asm:48-50): SpeedX = SpeedXUnsigned − 2 → a SYMMETRIC −2..+2 fan,
         // IDENTICAL for both guns (the firing side only shifts the spawn X by ±16, NOT the spread).
         // SpeedY 6/iteration (3/tick); the fast fall keeps the cone narrow (the classic safe spots). (#31)
-        if (addBullet({ x: b.x + 16 * b.mgSide, y: b.y - 0x0E,
-                           vx: (sp - 2) / 2, vy: 3, dmg: 8, srcId: ID_TANK_BULLET })) playShot();
+        addBullet({ x: b.x + 16 * b.mgSide, y: b.y - 0x0E,
+                           vx: (sp - 2) / 2, vy: 3, dmg: 8, srcId: ID_TANK_BULLET, loud: true });
       }
       // AnimateTank (tank.asm:137-165) + TankStatusLogic's 3 states. Every 128 iterations
       // (ANIM_CNT & 7Fh == 0) the tank STOPS: Status = 2 (idle) for StopTime 0x28, then restores
@@ -2912,10 +2899,10 @@ function midBossKill(b, i) {
   // 3-phase explosion; the Arnolds and the Fire Trooper are KillEnemy: gone in the same iteration, no explosion.
   if (b.dying == null) {
     b.dying = b.kind === 'tank' || b.kind === 'dozer' ? 0 : 0x10;
-    playBuf(assets.guardDeadBuf);                           // KillActor: SFX 0x16 for every actor
+    sound(SND.guardDead);                           // KillActor: SFX 0x16 for every actor
     // BossDefeatedLogic, first iteration: set the flag behind KO_POINTER and restore the area music.
     // InitBulldozer stores BossTank_KO there (bulldozer.asm:99, "(!?)"), so it marks the tank as dead.
-    if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; stopBossMusic(); areaAlarmReset(); }
+    if ((b.kind === 'tank' || b.kind === 'dozer') && !tankKO) { tankKO = true; areaAlarmReset(); }
     if (b.dying === 0) return;
   } else if (++b.dying < 0x10) return;
   midBosses.splice(i, 1);
@@ -2923,9 +2910,9 @@ function midBossKill(b, i) {
   if (b.kind === 'ft') { ftKO = true; ftFlames = []; }      // FireTrooper_KO (the flames die too)
   if (b.kind === 'arnold' && !midBosses.some((x) => x.kind === 'arnold')) {
     roomItems[0] = { id: 0x1C, x: 0x30, y: 0x30 };          // CARD7 (DismissActor3)
-    playBuf(assets.spawnBuf);
+    soundChk(SND.spawn);
   }
-  if (!midBosses.length) { stopBossMusic(); areaAlarmReset(); }   // the area music returns
+  if (!midBosses.length) { areaAlarmReset(); }   // the area music returns
 }
 
 // ---- Desert tank-shell barrage (shellspawner.asm; rooms 65/66) -----------------------------
@@ -2944,7 +2931,7 @@ function shellSpawnerTick() {
   if (--s.wait > 0) return;
   if ((s.status & 1) === 0) {                                // status 0: the shot SFX, then arm
     s.status = 1; s.wait = 0x14;
-    playBuf(assets.shellWhistleBuf);                         // SFX 0x0B: the whistle of the shell
+    soundChk(SND.shellWhistle);                         // SFX 0x0B: the whistle of the shell
     return;
   }
   s.status = 0; s.wait = 0x32;                               // status 1: drop a shell (SpawnTankShell2)
@@ -3051,7 +3038,7 @@ function buildHindD(n) {
         // (5 per hit -> 20 grenades for the 0x64 life); everything else is 0.
         dmgTable: { 1: 0, 2: 0, 3: 5, 4: 0, 5: 0, 6: 0, 7: 0 } }
     : null;
-  if (hindD) startBossMusic();
+  if (hindD) setBossMusic();
 }
 function hindDTick() {
   if ((tickCounter & 1) !== 0 || !hindD || !here(hindD)) return;
@@ -3061,13 +3048,13 @@ function hindDTick() {
     // the 3-phase explosion (sprites 0x7F/0x80/0x81) before the wreck replaces it.
     // KillActor plays SFX 0x16, and the KO flag and the area music are set on the FIRST iteration:
     // leaving the room during the explosion does not bring him back.
-    if (h.dying == null) { h.dying = 0; hindDKO = true; playBuf(assets.guardDeadBuf); stopBossMusic(); areaAlarmReset(); }
+    if (h.dying == null) { h.dying = 0; hindDKO = true; sound(SND.guardDead); areaAlarmReset(); }
     else if (++h.dying >= 0x10) { hindD = null; invalidateCollision(); }               // RemoveHindD
     return;
   }
   h.anim = (h.anim + 1) & 0xff;                             // ANIM_CNT
   h.prop = (h.prop + 1) % 3;                                // AnimationCnt: its own 0-1-2 counter
-  if ((h.anim & 3) === 0) playBuf(assets.propellerBuf);     // SFX 2 every 4 iterations
+  if ((h.anim & 3) === 0) sound(SND.propeller);     // SFX 2 every 4 iterations
   if (h.bursting) {
     if (--h.shootDelay <= 0) {
       h.shootDelay = 5;
@@ -3173,18 +3160,18 @@ function destroyMetalGear(silent) {
   if (silent) { cameras = []; for (mgBlast = -1; mgBlast != null;) mgBlastTick(true); return; }
   mgAlive = false; mgBlast = -1;                 // KillActor sets ANIM_CNT to 0 in the next iteration and runs DestroyMetalG at once
   for (const c of cameras) c.life = 0;           // both laser cameras explode along with it
-  playBuf(assets.guardDeadBuf);                  // KillActor: SFX 0x16
 }
 function mgBlastTick(silent) {
   if (mgBlast == null || !extraHere(0x11) || (!silent && (tickCounter & 1) !== 0)) return;
   switch (++mgBlast) {
     case 0:                                      // BossDefeatedLogic, first iteration
       mgAlive = false;
+      if (!silent) sound(SND.guardDead);         // KillActor
+      setAreaMusic();                            // before the countdown: the driver starts the music of the escape after the bang
       destructionOn = true;
       destructTimer = 3000;                      // 0x3000 BCD = 3000 decimal units
       forceOpenDoor(99);
-      stopAreaMusic(); startAreaMusic();         // SetAreaMusic6: Beyond Big Boss everywhere now
-      if (!silent) playBuf(assets.metalGearDeadBuf);   // SFX 0x53
+      if (!silent) sound(MUS.metalGearDead);   // SFX 0x53
       break;
     case 0x21: mgDestroyed = true; applyMetalGearTiles(); break;   // ClearMetalGear: the wreck's tiles
     case 0x22: openBigBossDoor = true; break;
@@ -3275,8 +3262,7 @@ function destructTick() {
   if (!destructionOn || (tickCounter & 1) !== 0) return;
   if (--destructTimer <= 0) {
     destructionOn = false;
-    snake.invulnTimer = 0;
-    damage(0xFF);                                  // the base takes Snake with it
+    snake.life = 0; enterDead();                   // the base takes Snake with it
   }
 }
 // DrawDestrucTimer (logic/hud.asm:64): `ld de,70C1h` = X 112, Y 193 (D is the X here), one digit left of the CALL sign.
@@ -3363,22 +3349,22 @@ function fireAxisBullet(a, dir) {
   } else {                                                       // InitBulletVert: Y by bit7 of Y
     vy = (a.y & 0x80) ? -SP : SP; vx = drift; srcId = ID_BULLET_VERT;
   }
-  if (addBullet({ x: a.x, y: a.y - 16, vx, vy, tiles: srcId === ID_BULLET_VERT, srcId })) playShot();   // 0x3A runs DummyLogic2: no tile check
+  if (addBullet({ x: a.x, y: a.y - 16, vx, vy, tiles: srcId === ID_BULLET_VERT, srcId })) soundChk(SND.bulletShot);   // 0x3A runs DummyLogic2: no tile check
 }
 function buildBigBoss(n) {
   bigBoss = (n === 119 && !bigBossDead)
     ? { x: 0x30, y: 0x38, life: 0x28, anim: 0, status: 0, wait: 2, moving: 0, dir: 'right', sprite: 'right-walk2' }
     : null;
-  if (bigBoss) startBossMusic();
+  if (bigBoss) setBossMusic();
 }
 function bigBossTick() {
   if ((tickCounter & 1) !== 0 || !bigBoss || !here(bigBoss)) return;       // ROM iteration cadence (~30Hz)
   const b = bigBoss;
   if (b.life <= 0) {                                      // DismissActor: open the escape door + latch
-    playBuf(assets.guardDeadBuf);
+    sound(SND.guardDead);
     bigBossDead = true; openBigBossDoor = true;
     forceOpenDoor(107);                                   // DoorOpenArray+6Ah = 0: the ladders' door
-    bigBoss = null; stopBossMusic(); areaAlarmReset();
+    bigBoss = null; areaAlarmReset();
     return;
   }
   b.anim = (b.anim + 1) & 0xff;
@@ -3466,10 +3452,10 @@ function fakeMadnarTick() {
   if ((tickCounter & 1) !== 0 || !fakeMadnar || !here(fakeMadnar)) return;
   const f = fakeMadnar;
   if (f.stunnedCnt > 0) { f.stunnedCnt--; stunnedBounce(f); return; }
-  if (f.life <= 0) { fakeMadnar = null; playBuf(assets.guardDeadBuf); return; }   // KillEnemy: gone, and his trap with him
+  if (f.life <= 0) { fakeMadnar = null; sound(SND.guardDead); return; }   // KillEnemy: gone, and his trap with him
   f.anim = (f.anim + 1) & 0xff;
   if (f.punched) {                                 // ChkKillPunching in place of his logic; MoveActor goes on
-    if (chkKillPunching(f)) { fakeMadnar = null; playBuf(assets.guardDeadBuf); } else if (f.status === 3) f.y += 1;
+    if (chkKillPunching(f)) { fakeMadnar = null; sound(SND.guardDead); } else if (f.status === 3) f.y += 1;
     return;
   }
   // FakeMadnadLogic's staging (fakemadnar.asm): touch -> the freed pose; the NEXT
@@ -3523,7 +3509,6 @@ function chkLorryMov(n) {
   if (!MOVING_LORRIES.has(n)) return;
   lorryCnt = 0x90; lorryTextDone = false;          // InitRoom2 resets LorryMovTextF: the text comes on every ride
   gameState = 'lorry';
-  playLorryEngine();
 }
 // ChkMadnarMsx / chkMadnarLate (logic/madnarbigbossevent.asm): the first time in the empty cell 133, text 89 tells that
 // Dr. Madnar has been moved.
@@ -3539,8 +3524,9 @@ function madnarLateTick() {
 }
 function lorryTick() {
   if ((tickCounter & 1) !== 0) return;
-  if (--lorryCnt <= 0) {                           // LorryEnd
-    stopLorryEngine();
+  if (--lorryCnt === 0x8D) soundChk(SND.lorry);     // LorryMovFX
+  if (lorryCnt <= 0) {                             // LorryEnd
+    soundChk(SND.stop);
     gameState = 'play';
     return;
   }
@@ -3551,20 +3537,6 @@ function lorryTick() {
 }
 const lorryShakeY = () =>
   gameState === 'lorry' && lorryCnt < 0x80 ? LORRY_WOBBLE[(lorryCnt & 0x0E) >> 1] : 0;
-let lorryEngineSrc = null;
-function playLorryEngine() {
-  stopLorryEngine();
-  if (!audioCtx || !assets.lorryBuf) return;
-  lorryEngineSrc = audioCtx.createBufferSource();
-  lorryEngineSrc.buffer = assets.lorryBuf;
-  lorryEngineSrc.loop = true;
-  lorryEngineSrc.connect(audioOut());
-  lorryEngineSrc.start();
-}
-function stopLorryEngine() {
-  if (lorryEngineSrc) { try { lorryEngineSrc.stop(); } catch (e) {} lorryEngineSrc = null; }
-}
-
 // InitPrisoner (prisoner.asm:7-37) runs PER ACTOR, and a room can hold more than one: room 193
 // (Coward Duck) carries THREE ID_PRISONER1 actors and is the only such room in the game. The port
 // used to build `prisoners[0]` alone, so two of the three did not exist — two lost rescue credits —
@@ -3596,7 +3568,7 @@ function updatePrisoner() {
 function updateOnePrisoner(p, i) {
   if (!here(p)) return;
   if (p.life === 0) {                                   // KillActor -> KillPrisoner
-    playBuf(assets.guardDeadBuf);                       // SFX 0x16 (enemy dead)
+    sound(SND.guardDead);                       // SFX 0x16 (enemy dead)
     // KillPrisoner (Banks0123.asm:13278-13290): killing JENNIFER'S BROTHER sets JennifBrotherDead
     // and ALSO marks RescuedArray+0Dh (= room 193) as rescued — so the other two prisoners in the
     // room are gone for good and can never be rescued. Then it falls into KillPrisoner2's
@@ -3763,108 +3735,80 @@ function neighbor(dir) {
 }
 
 // Decode the SFX WAVs once, after a user gesture (autoplay policy).
-async function loadSounds() {
-  if (!audioCtx) return;
-  const decode = async (url) => {
-    try { return await audioCtx.decodeAudioData(await fetch(url).then(r => r.arrayBuffer())); }
-    catch (e) { console.warn('Sound unavailable:', url, e); return null; }
-  };
-  if (!assets.punchBuf)  assets.punchBuf  = await decode('assets/punch.wav');
-  if (!assets.doorBuf)   assets.doorBuf   = await decode('assets/door.wav');
-  if (!assets.alertBuf)  assets.alertBuf  = await decode('assets/alert.wav');
-  if (!assets.redAlertBuf) assets.redAlertBuf = await decode('assets/red-alert.wav');   // distinct Red Alert music
-  if (!assets.deadBuf)   assets.deadBuf   = await decode('assets/dead.wav');
-  if (!assets.pickupBuf) assets.pickupBuf = await decode('assets/pickup.wav');  // SFX 0x24
-  if (!assets.spawnBuf)  assets.spawnBuf  = await decode('assets/spawn.wav');   // SFX 0x25
-  if (!assets.handgunBuf)   assets.handgunBuf   = await decode('assets/handgun.wav');    // SFX 0x0C
-  if (!assets.silencerBuf)  assets.silencerBuf  = await decode('assets/silencer.wav');   // SFX 0x0E
-  if (!assets.clickBuf)     assets.clickBuf     = await decode('assets/click.wav');      // SFX 0x15
-  if (!assets.damageBuf)    assets.damageBuf    = await decode('assets/damage.wav');     // SFX 0x10
-  if (!assets.guardDeadBuf) assets.guardDeadBuf = await decode('assets/guard-dead.wav'); // SFX 0x16
-  if (!assets.rankUpBuf)    assets.rankUpBuf    = await decode('assets/rankup.wav');     // SFX 0x26
-  if (!assets.rankDownBuf)  assets.rankDownBuf  = await decode('assets/rankdown.wav');   // SFX 0x27
-  if (!assets.textBuf)      assets.textBuf      = await decode('assets/textprint.wav');  // SFX 0x23
-  if (!assets.cursorBuf)    assets.cursorBuf    = await decode('assets/cursor.wav');     // SFX 0x20 (menu cursor move)
-  if (!assets.useItemBuf)   assets.useItemBuf   = await decode('assets/useitem.wav');    // SFX 0x21 (use item)
-  if (!assets.callBuf)      assets.callBuf      = await decode('assets/call.wav');       // SFX 0x22 (incoming radio call)
-  if (!assets.radioNoiseBuf) assets.radioNoiseBuf = await decode('assets/radio-noise.wav'); // SFX 0x50 (radio noise)
-  if (!assets.elevatorDoorBuf) assets.elevatorDoorBuf = await decode('assets/elevator-door.wav'); // SFX 0x1B
-  if (!assets.logoMoveBuf)  assets.logoMoveBuf  = await decode('assets/logo-move.wav');  // SFX 0x47 (logo moving)
-  if (!assets.logoStopBuf)  assets.logoStopBuf  = await decode('assets/logo-stop.wav');  // SFX 0x4A (logo stops)
-  if (!assets.wallHitBuf)    assets.wallHitBuf    = await decode('assets/wall-hit.wav');    // SFX 0x0A (punch breakable wall)
-  if (!assets.punchWallBuf)  assets.punchWallBuf  = await decode('assets/punch-wall.wav');  // SFX 9 (punch solid wall)
-  if (!assets.wallBrokenBuf) assets.wallBrokenBuf = await decode('assets/wall-broken.wav'); // SFX 0x1E (wall broken)
-  if (!assets.laserBuf)      assets.laserBuf      = await decode('assets/laser.wav');       // SFX 4 (laser shot)
-  if (!assets.smgBuf)           assets.smgBuf           = await decode('assets/smg.wav');            // SFX 0x0D
-  if (!assets.grenadeThrowBuf)  assets.grenadeThrowBuf  = await decode('assets/grenade-throw.wav');  // SFX 0x12
-  if (!assets.rocketBuf)        assets.rocketBuf        = await decode('assets/rocket.wav');         // SFX 0x13
-  if (!assets.missileBuf)       assets.missileBuf       = await decode('assets/missile.wav');        // SFX 0x14
-  if (!assets.bombSetBuf)       assets.bombSetBuf       = await decode('assets/bomb-set.wav');       // SFX 0x17
-  if (!assets.explosionBuf)     assets.explosionBuf     = await decode('assets/explosion.wav');      // SFX 0x1A
-  if (!assets.bombExplosionBuf) assets.bombExplosionBuf = await decode('assets/bomb-explosion.wav'); // SFX 0x1C
-  if (!assets.bulletShotBuf)    assets.bulletShotBuf    = await decode('assets/bullet-shot.wav');    // SFX 5
-  if (!assets.mercenaryBuf)     assets.mercenaryBuf     = await decode('assets/mercenary.wav');      // boss music 0x3E
-  if (!assets.taraBuf)          assets.taraBuf          = await decode('assets/tara.wav');           // area music 0 (Theme of Tara + intro)
-  if (!assets.sneakingBuf)      assets.sneakingBuf      = await decode('assets/sneaking.wav');       // area music 1 (Sneaking Mission)
-  if (!assets.tx55Buf)          assets.tx55Buf          = await decode('assets/tx55.wav');           // area music 2 (TX-55 Metal Gear)
-  if (!assets.escapeBuf)        assets.escapeBuf        = await decode('assets/escape.wav');         // area music 4 / the countdown (Beyond Big Boss)
-  if (!assets.foxhunterBuf)     assets.foxhunterBuf     = await decode('assets/foxhunter.wav');      // 0x41 Return of Fox Hunter (the ending music)
-  if (!assets.pauseBuf)         assets.pauseBuf         = await decode('assets/pause.wav');          // SFX 0x4D
-  if (!assets.shellWhistleBuf)  assets.shellWhistleBuf  = await decode('assets/shell-whistle.wav');  // SFX 0x0B
-  if (!assets.metalGearDeadBuf) assets.metalGearDeadBuf = await decode('assets/metalgear-destroyed.wav');  // SFX 0x53
-  if (!assets.endingExplosionBuf) assets.endingExplosionBuf = await decode('assets/ending-explosion.wav'); // SFX 0x56 (ending explosion)
-  if (!assets.shotgunBuf)       assets.shotgunBuf       = await decode('assets/shotgun.wav');        // SFX 0x0F
-  if (!assets.pitfallBuf)       assets.pitfallBuf       = await decode('assets/pitfall.wav');        // SFX 7
-  if (!assets.barrelHitBuf)     assets.barrelHitBuf     = await decode('assets/barrel-hit.wav');     // SFX 0x1D
-  if (!assets.electricBuf)      assets.electricBuf      = await decode('assets/electric.wav');       // SFX 0x18
-  if (!assets.airflowBuf)       assets.airflowBuf       = await decode('assets/airflow.wav');        // roof air push
-  if (!assets.barkBuf)          assets.barkBuf          = await decode('assets/bark.wav');           // SFX 3
-  if (!assets.boomerangBuf)     assets.boomerangBuf     = await decode('assets/boomerang.wav');      // SFX 6
-  if (!assets.propellerBuf)     assets.propellerBuf     = await decode('assets/propeller.wav');      // SFX 2
-  if (!assets.lorryBuf)         assets.lorryBuf         = await decode('assets/lorry-moving.wav');   // SFX 0x1F
+// Sound: the original's own driver and chip (web/sound.js). The game asks for a sound by its number (sounddata.asm: idxSoundData);
+// which sound may interrupt which, what plays on, and what comes back afterwards is up to the driver, as in the original.
+const SND = {
+  propeller: 0x02, bark: 0x03, laser: 0x04, bulletShot: 0x05, boomerang: 0x06, pitfall: 0x07, punch: 0x08, punchWall: 0x09,
+  wallHit: 0x0A, shellWhistle: 0x0B, handgun: 0x0C, smg: 0x0D, silencer: 0x0E, shotgun: 0x0F, damage: 0x10, airflow: 0x11,
+  grenadeThrow: 0x12, rocket: 0x13, missile: 0x14, click: 0x15, guardDead: 0x16, bombSet: 0x17, electric: 0x18, door: 0x19,
+  explosion: 0x1A, elevatorDoor: 0x1B, bombExplosion: 0x1C, barrelHit: 0x1D, wallBroken: 0x1E, lorry: 0x1F, cursor: 0x20, useItem: 0x21,
+  call: 0x22, text: 0x23, pickup: 0x24, spawn: 0x25, rankUp: 0x26, rankDown: 0x27, stop: 0x28,
+};
+const MUS = { introTara: 0x29, tara: 0x2C, redAlert: 0x2F, alert: 0x32, basement: 0x35, tx55: 0x38, escape: 0x3B, boss: 0x3E, ending: 0x41, gameOver: 0x44, logoMove: 0x47, logoStop: 0x4A, pause: 0x4D, radioNoise: 0x50, metalGearDead: 0x53, endingExplosion: 0x56, hush: 0x59, silence: 0x5C };
+let soundNode = null, soundPlayer = null;     // the audio thread, or our own player where the browser has no audio thread
+let soundDriver = null, soundData = null;     // the same driver without a chip, for what the game itself has to know
+let soundOn = true;                           // ControlConfig bit 6: off in the demos
+let areaMusic = 0;                            // AreaMusic
+let soundRadio = -1;
+function sendSound(m) {
+  if (soundDriver) soundDriver.message(m);
+  if (soundNode) soundNode.port.postMessage(m); else if (soundPlayer) soundPlayer.message(m);
 }
-// Live one-shot SFX sources, so SFX 0x28 ("stop SFXs", GoToMenu) can silence them (#84). Entries
-// drop themselves on end, so the set stays small.
-const liveSfx = new Set();
-function playBuf(buf) {
-  if (!audioCtx || !buf) return;
-  const src = audioCtx.createBufferSource();
-  src.buffer = buf;
-  src.connect(audioOut());
-  src.onended = () => liveSfx.delete(src);
-  liveSfx.add(src);
-  src.start();
+function sound(id) { sendSound({ sound: id }); }                 // SetSoundEntry
+function soundChk(id) { if (soundOn) sound(id); }                // SetSoundEntryChk
+function musicTo(id) { sendSound({ fadeTo: id }); }              // MusicToSet: what plays fades out, then this starts
+function restoreMusic() { sendSound({ restore: true }); }        // RestoreSoundData: back to the music that MUS.hush or MUS.pause has put away
+function soundPlaying(channel) { return soundDriver ? soundDriver.playing(channel) : 0; }      // 0 = the first music channel, 3 = the effect
+function soundTick() {                                           // UpdateSound, before the work of the iteration
+  if (!soundDriver) return;
+  if (soundRadio !== radioFreq) { soundRadio = radioFreq; sendSound({ radio: radioFreq }); }
+  soundDriver.tick();
+  if (soundDriver.areaMusic) { areaMusic = soundDriver.areaMusic; soundDriver.areaMusic = 0; }
 }
-// SFX 0x28 = "stop sounds": cut every one-shot SFX currently playing. Music/ring have their own
-// stop paths (stopAreaMusic / stopCallRing) and are untouched.
-function stopSfx() {
-  for (const src of liveSfx) { try { src.stop(); } catch (e) {} }
-  liveSfx.clear();
+async function startSound() {                                    // the browser allows sound only after a key or a click
+  if (!soundData) return;
+  try {
+    await audioCtx.audioWorklet.addModule('sound.js');
+    soundNode = new AudioWorkletNode(audioCtx, 'mg-sound', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { data: soundData } });
+    soundNode.connect(audioOut());
+  } catch (e) {                                                  // no audio thread: only https and localhost have it
+    soundNode = null; soundPlayer = new MGSound.Player(soundData, audioCtx.sampleRate);
+    const node = audioCtx.createScriptProcessor(1024, 0, 1); node.onaudioprocess = (ev) => soundPlayer.render(ev.outputBuffer.getChannelData(0));
+    node.connect(audioOut()); soundPlayer.node = node;
+  }
+  sendSound({ state: soundDriver.v.slice() });                   // go on with what is playing
 }
-const playPunch = () => playBuf(assets.punchBuf);
-const playDoor  = () => playBuf(assets.doorBuf);
-const playElevatorDoor = () => playBuf(assets.elevatorDoorBuf);   // SFX 0x1B (DoorOpenSfxs types 5/6)
-const playCursor  = () => playBuf(assets.cursorBuf);    // SFX 0x20 (MenuWeaponMove/MenuEquipMove)
-const playUseItem = () => playBuf(assets.useItemBuf);   // SFX 0x21 (UseItemSfx)
-
-// The incoming-call ring (SFX 0x22) is a TRACKED source, unlike the fire-and-forget playBuf
-// sounds: SetAreaMusic6 (Banks0123.asm:1609-1612) cuts it when a room is entered. The
-// retrigger uses SetSoundEntryChk semantics (DrawCallTimer, logic/hud.asm:45): a ring that
-// is STILL PLAYING is left alone — never cut and restarted (the same lesson as the
-// wall-punch buzz; restarting mid-burst chopped the tail).
-let callRingUntil = 0;
-function playCallRing() {
-  if (!audioCtx || !assets.callBuf) return;
-  if (callRingSrc && audioCtx.currentTime < callRingUntil) return;   // Chk: already playing
-  stopCallRing();
-  callRingSrc = audioCtx.createBufferSource();
-  callRingSrc.buffer = assets.callBuf;
-  callRingSrc.connect(audioOut());
-  callRingSrc.start();
-  callRingUntil = audioCtx.currentTime + assets.callBuf.duration;
+const playPunch = () => sound(SND.punch);
+const playUseItem = () => soundChk(SND.useItem);   // UseItemSfx
+const playPickup = () => sound(SND.pickup);
+const playHit = () => sound(SND.damage);           // PlayDamageSfx
+// ---- Music (SetAreaMusic, Banks0123.asm:1548-1681)
+// SetAreaMusic2, after areaAlarm has decided about the alarm.
+function setAreaMusic() {
+  if (gameState === 'binoculars' || binocPeeking) return;
+  newAreaMusic();
+  chkRadioCalls(currentRoom);          // so the call of this room comes again when an alarm ends here
 }
-function stopCallRing() {
-  if (callRingSrc) { try { callRingSrc.stop(); } catch (e) {} callRingSrc = null; }
+function chkRadioCalls(n) {
+  if (callRooms.has(n) && incomingCallPossible(n)) { incomingCallTimer = 32; radioCallFlag = 0; } else radioCallFlag = 2;
+}
+function newAreaMusic() {
+  if (soundPlaying(3) === SND.call) soundChk(SND.stop);
+  let id = destructionOn ? MUS.escape : 0;
+  if (!id) {
+    if (alertMode && (areaMusic === MUS.redAlert || areaMusic === MUS.alert)) return;
+    id = [MUS.tara, MUS.basement, MUS.tx55, MUS.escape][(ROOMS_MUSIC[currentRoom] || 0) >> 4] || MUS.alert;
+  }
+  if (alertMode) id = destructionOn ? MUS.escape : MUS.alert; else if (areaMusic === id) return;
+  areaMusic = id; musicTo(id);
+}
+function setBossMusic(id = MUS.boss) {                           // SetBossMusic (tank.asm:30)
+  if (gameState === 'binoculars' || binocPeeking) return;
+  areaMusic = id; soundChk(id);
+}
+function playAlert() {                                           // SetAlertMode4 to 7 (setalert.asm)
+  if (destructionOn || soundPlaying(0) === MUS.gameOver) return;
+  areaMusic = redAlertMusic ? MUS.redAlert : MUS.alert; sound(areaMusic);
 }
 
 // ---- Input -----------------------------------------------------------------
@@ -4005,7 +3949,7 @@ window.addEventListener('blur', () => held.clear());
 // the frame loop, so the looping music sailed on over the frozen game (#148, user-reported; no
 // ROM equivalent — an MSX cannot lose its screen). Suspend the whole context in step with the
 // frozen loop; resume() picks every source up exactly where it stopped, and audioCtx.currentTime
-// freezes with it so the SFX throttle timestamps (callRingUntil etc.) stay consistent.
+// freezes with it.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     held.clear();
@@ -4656,10 +4600,10 @@ const ROOM_TILESET_IDS = [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00
 // time per tileset (70/50/47/29/53/51/66 frames for 0-6). Times 60/50, rounded to whole iterations.
 const ROOM_LOAD_SAME = 26, ROOM_LOAD_TILESET = [84, 60, 56, 34, 64, 62, 80];
 let roomLoadTicks = 0;
-function changeRoom(n) {
+function changeRoom(n, quiet) {
   const from = roomTileset(currentRoom);
   nextRoomTick = 1;                      // NextRoomLogic is the next iteration's work
-  try { setRoom(n); } finally { nextRoomTick = 0; }
+  try { setRoom(n, quiet); } finally { nextRoomTick = 0; }
   roomLoadTicks = roomTileset(n) === from ? ROOM_LOAD_SAME : (ROOM_LOAD_TILESET[roomTileset(n)] || ROOM_LOAD_SAME);
 }
 const roomTileset = (n) => { const b = ROOM_TILESET_IDS[n >> 1] || 0; return (n & 1) ? (b & 0x0f) : (b >> 4); };
@@ -4739,16 +4683,7 @@ function forceOpenDoor(id) {
 // type 7+ (index = type - 7); 1=Up 2=Down 3=Left 4=Right.
 const PUNCH_WALL_DIRS = [2, 2, 3, 4, 3, 1, 2, 3, 4, 1, 4, 4, 1, 3];
 
-// PlayBreakableSfx goes through SetSoundEntryChk — the "Chk" means an already-playing
-// instance is NOT restarted. ChkPrisonWalls hits every punching frame, so without this the
-// SFX would stack into a buzz; the ROM plays it once through per contact stretch.
-let wallHitUntil = 0;
-function playWallHit() {
-  if (!audioCtx || !assets.wallHitBuf) return;
-  if (audioCtx.currentTime < wallHitUntil) return;
-  wallHitUntil = audioCtx.currentTime + assets.wallHitBuf.duration;
-  playBuf(assets.wallHitBuf);
-}
+const playWallHit = () => soundChk(SND.wallHit);         // PlayBreakableSfx
 
 // ChkTouchDoor (logic/doors/opendoor.asm:402): the player is "at" a door when (PlayerY -
 // openAreaY) < openNY and (PlayerX - openAreaX) < openNX (unsigned) — the per-type OPEN
@@ -4788,12 +4723,11 @@ function punchOpensDoor(d) {
 // animation (EraseDoorDummy) and the walls erase by tile-restore — both open instantly.
 // SetDoorOpen (erasedoor.asm): an opened door or broken wall is open for the rest of the game, seen from both rooms, except
 // those with bits 7-6 of IdDoorsLogic = 01b (lifts, cells, the doors of rooms with a trap), which are closed in the next visit.
+let doorSound = 0;                // InitOpenDoor is the work of the next iteration
 function keepDoorOpen(d) { if (!d.closes) openedDoorIds.add(d.id); }
 function openDoor(d) {
   if (d.open || d.opening) return;       // don't replay on an opening/open door
-  if (d.type >= 7) playBuf(assets.wallBrokenBuf);
-  else if (d.type >= 5) playElevatorDoor();
-  else playDoor();
+  doorSound = d.type >= 7 ? SND.wallBroken : d.type >= 5 ? SND.elevatorDoor : SND.door;
   if (d.type === 6) { d.open = true; keepDoorOpen(d); rebuildCollision(); return; }
   d.opening = true;
   // Divergence: for type 12 the original's EraseDoorDummy never ends this mode, the game hangs (docs/faithfulness-divergences.md).
@@ -4937,6 +4871,7 @@ function titleTick() {
   if (titlePhase === 'swoop' && (tickCounter & 1) !== 0) return;
   switch (titlePhase) {
     case 'konami-reveal':                         // one line per two iterations
+      if (titleCnt === -1) sound(MUS.silence);      // InitKonamiLogo
       // GS_KonamiLogo (Banks0123.asm:10104-10105) ends with `xor a / jp NextSubstatusT`, seeding
       // WaitCounter = 0; GS_LoadIntroGfx then does `dec (hl) / ret nz`, which WRAPS 0 -> 0FFh, so the
       // hold is 256 iterations, not 0x20. (Was 32 — the logo flashed by, #45.)
@@ -4950,7 +4885,7 @@ function titleTick() {
       return;
     case 'swoop':                                 // LogoScroll: dec, draw at [cnt-1]
       if (--titleCnt <= 0) titlePhase = 'wipe';
-      else if (titleCnt === 12) playBuf(assets.logoMoveBuf);      // LogoSfx: SFX 0x47 "Metal Gear logo moving"
+      else if (titleCnt === 12) sound(MUS.logoMove);      // LogoSfx: SFX 0x47 "Metal Gear logo moving"
       else drawSwoopStep(titleCnt);
       return;
     case 'wipe':                                  // EraseLogoRests: clear + park
@@ -4977,8 +4912,8 @@ function titleSkip() {
   titleClear();
   drawLogoParked();
   titlePhase = 'ready';
-  stopSfx();                                      // GoToMenu (Banks0123.asm:10652): SFX 0x28 = stop SFXs (#84)
-  playBuf(assets.logoStopBuf);                    // SFX 0x4A "Metal Gear logo end"
+  sound(SND.stop);                                // GoToMenu (Banks0123.asm:10652)
+  sound(MUS.logoStop);                    // SFX 0x4A "Metal Gear logo end"
 }
 // GS_PlayStart (Banks0123.asm:10270): pressing Fire on the title first blinks
 // "  PLAY START" over the PUSH SPACE KEY line for 0x50 iterations (WaitCounter bit 2 =
@@ -5017,7 +4952,6 @@ const DEMO_IDLE = 256;        // GS_WaitMenu idle iterations before GS_DemoPlay
 let demoActive = false, demoSceneIdx = 0, demoData = null, demoPtr = 0, demoHold = 0, demoPrevCtrl = 0;
 let demoTutorialCnt = 0;     // iterations left of a radio demo
 let demoRoom = 0;             // the room of the last iteration
-let demoMusic = false;        // SetDemoPlay3 pins AreaMusic 2Ch for the attract gameplay demo (#45)
 let titleIdle = 0;            // idle counter while the title sits in the 'ready' phase
 
 function applyDemoControl(ctrl) {
@@ -5057,9 +4991,7 @@ function startDemo() {
   setRoom(s.room); demoRoom = s.room;
   // SetDemoPlay3 (logic/gamedemo.asm:92-101): the attract GAMEPLAY demo sets AreaMusic = 2Ch
   // (Theme of Tara) unless the F5 music-off flag is set. (The demo ran silent — #45.)
-  demoMusic = true;
-  stopAreaMusic();
-  startAreaMusic();
+  areaMusic = MUS.tara; sound(MUS.tara);
   snake.x = s.x; snake.y = s.y; snake.dir = 'down';
   snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; snake.invulnTimer = 0;
   snake.state = 'idle';
@@ -5074,23 +5006,20 @@ function startTutorialDemo() {
   // DemoTutorial: 0,0 four times and 80h,0 are 4 x 256 + 128 iterations without a key. They end it, not the text.
   demoTutorialCnt = 4 * 256 + 128;
   radioState = 2; radioLedCnt = 0; radioLedDelay = 0x10;   // RadioSignalUp + RadioLedDelay
-  stopAreaMusic(); playRadioNoise();
 }
 function demoTutorialTick() {         // GameDemoLogic tutorial: LED climb -> text 36 -> TutorialDummy
   if (radioState === 2) {            // RadioSignalUp: light the 12 LEDs
     if (--radioLedDelay > 0) return;
     radioLedDelay = 2;
-    if (++radioLedCnt === 12) { radioState = 4; stopRadioNoise(); setText(36, 2); }  // unskippable tutorial text
+    if (++radioLedCnt === 12) { radioState = 4; setText(36, 2); }  // unskippable tutorial text
   }
 }
 // EndDemoMode, or Snake dead: ResetGameStat, back to the Konami logo. `abort`: a key was pressed, GoToMenu.
 function endDemo(abort) {
   demoTutorialCnt = 0;
-  demoMusic = false;          // release the SetDemoPlay3 music override (#45)
   demoActive = false;
   demoSceneIdx = (demoSceneIdx + 1) % DEMO_SCENES.length;   // SetupDemoPlay cycles the scene
   held.clear(); fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null;
-  stopAreaMusic(); stopAlert(); stopBossMusic(); stopRadioNoise();
   alertMode = false; redAlertFlag = false;
   textBox = null;                                          // aborted mid-tutorial: drop text 36 (#10)
   resetGameStat();
@@ -5098,6 +5027,7 @@ function endDemo(abort) {
 }
 // ResetGameStat (Banks0123.asm:10227): GameStatus 0, the Konami logo again.
 function resetGameStat() {
+  soundOn = false;
   gameState = 'title'; titlePhase = 'konami-reveal'; titleCnt = -1; titleIdle = 0;   // GS_InitKonamiLogo takes an iteration
   roomLoadTicks = 0;
 }
@@ -5111,13 +5041,14 @@ function resetGameStat() {
 // animation, the ROM's scripted Y snaps through the solid fence band) and hops down the
 // far side (BounceOffsets). Control then passes to the player; the death checkpoint is
 // this landing spot (ChkSaveGameStatus).
-let introStatus = 0, introCnt = 0, introRadio = false;
+let introStatus = 0, introCnt = 0, introRadio = false, introMusic = 0;
 let introCheckpoint = null;                     // { x, y } — set when the intro completes
 const INTRO_BOUNCE = [2, 1, 0, -2, -2, -2, -3, -5, -7, -5, -3, -2];
 
 function startIntro() {
   clearGameVars(); currentRoom = 121;           // InitGame: PreviousRoom = 121 too
-  setRoom(121);
+  soundOn = true; areaMusic = MUS.tara; introMusic = 2;      // GS_StartGame, then InitGame2 in the iteration after it
+  setRoom(121, true);
   snake.x = 0xC0; snake.y = 0xB8;               // PlayerXdec/Ydec init (:8430-8433)
   snake.dir = 'left'; snake.anim = ANIM_DEEP_WATER; snake.state = 'idle'; stopWalkAnim(0);
   snake.deepSprite = 'deepwater-1';             // InitPlayerVars: SnakeSprId = 25h
@@ -5132,7 +5063,6 @@ function startIntro() {
   items.set(SELECTED_CIGARETTES, 1); setItemAsTaken(SELECTED_CIGARETTES + 8);
   selectedItem = SELECTED_CIGARETTES;
   gameState = 'intro';
-  startAreaMusic();               // the game start brings up the area music (Theme of Tara)
 }
 
 // A scripted swim step (IntroSceneControls: the fed direction through the normal
@@ -5158,9 +5088,6 @@ function introTick() {
   keepPose();
 }
 function introScene() {
-  // The first keypress (the title's Space) only STARTS the async audio unlock — the music
-  // buffer may decode a moment into the swim, so the early states retry until it plays.
-  if (introStatus <= 3) startAreaMusic();
   switch (introStatus) {
     case -1:                                    // GS_StartGame's black beat (music playing)
       if (--introCnt <= 0) { introStatus = 0; introCnt = 0x40; }
@@ -5187,20 +5114,18 @@ function introScene() {
       // DrawCallTimer (logic/hud.asm:39-45): the CALL blink + ring SFX run off TickCounter
       // (introTick is already on the iteration boundary).
       callTickCounter = tickCounter >> 1;
-      if (radioCallFlag === 1 && (callTickCounter & 15) === 0) playCallRing();
+      ringCall();
       if (--introCnt <= 0) {                    // 5b: answer — the radio screen opens
-        stopCallRing();
-        stopAreaMusic();                        // IntroScene5b: 0x59 + RestoreSoundData —
-        radioCallFlag = 2;                      // the music pauses for the radio noise
+        restoreMusic(); soundChk(MUS.hush); soundChk(MUS.radioNoise);      // IntroScene5b
+        radioCallFlag = 2;
         introRadio = true;
         radioState = 2; radioLedCnt = 0; radioLedDelay = 0x10;
-        playRadioNoise();
         introStatus = 5;
         return;
       }
       if (introCnt === 0x20) {                  // IntroScene5: flag + an IMMEDIATE first ring
         radioCallFlag = 1;                      // (`jp SetSoundEntry__` with 0x22) — the
-        playCallRing();                         // DrawCallTimer cadence adds the re-rings
+        soundChk(SND.call);                         // DrawCallTimer cadence adds the re-rings
         callTickCounter = 8;                    // ...and DrawCallTimer has been already: the sign shows from the next iteration
       }
       return;
@@ -5211,14 +5136,14 @@ function introScene() {
       }
       return;
     case 6:                                     // IntroScene7: the briefing
-      stopRadioNoise();                         // SFX 0x5C mutes the noise for the text
+      soundChk(MUS.silence);
       introStatus = 7;
       setText(2);                               // THIS IS BIG BOSS... OPERATION INTRUDE N313
       return;
     case 7:                                     // IntroScene8: exit the radio
       introRadio = false;
       radioState = 1; radioLedCnt = 0;
-      startAreaMusic();                         // ExitRadio: RestoreSoundData resumes the music
+      restoreMusic();                           // ExitRadio
       introCnt = 0x28; introStatus = 8;
       return;
     case 8:                                     // IntroScene9: swim right (speed now 0x200)
@@ -5415,7 +5340,7 @@ function cameraTick() {
     }
     if (c.life != null && c.life <= 0) {
       c.dying = 0;
-      playBuf(assets.guardDeadBuf);                   // SFX 0x16 (enemy dead)
+      sound(SND.guardDead);                   // SFX 0x16 (enemy dead)
       continue;
     }
     if (c.laser) { laserCameraTick(c); continue; }    // LaserCameraLogic has NO alert freeze
@@ -5491,8 +5416,7 @@ function fireLaserShot(c) {
   if (!takeSlot(sh, ID_LASER_SHOT)) return;                    // ten sprites
   if (currentRoom === 111) sh.nspr = 3;                          // InitLaserShot gives seven of them back
   sh.max = currentRoom === 111 ? 3 : 10;
-  laserShots.push(sh);
-  playBuf(assets.laserBuf);
+  laserShots.push(sh); soundChk(SND.laser);
 }
 const laserSegments = (sh) => Array.from({ length: Math.min(sh.max, sh.anim) }, (_, i) => i).filter((i) => i !== sh.anim - 12);
 
@@ -5615,12 +5539,11 @@ function captureTick() {
       // CaptureSetup (logic/capturescene.asm:38-49) queues MusicToSet = 5Ch — a music FADE, not a
       // stop — and leaves AlertMode alone; the alarm is cleared later, by PutInPrison. (The port
       // hard-stopped the alert track and the ring here. #86)
-      fadeOutMusic();
-      stopCallRing();                               // the ring is a separate SFX source, still cut
       captureTimer = 0x3C;
       captureStatus = 6;
       return;
     case 6:                                         // CaptureWait
+      if (captureTimer === 0x3C) musicTo(MUS.silence);      // CaptureSetup is an iteration of its own
       if (--captureTimer > 0) return;
       captureStatus = 7;
       return;
@@ -5651,7 +5574,6 @@ function putInPrison() {
   selectedWeapon = 0;
   selectedItem = 0;
   alertMode = false; redAlertFlag = false; redAlertMusic = false; roomAlert = -1;
-  stopAlert();
   captureGuards = [];
   captureFade = 0;
   changeRoom(165);
@@ -5839,6 +5761,7 @@ function drawElevator() {
 function chkIncomingCall() {
   if ((tickCounter & 1) !== 0) return;            // ROM iteration boundary (every other 60Hz tick)
   callTickCounter = tickCounter >> 1;
+  ringCall();
   if (incomingCallTimer === 0) return;            // incoming call not in progress
   if (radioCallFlag === 2) return;                // stop incoming call
   if (radioCallFlag === 0) {                      // pending: delay before the call starts
@@ -5850,48 +5773,37 @@ function chkIncomingCall() {
     radioCallFlag = 2;                            // stop incoming call
     return;
   }
-  if ((callTickCounter & 15) === 0) playCallRing();   // DrawCallTimer's SFX 0x22 cadence
 }
+// DrawCallTimer: with the flag of the iteration before. A key that opens or closes a screen takes the place of an iteration here;
+// the original still draws the sign in it, so those pass the number of the iteration to come.
+function ringCall(tick = callTickCounter) { if (radioCallFlag === 1 && (tick & 15) === 0) soundChk(SND.call); }
 
 // ---- Radio / transceiver (RadioLogic, GameMode 4 — Banks0123.asm:10675) ---------------------
 // The five EquipRadioStatus states ported on the ROM-iteration pacing (see chkIncomingCall):
 // DrawRadio (open), RadioIdle (tune / SEND / receive check), RadioSignalUp (12 LEDs),
 // SetupRadioReply (the caller's text), RadioSignalOFF (reset to idle, auto-reply latched).
 
-// The looping radio-noise ambience (SFX 0x50; SetSoundEntryChk 0x5C mutes it for texts).
-function playRadioNoise() {
-  stopRadioNoise();
-  if (!audioCtx || !assets.radioNoiseBuf) return;
-  radioNoiseSrc = audioCtx.createBufferSource();
-  radioNoiseSrc.buffer = assets.radioNoiseBuf;
-  radioNoiseSrc.loop = true;
-  radioNoiseSrc.connect(audioOut());
-  radioNoiseSrc.start();
-}
-function stopRadioNoise() {
-  if (radioNoiseSrc) { try { radioNoiseSrc.stop(); } catch (e) {} radioNoiseSrc = null; }
-}
-
 // Open the transceiver (DrawRadio, Banks0123.asm:10695): STOPS the incoming call + ring
 // (RadioCallFlag = 2 — answering silences the CALL sign), erases the radio variables
 // (the RadioCmd..+0x10 block ldir, which re-arms auto-reply), noise ambience on.
+let radioDrawn = true, radioRing = false;       // DrawRadio is still to come; the call was ringing
 function openRadio() {
   if (gameState !== 'play' || fkeysBlocked()) return;   // the ladder/elevator/204 room gate
+  ringCall((tickCounter >> 1) + 1);
   gameState = 'radio';
-  stopCallRing();
-  stopAreaMusic();                    // DrawRadio: 0x59 + RestoreSoundData (noise replaces music)
+  restoreMusic(); soundChk(MUS.hush);      // SwitchGameMode: the music waits
+  radioRing = radioCallFlag === 1;
   radioCallFlag = 2;
   radioState = 1; radioCmd = 0; radioLedCnt = 0; radioLedDelay = 0;
   replyRequested = false; autoReplyDone = false; replyPerson = null;
   radioDirTrigger = null; radioUpTrigger = false;
-  playRadioNoise();
+  radioDrawn = false;
   roomLoadTicks = SCREEN_LOAD_RADIO;
 }
 // ExitRadio → RenderScreen: back to play.
 function closeRadio() {
   if (gameState === 'text') closeText(textBox);      // TextBoxLogic: F4 while someone speaks closes the window too
-  stopRadioNoise();
-  startAreaMusic();                   // ExitRadio: RestoreSoundData brings the music back
+  restoreMusic();                     // ExitRadio
   gameState = 'play';
   renderScreen();
 }
@@ -5906,11 +5818,11 @@ function radioTick() {
       // RadioIdle's first act: if RadioCmd != 0 (a SEND happened) re-fire SFX 0x50, the radio hum
       // — unless the ending is running. Without it a SEND that draws no reply left the radio
       // silent until you exited. (#77)
-      if (radioCmd !== 0 && endingStatus === 0) playRadioNoise();
+      if (radioCmd !== 0 && endingStatus === 0) soundChk(MUS.radioNoise);
       if (up) {                                   // SetRadioSend: SEND + "your reply, please"
         radioCmd = 1;
         replyRequested = true;
-        stopRadioNoise();                         // SFX 0x5C: mute radio noise
+        soundChk(MUS.silence);
         setText(10);                              // THIS IS SOLID SNAKE... YOUR REPLY,PLEASE.
         return;
       }
@@ -5927,7 +5839,7 @@ function radioTick() {
     }
     case 3:                                       // SetupRadioReply: show the caller's text
       radioState = 4;
-      stopRadioNoise();
+      soundChk(MUS.silence);
       setText(replyPerson ? replyPerson.textId : 0);
       return;
     case 4:                                       // RadioSignalOFF: reset, latch auto-reply
@@ -5936,7 +5848,7 @@ function radioTick() {
       autoReplyDone = true;
       radioState = 1;
       radioCmd = 0;
-      playRadioNoise();
+      if (endingStatus === 0) soundChk(MUS.radioNoise);
       return;
   }
 }
@@ -6080,14 +5992,14 @@ let roomAlert = -1;           // RoomAlert — the room where the alarm was trig
 // current room's guard into the chase. Reinforcements (NumRespawnGuards, the RespawnInfo type and
 // its two spawn points) are live in respawnTick() — this comment claimed they were "deferred" long
 // after #128 implemented them.
-function raiseAlarm(room, forceRed, respawnSeed, seer) {
+function raiseAlarm(room, forceRed, respawnSeed, seer, redMusic) {
   if (alertMode) return;
   alertMode = true;
   // RedAlertFlag (red SIGN + reinforcements) is set by a RedAlertRooms bit OR a camera/laser. The
   // distinct Red Alert MUSIC (SetAlertMode5, setalert.asm:52-64), though, plays ONLY for a camera/
   // laser trigger — a plain guard sighting in a red-alert room still plays the normal Alert track. (#59)
   redAlertFlag = !!forceRed || devForceRed || redAlertBit(room);
-  redAlertMusic = !!forceRed || devForceRed || cameras.includes(seer);   // SetAlertMode: ID_CAMERA -> red alert music
+  redAlertMusic = !!forceRed || devForceRed || !!redMusic || cameras.includes(seer);   // SetAlertMode: ID_CAMERA -> red alert music
   if (seer) setAlertSign(seer, redAlertFlag);        // GuardSetAlarm: the guard that saw or heard Snake
   roomAlert = room;
   numRespawnGuards = (room === 216) ? 0 : highestCardOwned() + 3;   // SetAlertMode2/3/4 (card-based)
@@ -6105,11 +6017,12 @@ function raiseAlarm(room, forceRed, respawnSeed, seer) {
 
 // ChkAlertTrigger: an unsuppressed shot raises the alarm unless the room is secure or the alarm is
 // already up. (No isolated-room/binocular state here; IsolatedRoom is treated as none.)
-function chkAlertTrigger() {
+function chkAlertTrigger(weapon) {
   // ChkAlertTrigger (checkweaponalert.asm): no alarm if IsolatedRoom==1 OR the room is in the
   // RoomShotSecure table (or the alarm is already up).
   if (alertMode || roomIsolated(currentRoom) || ROOM_SHOT_SECURE.has(currentRoom)) return;
-  raiseAlarm(currentRoom, false, 0x5A);   // ChkAlertTrigger: `ld a,5Ah` -> reinforcements even in a normal room
+  // SetAlertMode asks whether the actor is a camera (6), but IX holds the shot here: a land mine is 6 too and gets the red alert music.
+  raiseAlarm(currentRoom, false, 0x5A, null, weapon === LAND_MINE);   // `ld a,5Ah` -> reinforcements even in a normal room
 }
 
 // ChkAlarmEnd / StopAlert: clear the alarm when the alert room is cleared/left, or on entering an
@@ -6149,11 +6062,12 @@ const NO_ALERT_ROOMS = new Set([6, 9, 10, 20, 102, 103, 120, 173, 174, 175, 208,
 
 // StopAlert: clear all alarm state, stop the alert music, and drop the current guard back to patrol.
 function stopAlarm() {
+  clearAlarm();
+  if (soundOn && gameState !== 'binoculars' && !binocPeeking) { areaAlarm(currentRoom); setAreaMusic(); }      // SetAreaMusic2: the transmitter starts it again
+}
+function clearAlarm() {
   alertMode = false; redAlertFlag = false; redAlertMusic = false; roomAlert = -1;
   alertRespawnTimer = 0; numRespawnGuards = 0;                 // disarm the reinforcements + budget
-  if (gameState === 'binoculars') return;                      // SetAreaMusic2 returns at once: the alarm music goes on
-  stopAlert();                                                 // stop the alert music
-  startAreaMusic();                                            // the area music returns
   // The guards are not touched: whoever was transformed stays an alarm guard until the room is left.
 }
 
@@ -6219,6 +6133,8 @@ function makeGuard(g) {
   if (m.isSwitch) { m.moving = true; setDirSlow(m, 'right'); }
   else if (m.path.length > 1 && !m.lorry) headForPoint(m);
   m.moving = m.moving || m.silencer;
+  if (m.lorryShooter) setBossMusic(MUS.alert);     // InitLorryShooter
+  if (m.silencer) setBossMusic();                  // InitGuardSilencer
   // The sprite of the Init routines: InitGuardLorry 2, SetGuardSprId_ (room 150), the first frame of his direction, or standing
   if (m.lorry) m.spr = 2;
   else if (m.silencer) guardLook(m, m.silHoriz ? 'down' : m.x & 0x80 ? 'left' : 'right');
@@ -6370,7 +6286,6 @@ function respawnTick() {
     enterAlert(g);                                 // reinforcements arrive chasing (red = stand-off)
     guard = guards[0] || null;
   }
-  playBuf(assets.spawnBuf);                        // SFX 0x25
 }
 
 // Room-change build: clear in-flight bullets and build the guard. The alarm is NOT cleared here (it is
@@ -6535,7 +6450,6 @@ function transformAlertGuard(g, id) {
   g.x = Math.floor(g.x) & ~1; g.y = Math.floor(g.y) & ~1;
   g.dir = dirToPlayer(g).far; g.asleep = false;
   g.vx = 0; g.vy = 0; g.moving = true; animateGuard(g);
-  playAlert();
 }
 function guardSetAlarm(g) { raiseAlarm(currentRoom, false, null, g); transformAlertGuard(g); }     // GuardSetAlarm
 function enterAlert(g) {
@@ -6555,7 +6469,6 @@ function enterAlert(g) {
   g.counter = 0x14;
   g.moving = true;
   setRespawnTime();              // SetRespawnTime: per-room reinforcement-schedule override
-  playAlert();
 }
 
 // SetRespawnTime (guardalert.asm): when an alert guard initialises, a few rooms override the
@@ -6937,7 +6850,7 @@ function calcShot(srcX, srcY, shotSpeed) {
 // since the weapons slice, killing every aimed guard shot. Found via the Hind D port.)
 function fireGuardBullet(g, tiles = true) {
   const x = Math.floor(g.x), y = (Math.floor(g.y) - 16) & 0xFF, v = calcShot(x, y, 0x90);                         // from the torso
-  if (addBullet({ x, y, vx: v.vx / 2, vy: v.vy / 2, tiles, srcId: tiles ? ID_GUARD_BULLET : ID_BULLET })) playShot();
+  if (addBullet({ x, y, vx: v.vx / 2, vy: v.vy / 2, tiles, srcId: tiles ? ID_GUARD_BULLET : ID_BULLET }) && tiles) sound(SND.bulletShot);      // InitShotToPlayer is silent
 }
 
 // Advance bullets; remove any that leave the room. A bullet touching Snake damages him (if he
@@ -6978,13 +6891,11 @@ function updateBullets() {
 let mgkDead = false, mgkSpeechDone = false;   // MachGunStatus bits
 let boss = null;
 let mgkSheet = null, mgkMeta = null;
-let bossMusicSrc = null;
 const MGK_LIFE = 0x14;                        // idxActorLife[ID_MACH_GUN_KID-1] = 20
 const MGK_BULLET_DMG = 8;                     // ActorTouchDamage[ID_SHOT_M_GUN_KID-1]
 const MGK_EXPL_SHAPE = boxOf(ACTOR_SHAPE_EXPL, ID_MACH_GUN_KID);
 
 function buildBoss(n) {
-  stopBossMusic();
   if (n === 20 && !mgkDead) {                 // ActorsRoom020: ID_MACH_GUN_KID at (0xE0, 0x34)
     boss = { kind: 'mgk', x: 0xE0, y: 0x34, status: 0, timer: 2, wait: 0, burst: 0, vx: 0,
              sprite: 'fire', anim: 0, life: MGK_LIFE };
@@ -6994,32 +6905,14 @@ function buildBoss(n) {
   } else boss = null;
 }
 
-function startBossMusic() {
-  if (binocPeeking) return;                     // building a room for the telescope only
-  stopAreaMusic();                              // SetBossMusic replaces the area music
-  if (!audioCtx || !assets.mercenaryBuf || bossMusicSrc) return;
-  bossMusicSrc = audioCtx.createBufferSource();
-  bossMusicSrc.buffer = assets.mercenaryBuf;
-  applyMusicLoop(bossMusicSrc, assets.mercenaryBuf);   // intro once, then loop the body — issue #16
-  bossMusicSrc.connect(audioOut());
-  bossMusicSrc.start();
-}
-function stopBossMusic() {
-  if (binocPeeking) return;
-  if (!bossMusicSrc) return;
-  try { bossMusicSrc.stop(); } catch (e) {}
-  bossMusicSrc = null;
-  startAreaMusic();                             // the area music returns after the boss
-}
-
 // One boss iteration, dispatched by kind.
 function bossTick() {
   const b = boss;
   if (!b || !here(b)) return;
   if (b.life <= 0) {                          // KillActor -> DismissActor7/8: the dead latch
     if (b.kind === 'mgk') mgkDead = true; else sgDead = true;
-    playBuf(assets.guardDeadBuf);             // enemy-dead SFX 0x16
-    stopBossMusic(); areaAlarmReset();
+    sound(SND.guardDead);             // enemy-dead SFX 0x16
+    areaAlarmReset();
     boss = null;
     return;
   }
@@ -7033,7 +6926,7 @@ function mgkTick(b) {
     case 0:                                   // MachGunKidIntro
       if (--b.timer > 0) return;
       if (!mgkSpeechDone) { mgkSpeechDone = true; setText(79, 2); }   // "I'm Machine Gun..."
-      startBossMusic();
+      setBossMusic();
       mgChoseDir(b);
       return;
     case 1: {                                 // MG_ThinkMovement
@@ -7063,8 +6956,7 @@ function mgkTick(b) {
       // ID_SHOT_M_GUN_KID: speedX = (d*0x40 - 0x80)/256 px/iteration, speedY = 5 —
       // halved to our per-tick bullet units (the guard-bullet convention).
       // AddEnemyShot2: from 16px above his feet.
-      if (addBullet({ x: b.x, y: b.y - 16, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID }))
-        playBuf(assets.bulletShotBuf);        // SFX 5 "Bullet shot"
+      if (addBullet({ x: b.x, y: b.y - 16, vx: (d - 2) * 0.125, vy: 2.5, dmg: MGK_BULLET_DMG, srcId: ID_SHOT_M_GUN_KID })) soundChk(SND.bulletShot);
       return;
     }
     case 4:                                   // MG_MoveToHide
@@ -7094,7 +6986,7 @@ function sgTick(b) {
       if (b.vx === 0) b.vx = snake.x < b.x ? -4 : 4;
       if (--b.timer > 0) return;
       if (!sgSpeechDone) { sgSpeechDone = true; setText(61, 2); }   // "I'M SHOOT GUNNER!..."
-      startBossMusic();
+      setBossMusic();
       b.wait = 0x0B; b.status = 1;            // InitShotGunner2 chose the direction
       return;
     case 1: {                                 // ShotGunnerRoll: invulnerable, no touch
@@ -7115,8 +7007,7 @@ function sgTick(b) {
       // fireGuardBullet. (Was `dx/len * 2.5` — a hand-tuned magnitude on a smoothly-aimed
       // vector: both the speed and the aim were wrong. #133.)
       const v = calcShot(b.x, b.y - 16, 0x90);
-      if (addBullet({ x: b.x, y: b.y - 16, vx: v.vx / 2, vy: v.vy / 2, dmg: SG_SHOT_DMG, sgAge: 0, srcId: ID_SGUNNER_SHOT }))
-        playBuf(assets.shotgunBuf);                                 // SFX 0x0F
+      if (addBullet({ x: b.x, y: b.y - 16, vx: v.vx / 2, vy: v.vy / 2, dmg: SG_SHOT_DMG, sgAge: 0, srcId: ID_SGUNNER_SHOT })) soundChk(SND.shotgun);
       return;
     }
   }
@@ -7158,7 +7049,7 @@ function drawBoss() {
                 f.w || m.frameWidth, f.h || m.frameHeight);
 }
 
-// KillActor (Banks0123.asm:13192): play the enemy-dead SFX (0x16, decoded guard-dead.wav) and
+// KillActor (Banks0123.asm:13192): play the enemy-dead SFX (0x16) and
 // dismiss the actor (the guard's kill logic, KillEnemy, just removes him). In-flight guard
 // bullets are independent actors (BulletLogic) and keep flying — they are NOT cleared by a
 // kill. The alarm is NOT stopped here either — it is game-wide and ends only via chkAlarmEnd
@@ -7206,7 +7097,7 @@ function switchGuardLogic(g) {
     case 2:                                             // GuardSwGoToSw
       if (g.x >= 0x25) break;
       g.swStatus = 3; g.moving = false; g.swWait = 0x0A; g.face = 'up';
-      playBuf(assets.clickBuf);                         // SFX 0x15
+      soundChk(SND.click);                         // SFX 0x15
       startPowerSwitch(0x24, 0x70);                     // AddEnemy ID_POWER_SWITCH: the floor goes LIVE
       break;
     case 3:                                             // GuardSwWait
@@ -7385,7 +7276,7 @@ function shooterLogic(g) {
 }
 
 function killGuard(g = guard) {
-  playBuf(assets.guardDeadBuf);
+  sound(SND.guardDead);
   // DecRespawnGuards: alarm guards (also the ones the alarm transformed) and shooters count, patrolling guards do not.
   if ((g.id === ID_GUARD_ALERT || g.id === ID_GUARD_REDALERT || g.id === ID_SHOOTER) && numRespawnGuards > 0) numRespawnGuards--;
   const i = guards.indexOf(g);
@@ -7396,7 +7287,7 @@ function killGuard(g = guard) {
   if (g.silencer && !guards.some((x) => x.silencer)) {
     roomItems[0] = { id: 8, x: 0x62, y: 0x24 };           // SUPRESSOR pickup
     areaAlarmReset();                                     // RemoveActorDrop -> SetAreaMusic
-    playBuf(assets.spawnBuf);                             // SFX 0x25 (SpawnItem)
+    soundChk(SND.spawn);                             // SFX 0x25 (SpawnItem)
   }
 }
 
@@ -7418,39 +7309,6 @@ function chkKillPunching(g) {
   if (++g.punchesCnt >= GUARD_PUNCHES_TO_KILL) { chkDropItem(g); return true; }
   g.stunnedCnt = GUARD_STUN_TICKS;                                       // freeze; recovers at 0
   return false;
-}
-
-// Start the ROM's Alert music (looping) on detection; falls back to a two-tone sting if
-// the decoded track isn't available. Latched so it isn't retriggered every frame.
-function playAlert() {
-  if (alertPlaying) return;
-  alertPlaying = true;
-  stopAreaMusic();                    // the alert track replaces the area music (SetAreaMusic)
-  if (!audioCtx) return;
-  // SetAlertMode5: only a camera/laser trigger plays the distinct "Red Alert" track; everything
-  // else (incl. a guard sighting in a red-alert room) plays the normal "Alert" track. (#59)
-  const buf = (redAlertMusic && assets.redAlertBuf) ? assets.redAlertBuf : assets.alertBuf;
-  if (buf) {
-    alertSource = audioCtx.createBufferSource();
-    alertSource.buffer = buf;
-    applyMusicLoop(alertSource, buf);   // intro once, then loop the body — issue #16
-    alertSource.connect(audioOut());
-    alertSource.start();
-    return;
-  }
-  const t0 = audioCtx.currentTime;            // fallback sting
-  for (const [i, freq] of [[0, 988], [0.14, 740], [0.28, 988]]) {
-    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.type = 'square'; osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.18, t0 + i);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + i + 0.12);
-    osc.connect(gain); gain.connect(audioOut());
-    osc.start(t0 + i); osc.stop(t0 + i + 0.13);
-  }
-}
-function stopAlert() {
-  alertPlaying = false;
-  if (alertSource) { try { alertSource.stop(); } catch (e) {} alertSource = null; }
 }
 
 // Area music (SetAreaMusic6, RoomsMusic high nibble — data/musicradioconfig.asm):
@@ -7485,78 +7343,7 @@ const ROOMS_MUSIC = [
 // IsolatedRoom (ChkIsolatedRoom, Banks0123.asm:1038): RoomsMusic[room] & 7 == 1 -> shooting does
 // not trigger the alarm (and binoculars are disabled). Used by chkAlertTrigger alongside RoomShotSecure.
 const roomIsolated = (n) => ((ROOMS_MUSIC[n] || 0) & 7) === 1;
-let areaMusicSrc = null, areaMusicBuf = null;
-// The ROM plays each theme's one-time intro once, then loops an internal body marker — it never
-// replays the intro (issue #16). Web Audio's whole-buffer loop replayed the intro every cycle ("the
-// song restarts"). music-loops.json gives the body [start,end] per track; loop just that span so the
-// intro plays once. Tracks with no entry fall back to looping the whole buffer (unchanged).
-const MUSIC_LOOP_KEYS = new Map();   // buffer -> music-loops.json key, populated lazily once assets load
-function musicLoopKeyFor(buf) {
-  if (!MUSIC_LOOP_KEYS.size) {
-    MUSIC_LOOP_KEYS.set(assets.taraBuf, 'tara');
-    MUSIC_LOOP_KEYS.set(assets.sneakingBuf, 'sneaking');
-    MUSIC_LOOP_KEYS.set(assets.tx55Buf, 'tx55');
-    MUSIC_LOOP_KEYS.set(assets.escapeBuf, 'escape');
-    MUSIC_LOOP_KEYS.set(assets.mercenaryBuf, 'mercenary');
-    MUSIC_LOOP_KEYS.set(assets.foxhunterBuf, 'foxhunter');
-    MUSIC_LOOP_KEYS.set(assets.alertBuf, 'alert');
-    MUSIC_LOOP_KEYS.set(assets.redAlertBuf, 'red-alert');
-  }
-  return MUSIC_LOOP_KEYS.get(buf) || null;
-}
-function applyMusicLoop(src, buf) {
-  src.loop = true;
-  const L = musicLoops && musicLoops[musicLoopKeyFor(buf)];
-  if (L && L.end > L.start && L.end <= src.buffer.duration + 0.05) {
-    src.loopStart = L.start;
-    src.loopEnd = Math.min(L.end, src.buffer.duration);
-  }
-}
-function areaTrackFor(n) {
-  if (destructionOn) return assets.escapeBuf || assets.taraBuf;   // the countdown override
-  // InitLorryShooter forces the Alert track (0x32) in the lorry-ambush room without raising AlertMode.
-  if (n === currentRoom && guards.some((g) => g.lorryShooter)) return assets.alertBuf || assets.taraBuf;
-  const nib = (ROOMS_MUSIC[n] || 0) >> 4;                          // RoomsMusic high nibble (SetAreaMusic6)
-  return (nib === 1 ? assets.sneakingBuf : nib === 2 ? assets.tx55Buf
-        : nib === 4 ? assets.escapeBuf : assets.taraBuf) || assets.taraBuf;
-}
-function startAreaMusic() {
-  if (!audioCtx || !assets.taraBuf || areaMusicSrc) return;
-  if (alertPlaying || bossMusicSrc) return;        // those tracks replace the area music
-  areaMusicBuf = demoMusic ? assets.taraBuf : areaTrackFor(currentRoom);   // SetDemoPlay3 forces 2Ch (#45)
-  if (!areaMusicBuf) return;
-  areaMusicSrc = audioCtx.createBufferSource();
-  areaMusicSrc.buffer = areaMusicBuf;
-  applyMusicLoop(areaMusicSrc, areaMusicBuf);     // loop the body span (intro plays once) — issue #16
-  areaMusicSrc.connect(audioOut());
-  areaMusicSrc.start();
-}
-// SFX 5Ch = "mute music": the ROM queues it in MusicToSet so the driver FADES the current track
-// out rather than cutting it (CaptureSetup, logic/capturescene.asm:45-46). Web Audio has no driver
-// fade, so ramp the master area-music gain down and stop at the end — audibly the same. (#86)
-function fadeOutMusic(seconds = 1.0) {
-  if (!areaMusicSrc || !audioCtx) { stopAreaMusic(); stopAlert(); return; }
-  const src = areaMusicSrc, buf = areaMusicBuf;
-  areaMusicSrc = null; areaMusicBuf = null;          // release the slot so a new track can start
-  try {
-    const g = audioCtx.createGain();
-    src.disconnect(); src.connect(g); g.connect(audioOut());
-    g.gain.setValueAtTime(1, audioCtx.currentTime);
-    g.gain.linearRampToValueAtTime(0, audioCtx.currentTime + seconds);
-    setTimeout(() => { try { src.stop(); } catch (e) {} }, seconds * 1000 + 50);
-  } catch (e) { try { src.stop(); } catch (e2) {} }
-  stopAlert();                                       // the alert TRACK fades with it
-  return buf;
-}
-function stopAreaMusic() {
-  if (areaMusicSrc) { try { areaMusicSrc.stop(); } catch (e) {} areaMusicSrc = null; areaMusicBuf = null; }
-}
-// Re-tune on room changes / the countdown arming: restart only when the track differs.
-function updateAreaMusic() {
-  if (!areaMusicSrc) return;
-  if (demoMusic) return;                          // the attract demo pins Theme of Tara (#45)
-  if (areaMusicBuf !== areaTrackFor(currentRoom)) { stopAreaMusic(); startAreaMusic(); }
-}
+
 
 // ---- Snake damage, death + restart -----------------------------------------
 
@@ -7571,8 +7358,8 @@ function damage(n, srcId) {
   if (selectedItem === SELECTED_ARMOR && ARMOR_HALVES.has(srcId)) n >>= 1;
   snake.life = Math.max(0, snake.life - n);
   snake.invulnTimer = INVULN_TICKS;
-  if (snake.life === 0) { enterDead(); return; }
   playHit();
+  if (snake.life === 0) enterDead();
 }
 
 // ChkTouchEnemies → ChkTouchEnemy → TouchPlayer (logic/touchenemy.asm): each frame, clear the
@@ -7611,6 +7398,7 @@ function touchables() {
 // In bytes: a tank at Y 21 has its box at 21 - 24 = 253, out of reach of a Snake at the top of the room.
 const apart = (o, off, p) => Math.abs(((Math.floor(o) + off) & 0xFF) - Math.floor(p));
 const inBox = (o, s) => apart(o.y, s.offY, snake.y) < s.distY && apart(o.x, s.offX, snake.x) < s.distX;
+// All sixteen places, also after the touch that kills him: SetDead resets the delay, so the next enemy hits him again.
 function chkTouchEnemies() {
   chkTouchLasers();                                            // ID_LASER
   for (const [o, id] of touchables()) {
@@ -7620,52 +7408,44 @@ function chkTouchEnemies() {
       const mid = (v) => o.state === 'open' ? ((v - 31) & ~1) + half : v;     // RENDER_DX/DY (made even when open) + half the hole
       if (Math.abs(snake.y - mid(o.y)) >= half || Math.abs(snake.x - mid(o.x)) >= half) continue;
       if (o.state === 'closed') { o.touched = true; continue; }
-      snake.life = 0; enterDead(); return;                     // DecrementLife_B: no delay, no damage sound
+      snake.life = 0; enterDead(); continue;                   // DecrementLife_B: no delay, no damage sound
     }
-    if (id === ID_LASER_SHOT) { chkLaserShot(o); if (gameState === 'dead') return; continue; }
+    if (id === ID_LASER_SHOT) { chkLaserShot(o); continue; }
     if (punchNow && chkPunchEnemy(o, id)) continue;
     if (!inBox(o, touchShape(id))) continue;
     if (o.stunnedCnt > 0) continue;                            // a stunned guard registers no touch at all
     o.touched = true;                                          // TOUCH_INFO bit 7
     if (id === ID_BRIDGE) continue;                            // SetOnBridge
     if (id === ID_LAND_MINE) o.life = 0;
-    if (id === ID_SCORPION) { if (!poisoned) { poisoned = true; playHit(); } continue; }     // the sting: no direct damage
+    if (id === ID_SCORPION) { poisoned = true; playHit(); continue; }     // the sting: no direct damage, and a sound in every iteration
     if (id === ID_PRISONER1 || id === ID_FAKE_MADNAR) continue;                              // TouchPlayer: harmless
     damage(o.dmg != null ? o.dmg : actorTouchDmg(id), id);
-    if (gameState === 'dead') return;                          // SetDead has cleared the lists
   }
 }
 
 // SetDead: lock control, clear bullets, stop the alert, play the death tune, start the timer.
 function enterDead() {
-  snake.lastPose = playerSpriteKey();
+  if (gameState !== 'dead') snake.lastPose = playerSpriteKey();
   gameState = 'dead';
   snake.controlMod = CONTROL_DEAD; snake.anim = ANIM_DEAD;   // control mode 3 / death animation
   deadTimer = DEAD_TICKS + 1;        // this iteration still takes two ticks, the ones after it (DeadLogic) are light
   // SetDead empties SprShootsAtt, but LoadSnakeSprs fills it again from the shot structures before the next picture: the shots
   // and everything else in the room stay where they are, without moving on.
-  stopAlert();
-  stopAreaMusic();                    // SetDead: the death tune replaces the music
-  // SetDead (logic/hud.asm:128-151) queues music 0x44 on the ONE music channel, so it replaces
-  // WHATEVER is playing — boss music included. stopBossMusic() would restart the area track, so
-  // drop the boss source directly; restart()/setRoom rebuilds the boss and its music.
-  if (bossMusicSrc) { try { bossMusicSrc.stop(); } catch (e) {} bossMusicSrc = null; }
   snake.invulnTimer = 0;              // SetDead: DamageDelayTimer = 0
-  playDead();
+  soundChk(MUS.gameOver);
 }
 
 // GS_GameOver (Banks0123.asm:10410): once the dead animation (DeadTimer) ends, the PLAYING flag
 // clears and the GAME OVER / CONTINUE F5 screen shows while the death music plays. F5 arms a
 // continue (RestoreGameFlag); when the music finishes the game continues from the last checkpoint
-// or RebootGames to the title. The "music finished" wait is GAME_OVER_TICKS — registered divergence, #35
+// or RebootGames to the title. GAME_OVER_TICKS only counts when the sound data could not be loaded.
 function enterGameOver() {
   gameState = 'gameover';
-  gameOverTimer = GAME_OVER_TICKS;
+  gameOverTimer = soundDriver ? 1 : GAME_OVER_TICKS;      // PrintGameOver takes an iteration
   continueArmed = false;
 }
 // RebootGame -> ResetGameStat: no continue -> stop the music and return to the title (a fresh start).
 function rebootToTitle() {
-  stopAreaMusic(); stopAlert(); stopBossMusic(); stopRadioNoise();
   alertMode = false; redAlertFlag = false;
   resetGameStat();
 }
@@ -7686,7 +7466,7 @@ function restart() {
     snake.invulnTimer = 0;                   // zero DamageDelayTimer (restoreProgress kept snake.life)
     stopWalkAnim(); snake.punchTimer = 0;
     escaped = false;
-    startAreaMusic();
+    areaMusic = 0; setAreaMusic();           // InitGame4
     return;
   }
   // No checkpoint yet (the intro was bypassed via ?room/#auto, or a dev spawn): the legacy respawn
@@ -7703,86 +7483,7 @@ function restart() {
   poisoned = false;
   stopAlarm();
   setRoom(introCheckpoint ? 121 : manifest.start);   // rebuilds the guard/patrol, clears the alert
-  startAreaMusic();
-}
-
-// Guard shot SFX 5 = Sfx_BulletShot (sounddata.asm:49, confirmed by InitMGunKidShot's
-// `ld a,5` — decoded bullet-shot.wav); the old synth blip stays as the fallback.
-function playShot() {
-  if (!audioCtx) return;
-  if (assets.bulletShotBuf) { playBuf(assets.bulletShotBuf); return; }
-  const t0 = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.type = 'square'; osc.frequency.setValueAtTime(420, t0);
-  osc.frequency.exponentialRampToValueAtTime(140, t0 + 0.08);
-  gain.gain.setValueAtTime(0.12, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
-  osc.connect(gain); gain.connect(audioOut());
-  osc.start(t0); osc.stop(t0 + 0.1);
-}
-
-// Damage SFX 0x10 (PlayDamageSfx, decoded damage.wav); a short synth blip if unavailable.
-function playHit() {
-  if (!audioCtx) return;
-  if (assets.damageBuf) { playBuf(assets.damageBuf); return; }
-  const t0 = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.type = 'square'; osc.frequency.setValueAtTime(180, t0);
-  osc.frequency.exponentialRampToValueAtTime(70, t0 + 0.12);
-  gain.gain.setValueAtTime(0.18, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
-  osc.connect(gain); gain.connect(audioOut());
-  osc.start(t0); osc.stop(t0 + 0.14);
-}
-
-// Pickup SFX 0x24 (decoded pickup.wav); a short two-note synth chime if it isn't available.
-function playPickup() {
-  if (!audioCtx) return;
-  if (assets.pickupBuf) { playBuf(assets.pickupBuf); return; }
-  const t0 = audioCtx.currentTime;
-  for (const [i, freq] of [[0, 660], [0.07, 990]]) {
-    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.type = 'square'; osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.1, t0 + i);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + i + 0.06);
-    osc.connect(gain); gain.connect(audioOut());
-    osc.start(t0 + i); osc.stop(t0 + i + 0.07);
-  }
-}
-
-// Enemy-drop spawn SFX 0x25 (decoded spawn.wav); falls back to the pickup chime.
-function playSpawn() {
-  if (assets.spawnBuf) { playBuf(assets.spawnBuf); return; }
-  playPickup();
-}
-
-// Empty-gun "click" when firing with no ammo (ChkHandGunShot SFX 0x15, decoded click.wav);
-// a short synth tick if unavailable.
-function playClick() {
-  if (!audioCtx) return;
-  if (assets.clickBuf) { playBuf(assets.clickBuf); return; }
-  const t0 = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.type = 'square'; osc.frequency.setValueAtTime(1200, t0);
-  gain.gain.setValueAtTime(0.06, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.03);
-  osc.connect(gain); gain.connect(audioOut());
-  osc.start(t0); osc.stop(t0 + 0.04);
-}
-
-// Death tune (decoded dead.wav, played once); a short descending sting if it isn't available.
-function playDead() {
-  if (!audioCtx) return;
-  if (assets.deadBuf) { playBuf(assets.deadBuf); return; }
-  const t0 = audioCtx.currentTime;
-  for (const [i, freq] of [[0, 440], [0.18, 330], [0.36, 220]]) {
-    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.type = 'triangle'; osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.2, t0 + i);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + i + 0.16);
-    osc.connect(gain); gain.connect(audioOut());
-    osc.start(t0 + i); osc.stop(t0 + i + 0.17);
-  }
+  areaMusic = 0; setAreaMusic();
 }
 
 // Draw the guard from its decoded spritesheet (guard.png/guard.json). A stunned guard is
@@ -7985,7 +7686,7 @@ function chkWeaponShot() {
 // is the shared 6 slots (GetEmptyShotDat), with no per-weapon spawn cap (#61).
 function takeAmmo(id, consumable) {
   const ammo = weapons.get(id) || 0;
-  if (ammo <= 0) { if (id <= SUB_MACHINE_GUN) playClick(); return -1; }  // click only for guns
+  if (ammo <= 0) { if (id <= SUB_MACHINE_GUN) soundChk(SND.click); return -1; }  // click only for guns
   const slot = allocShotSlot(id);
   if (slot < 0) return -1;
   weapons.set(id, ammo - 1);                          // DecItemUnits
@@ -8007,8 +7708,7 @@ function fireBullet(id, drift) {
     vy: vertical ? d.dy * PLAYER_SHOT_SPEED : drift,
     range: PLAYER_SHOT_RANGE,
   });
-  playBuf(invSuppressor ? assets.silencerBuf
-                        : (id === SUB_MACHINE_GUN ? assets.smgBuf : assets.handgunBuf));
+  if (id === SUB_MACHINE_GUN) soundChk(invSuppressor ? SND.silencer : SND.smg); else sound(invSuppressor ? SND.silencer : SND.handgun);
   if (gameState === 'play' && !invSuppressor) chkAlertTrigger();
 }
 
@@ -8034,7 +7734,7 @@ function fireGrenade() {
     x: snake.x, y: snake.y - 16, yAlt: snake.y - 16,
     vx: d.dx * 3, vy: d.dy * 3,
   });
-  playBuf(assets.grenadeThrowBuf);                    // SFX 0x12
+  soundChk(SND.grenadeThrow);                    // SFX 0x12
 }
 
 // ChkFireRocket (rocket.asm:8): one at a time, +-5 straight, kills by contact in flight.
@@ -8048,7 +7748,7 @@ function fireRocket() {
     x: snake.x, y: snake.y - 16, yAlt: snake.y,
     vx: d.dx * 5, vy: d.dy * 5,
   });
-  playBuf(assets.rocketBuf);                          // SFX 0x13
+  soundChk(SND.rocket);                          // SFX 0x13
 }
 
 // ChkPBombShot (plasticbomb.asm:7): placed one step ahead, fused 0x30 iterations.
@@ -8061,7 +7761,7 @@ function placeBomb() {
     type: PLASTIC_BOMB, status: 0, timer: 0x30, slot, // the ROM's 0x30-iteration fuse
     x: snake.x + o[0], y: snake.y + o[1], vx: 0, vy: 0,
   });
-  playBuf(assets.bombSetBuf);                         // SFX 0x17
+  soundChk(SND.bombSet);                         // SFX 0x17
 }
 
 // ChkLMineShot (mine.asm:7): armed at Snake's spot, passive, kills by contact (max 3).
@@ -8069,7 +7769,7 @@ function placeMine() {
   const slot = takeAmmo(LAND_MINE, true);
   if (slot < 0) return;
   newShot({ type: LAND_MINE, status: 0, slot, x: snake.x, y: snake.y, vx: 0, vy: 0 });
-  playBuf(assets.bombSetBuf);                         // SFX 0x17 (shared set sound)
+  soundChk(SND.bombSet);                         // SFX 0x17 (shared set sound)
 }
 
 // ChkMissileShot (missile.asm:8): one remote missile; the direction keys steer it
@@ -8084,7 +7784,7 @@ function fireMissile() {
     x: snake.x, y: snake.y - 0x10, yAlt: snake.y,
     vx: d.dx * 4, vy: d.dy * 4,
   });
-  playBuf(assets.missileBuf);                         // SFX 0x14
+  soundChk(SND.missile);                         // SFX 0x14
 }
 
 // A target (guard/prisoner/boss) inside the shot's impact shape, or null (ChkEneHitByShot's
@@ -8142,9 +7842,8 @@ function explodeShot(b, medium) {
   b.status = 2;
   b.medium = medium;
   b.timer = 0x0F;                                      // explosion frames (ROM 0xF iterations)
-  playBuf(b.type === PLASTIC_BOMB || b.type === LAND_MINE ? assets.bombExplosionBuf  // SFX 0x1C
-                                                          : assets.explosionBuf);    // SFX 0x1A
-  if (gameState === 'play') chkAlertTrigger();         // explosions are loud
+  soundChk(b.type === PLASTIC_BOMB || b.type === LAND_MINE ? SND.bombExplosion : SND.explosion);
+  if (gameState === 'play') chkAlertTrigger(b.type);   // explosions are loud
   // hitEnemies: the blast damages EVERY enemy whose body overlaps the box (the grenade and the bomb, #30).
   if (b.type === GRENADE_LAUNCHER) b.blast = true;
 }
@@ -8362,12 +8061,19 @@ function drawBullets() {
 
 let lagTicks = 0;                       // frames the original skips because an iteration takes too long
 function update() {
+  if (!radioDrawn) {
+    radioDrawn = true;
+    if (radioRing && ((tickCounter + 1) & 15) === 0) soundChk(SND.call);       // DrawCallTimer comes before RadioLogic
+    if (endingStatus === 0) soundChk(MUS.radioNoise);      // DrawRadio, an iteration after SwitchGameMode
+  }
   if (roomLoadTicks > 0) { roomLoadTicks--; return; }   // loading: not even TickCounter runs
   // InterruptTick (Banks0123.asm:456): a frame that arrives while the last iteration still runs is skipped, TickCounter
   // included. The Z80 cannot do the Fire Trooper and his eight flames in one frame: every iteration in his room takes
   // 3 frames instead of 2, from the end of his speech until he is gone (measured in a video of the original).
   if (lagTicks > 0) { lagTicks--; return; }
+  soundTick();
   tickCounter = (tickCounter + 1) & 0xff;   // TickCounter — bit 0 drives the red damage flash
+  if (doorSound && (tickCounter & 1) === 0) { sound(doorSound); doorSound = 0; }
   if (gameState === 'text' ? mgBlast != null : (tickCounter & 1) === 0) destructShown = destructTimer;      // TextBoxPatch: a text leaves the screen as it was
   // ControlsTrigger lasts one iteration: a button pressed while the game stands still does nothing afterwards.
   if (gameState !== 'play') { fireQueued = false; punchQueued = false; missileDirTrigger = null; ladderDirTrigger = null; }
@@ -8383,7 +8089,7 @@ function update() {
   if (gameState === 'opendoor') {
     if ((tickCounter & 1) === 0) {
       callTickCounter = tickCounter >> 1;
-      if (radioCallFlag === 1 && (callTickCounter & 15) === 0) playCallRing();
+      ringCall();
     }
     // GS_DemoPlay (Banks0123.asm:10212) runs DemoControler every iteration, whatever the GameMode: the recorded
     // controls go on while the door opens.
@@ -8403,20 +8109,21 @@ function update() {
   // GS_GameOver: its own GameStatus (PlayModeLogic does NOT run — no incoming-call cycle here). Wait
   // the F5 window, then continue from the checkpoint (RestoreGameFlag) or RebootGame to the title. (#35)
   if (gameState === 'gameover') {
-    if (--gameOverTimer <= 0) { if (continueArmed) restart(); else rebootToTitle(); }
+    if (gameOverTimer > 0) { gameOverTimer--; return; }
+    if (!soundPlaying(0)) { if (continueArmed) restart(); else rebootToTitle(); }      // until "Just another dead soldier" is over
     return;
   }
   // CONTROL_INTRO: the scripted infiltration. IntroSceneLogic runs in ROM ITERATIONS (the
   // ~30Hz game-logic rate — see chkIncomingCall's pacing note), and its counts and speeds
   // (0x100 dive / 0x200 swim / 0x188 climb, the 0x40-style waits) are literal per-iteration
   // values — so the tick is gated to every other 60Hz frame, not halved per-tick.
-  if (gameState === 'intro') { if ((tickCounter & 1) === 0) introTick(); return; }
+  if (gameState === 'intro') { if (introMusic && --introMusic === 0) soundChk(MUS.introTara); if ((tickCounter & 1) === 0) introTick(); return; }
   if ((tickCounter & 1) === 0 && midBosses.some((b) => b.kind === 'ft' && b.dying == null)) lagTicks = 1;
   if (gameState === 'dead') {
     // DemoControler: the recorded keys go on, one iteration per tick here. The first tick still belongs to the iteration in which he died.
     if (demoActive && deadTimer <= DEAD_TICKS) { demoControlTick(); if (!demoActive) return; }
     if (--deadTimer <= 0) { if (demoActive) { endDemo(); return; } enterGameOver(); }   // DeadLogicEnd: PlayingFlag 0 -> GS_GameOver, or the demo ends
-    if ((tickCounter & 1) === 0) chkIncomingCall();
+    callTickCounter = tickCounter; if (gameState === 'dead') ringCall();       // DeadLogic: the call rings on, one iteration per tick, and does not count down
     return;
   }
   // The game runs at 30 iterations a second: InterruptTick does the work of one iteration in two frames. So all of
@@ -8499,6 +8206,7 @@ function enemiesLogic() {
   } finally { placeNow = -1; }
 }
 function runPlace() {
+  for (const b of bullets) if (b.loud && b.slot === placeNow) { b.loud = false; soundChk(SND.bulletShot); }     // TankShotLogic: in its first iteration, the others when they appear
   for (const e of extraActors) {
     if (e.slot !== placeNow) continue;
     if (REMOVED_LATER.has(e.id)) e.gone = true;
@@ -8656,7 +8364,7 @@ function normalControl() {
       // (User-reported regression once #55 made the swing itself silent.)
       const pd = DELTA[snake.dir];
       if (blocked(snake.x + pd.dx * 2, snake.y + pd.dy * 2, snake.dir, true))
-        playBuf(assets.punchWallBuf);            // SFX 9 "punch wall" (#108)
+        soundChk(SND.punchWall);            // SFX 9 "punch wall" (#108)
       punchNow = true;                 // ChkTouchEnemies looks at the button and at the punching pose
       return;
     }
@@ -8822,21 +8530,11 @@ function escapeEnding() {
   radioFreq = 0x13; radioLedCnt = 0; radioCmd = 0;       // FREQ_BIGBOSS_BUILDING2
   snake.x = 0x80; snake.y = 0x80; snake.dir = 'down'; snake.state = 'walk';   // runs towards the camera
   endBlastFrame = -1; endBlastFlash = false;
-  stopAreaMusic(); stopAlert(); stopBossMusic();
 }
 const bcdInc = (b) => { let lo = (b & 15) + 1, hi = b >> 4; if (lo > 9) { lo = 0; hi++; } return ((hi > 9 ? 0 : hi) << 4) | lo; };
-function endExplode() { playBuf(assets.endingExplosionBuf || assets.bombExplosionBuf); }   // EndingExplosion SFX 0x56 (fallback 0x1C)
-function playEndingMusic() {                            // SetSoundEntry 0x41 (Return of Fox Hunter)
-  stopAreaMusic();
-  if (!audioCtx || !assets.foxhunterBuf) return;
-  areaMusicSrc = audioCtx.createBufferSource();
-  areaMusicSrc.buffer = assets.foxhunterBuf; applyMusicLoop(areaMusicSrc, assets.foxhunterBuf);
-  areaMusicSrc.connect(audioOut()); areaMusicSrc.start();
-  areaMusicBuf = assets.foxhunterBuf;
-}
+function endExplode() { soundChk(MUS.endingExplosion); }   // EndingExplosion
 function endEnding() {
   escaped = false; endingRadio = false; captureFade = 0;
-  stopAreaMusic();
   resetGameStat();                                         // RebootGame
 }
 // EndingLogic (logic/ending.asm). GS_Ending runs from the 60Hz interrupt, and InterruptTick only skips a
@@ -8858,13 +8556,16 @@ function endingTick() {
     case 2:                                             // Snake stares back (SnakeSprId 0 = up)
       if (--endingCnt <= 0) { endingStatus = 3; endingCnt = 0; }
       return;
-    case 3:                                             // explosion 2. EndingLogic4 then waits for the SFX,
-      if (endingExplosionTick()) {                      // which has just ended (see above): draw the radio
-        endingStatus = 4; endingCnt = 0x41;             // one iteration sees that the sound is over
+    case 3:                                             // explosion 2
+      if (endingExplosionTick()) {
+        endingStatus = 4; endingCnt = 0x40;
       }
       return;
     case 4:                                             // EndingLogic5: 40h with the radio up, then SEND + Snake's report
-      endingRadio = true; radioLedCnt = 0;
+      if (!endingRadio) {                               // EndingLogic4: wait until the explosion is over, then draw the radio
+        if (!soundPlaying(1)) { endingRadio = true; radioLedCnt = 0; }
+        return;
+      }
       if (--endingCnt > 0) return;
       radioCmd = 1;
       setText(155, 2); endingStatus = 5;                // "METAL GEAR'S DESTRUCTION IS A SUCCESS..."
@@ -8878,20 +8579,20 @@ function endingTick() {
     case 6:                                             // RadioSignalUp: the 12 LEDs
       if (--radioLedDelay > 0) return;
       radioLedDelay = 2;
-      if (++radioLedCnt === 12) { setText(31, 2); endingStatus = 7; }   // "THIS IS RADIO KNK..."
+      if (++radioLedCnt === 12) { soundChk(MUS.silence); setText(31, 2); endingStatus = 7; }   // "THIS IS RADIO KNK..."
       return;
     case 7:                                             // ending music + the STAFF roll
-      playEndingMusic();
+      soundChk(MUS.ending);
       setText(45, 2); endingStatus = 8;
       return;
     case 8:                                             // staff closed: fade out
-      endingRadio = false; stopAreaMusic(); captureFade = 0; endingStatus = 9;
+      endingRadio = false; musicTo(MUS.silence); captureFade = 0; endingStatus = 9;
       return;
     case 9:                                             // FadeOutLogic (3-bit steps, TickCounter&3)
       if ((tickCounter & 3) === 0 && ++captureFade >= 7) { endingStatus = 10; endingCnt = 0x70; }
       return;
     case 10:                                            // wait, then Big Boss's threat
-      if (--endingCnt <= 0) { setText(15, 2); endingStatus = 11; }      // "I'LL NEVER DIE..."
+      if (--endingCnt <= 0) { soundChk(MUS.silence); setText(15, 2); endingStatus = 11; }      // "I'LL NEVER DIE..."
       return;
     case 11:                                            // threat closed: back to the title
       endEnding();
@@ -8899,7 +8600,7 @@ function endingTick() {
   }
 }
 // EndingTextBox: when a text closes, the next thing happens in the same iteration. Only the tuning starts after it.
-function endingTextClosed() { if (endingStatus === 5) radioCmd = 0; else endingTick(); }
+function endingTextClosed() { if (endingStatus === 5) { radioCmd = 0; soundChk(MUS.radioNoise); } else endingTick(); }
 // EndingSnakeRun (ending.asm:401-404): PlayerXdec -= 8 on the 16-bit 8.8 fixed-point X = 0.03125 px per
 // iteration — a near-still creep (Snake runs in place), NOT the old 0.5 px/tick (which was 16x too fast).
 function endingSnakeRun() { snake.x -= 8 / 256; }
@@ -8973,8 +8674,9 @@ function menuList() {
 // (which includes EVERY elevator room 240-250) and room 204 block them all.
 const fkeysBlocked = () => currentRoom >= 224 || currentRoom === 204;
 
-function openMenu(mode) {
+function openMenu(mode, fromBinoculars) {
   if (gameState !== 'play' || fkeysBlocked()) return;
+  if (!fromBinoculars) ringCall((tickCounter >> 1) + 1);
   menuMode = mode; gameState = 'menu';
   // Captured (EquipRemoved): the menus render EMPTY and any move selects 0 — the inventory
   // arrays keep their contents for the bag recovery (DrawWeaponMenu/DrawEquipMenu,
@@ -9001,6 +8703,7 @@ function openMenu(mode) {
 // pattern. The room is drawn again with the screen off; that time is measured, like ROOM_LOAD_SAME.
 const SCREEN_LOAD_MENU = 7, SCREEN_LOAD_RADIO = 14, SCREEN_LOAD_ROOM = 25;   // 6, 12 and 21 frames of 50 Hz
 function renderScreen() {
+  ringCall(tickCounter + 1);                        // DrawHUD
   playerShots.length = 0; shotStatus.fill(0);
   laserRoomCnt = 0; targetSprite = false;           // SprShootsAtt is emptied too
   redrawPitfalls();
@@ -9082,7 +8785,7 @@ function menuMove(dir) {
     else if (dir === 'right') { if (idx < 17) next = idx + 9; }
   }
   if (next === null) return;
-  playCursor();                         // SFX 0x20 (MenuWeaponMove / MenuEquipMove)
+  soundChk(SND.cursor);                         // SFX 0x20 (MenuWeaponMove / MenuEquipMove)
   selectIdx = next;
   menuSelect();
 }
@@ -9230,7 +8933,7 @@ function binocDraw(n, lookDir) {
 function exitBinoculars() {
   binoc = null; binocDirTrigger = null;
   gameState = 'play';                              // satisfy openMenu's guard...
-  openMenu('item');                                // ...then GameMode 3, the equipment menu
+  openMenu('item', true);                          // ...then GameMode 3, the equipment menu
   // SwitchGameMode (:12425-12429) refuses to change mode in the elevator rooms (`cp 0F0h / ret nc`);
   // openMenu's own fkeysBlocked() guard covers the same rooms, leaving us in play. Sane either way.
 }
@@ -9896,21 +9599,9 @@ function loop(now) {
 }
 
 // Freeze the sim (keeps the last frame on screen) so the guard can be inspected.
-// SetPauseMode: SFX 0x4D takes over all three channels, and RestoreSoundData brings the music back where it was. So the
-// whole audio context is stopped, and the pause sound plays through a context of its own.
-let pauseMuted = false, pauseCtx = null;
-function pauseSound(on) {
-  pauseMuted = on;
-  if (!audioCtx) return;
-  if (!on) { audioCtx.resume().catch(() => {}); return; }
-  audioCtx.suspend().catch(() => {});
-  if (!assets.pauseBuf) return;
-  pauseCtx = pauseCtx || new (window.AudioContext || window.webkitAudioContext)();
-  const src = pauseCtx.createBufferSource();
-  src.buffer = assets.pauseBuf;
-  src.connect(pauseCtx.destination);
-  src.start();
-}
+// SetPauseMode: the music waits while MUS.pause sounds, and RestoreSoundData brings it back.
+let pauseMuted = false;             // the window with the saved games stops all sound
+function pauseSound(on) { restoreMusic(); if (on) soundChk(MUS.pause); }
 function togglePause() {
   if (!running) return;              // nothing to pause before the game starts
   if (bugFormOpen || savesOpen) return;   // the bug-report form owns the pause flag while it's up — don't desync it
@@ -9955,7 +9646,7 @@ async function unlockAudio() {
     audioBus.connect(audioCtx.destination);
     try { captureDest = audioCtx.createMediaStreamDestination(); audioBus.connect(captureDest); } catch (e) {}
     bugRefreshAudio();           // restart the rolling recorders so new segments include audio
-    await loadSounds();
+    await startSound();
   } catch (e) {
     console.warn('Audio init failed:', e);
   }

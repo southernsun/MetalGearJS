@@ -1380,3 +1380,21 @@ Issues #171 and #172.
 | `PalMenuWeapon`, `RadioPalette` | the radio is drawn on the first, with the second over it: red is 7,0,0 |
 | `DrawSnakeFrame`, `TW_TextEnd` | the mouth moves with every character and closes at the end |
 | `DemoControler` | also runs in every iteration while Snake dies |
+
+# Batch 19 (2026-12-30): sound (0.17.0)
+
+Issues #173 and #174. The driver itself: [rom/sound-driver.md](rom/sound-driver.md).
+
+| Area | What the original does |
+| --- | --- |
+| `InitGuardShot`, `InitBulletHor`, `InitBulletVert`, `InitMGunKidShot`, `InitShotGunnerShot` | the shot sounds when the bullet appears; `TankShotLogic` in its first iteration; `InitShotToPlayer` (jetpacks, Hind D, lorries, switch guard) is silent |
+| `InitLorryShooter`, `InitGuardSilencer` | set `AreaMusic` to the alarm music and to the boss music |
+| `ChkScorpion` | the damage sound in every iteration of the touch |
+| `ChkTouchEnemies` | goes through all sixteen places, also after the touch that kills Snake |
+| `InitOpenDoor` | the door sounds one iteration after it was opened |
+| `SetAlertMode` | asks for actor id 6 (camera) for the red alert music, but a shot in IX has its weapon number there: the land mine is 6 too |
+| `SetAreaMusic` | only sets `AlertMode` to 0, the reinforcements still to come stay; ends in `ChkRadioCalls`, so the call of the room comes again |
+| `DrawCallTimer` | rings before `ChkIncomingCall` counts, also in the iteration that opens a menu or the radio, and once per iteration while Snake dies |
+| `CaptureSetup` | the music fades one iteration after the last text |
+| `EndingLogic` | radio noise after the report, silence before the news and before the last words; no printing sound in the staff roll (status 10) |
+| `GS_GameOver`, `EndingLogic4` | wait until the music, or the explosion, is over |

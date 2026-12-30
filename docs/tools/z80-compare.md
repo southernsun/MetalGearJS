@@ -42,6 +42,7 @@ part of `node Tools/test.mjs` and of the tests on GitHub. When it fails it names
 | `screens.mjs` | what comes before and after the game; also the steps in `screens.gz` |
 | `pictures.mjs` | compares what both games draw |
 | `canvas.mjs` | the small part of a browser canvas our game draws with |
+| `sounds.mjs` | the sound driver: every register of the sound chip, after every tick |
 | `golden.mjs` | records the original for the automatic test |
 
 **Random numbers.** The original reads the processor's R register, which only counts to 127. The emulator returns a number we
@@ -52,7 +53,8 @@ iteration takes on the real machine is not simulated; see "Slowdown in busy room
 [faithfulness-divergences](../faithfulness-divergences.md).
 
 **What is compared.** Room, game mode, control mode, place, direction, life, damage delay, alarm, reinforcement timer and budget,
-weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, and Snake's own shots. **Not** compared here: pictures (see below), sound,
+weapon, item, rank, the whole inventory, the cursor of a menu, frequency and lamps of the radio, the lift, the countdown, the place of every enemy, enemy shot and camera, Snake's own shots, and every sound the game asks for (`s2c` = start sound 2Ch,
+`f2c` = fade out and then start 2Ch, `r` = back to the saved music). **Not** compared here: pictures (see below), the chip itself (`sounds.mjs`),
 the words of a text and saving on tape.
 
 ## Pictures

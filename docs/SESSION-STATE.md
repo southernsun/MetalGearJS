@@ -21,9 +21,9 @@ ZERO remaining `todo` routines — every in-scope routine is `done` or a documen
 final ports closed the sweep: ChkUsingArmor (the bullet-proof vest item 1 halves damage in
 damage()) and ShowEmergencyText (Metal Gear's destruction shows text 150, unskippable).
 
-> **State on 2026-12-30 (v0.16.0).** The game is complete and plays like the original in every comparison we have: rooms, exits, menus,
-> story, missions, title, demos, opening and ending, by state and by picture ([tools/z80-compare.md](tools/z80-compare.md)). Known
-> differences: [faithfulness-divergences.md](faithfulness-divergences.md). Not compared yet: sound. The sections below are the log of
+> **State on 2026-12-30 (v0.17.0).** The game is complete and plays like the original in every comparison we have: rooms, exits, menus,
+> story, missions, title, demos, opening and ending, by state, picture and sound ([tools/z80-compare.md](tools/z80-compare.md)). Known
+> differences: [faithfulness-divergences.md](faithfulness-divergences.md). Sound: `web/sound.js` plays the original's data, there are no sound files any more. The sections below are the log of
 > how it was built (June 2026) and can be out of date where they list open work.
 
 ## How to run / export

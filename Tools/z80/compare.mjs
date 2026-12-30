@@ -392,7 +392,8 @@ function menuKeysPort(G, S, k, before) {
   return false;
 }
 // One iteration of our game. Our even tick is the original's iteration; in the light modes (menus, texts) every tick is one.
-export function stepPort(sb, k, before, light, tick) {
+export function stepPort(sb, k, before, light, tick, entered) {
+  sb.tickSound(); if (entered) sb.tickSound();       // the original needs two frames for a new room, our game does it at once
   const G = sb.__G, S = sb.__S;
   if (menuKeysPort(G, S, k, before)) return;
   if (G('gameState') === 'text' && k & 32 && !(before & 32)) G('dismissText')();
@@ -408,7 +409,7 @@ const randomOf = (s) => { const r = rng(s.seed * 104729 + 7); let R = 1; return 
 // Everything we compare, as one text; its checksum is what golden.gz holds for every step.
 const canon = (st) => FIELDS.map((f) => st[f]).join() + '|' + Object.keys(st.actors).sort().map((k) => k + ':' + spots(st.actors[k])).join(';')
   + '|' + (st.mode === 9 ? '' : st.shots.map((s) => s.id + '@' + s.x + ',' + s.y).sort().join(' '));
-export function checksum(st) { let h = 0x811C; for (const c of canon(st)) h = Math.imul(h ^ c.charCodeAt(0), 0x0193) & 0xFFFF ^ (h >>> 9); return h & 0xFFFF; }
+export function checksum(st, sounds) { let h = 0x811C; for (const c of canon(st) + (sounds?.length ? '|' + sounds.join() : '')) h = Math.imul(h ^ c.charCodeAt(0), 0x0193) & 0xFFFF ^ (h >>> 9); return h & 0xFFFF; }
 
 // Play one scene in both; stop at the first difference (or go on with `stop: false`). `record` gets [flags, TickCounter, checksum]
 // of the original for every step: 1 = light mode, 2 = a new room, 4 = the scene ends here.
@@ -416,8 +417,9 @@ export async function play(s, { skip, stop = true, onStep, record } = {}) {
   const m = original(), rnd = randomOf(s);
   m.random = rnd.r;
   enterOriginal(m, s);
-  const tick0 = m.get('TickCounter'), sb = await enterPort(tick0, s, rnd.js), G = sb.__G;
-  if (record) record.tick = tick0;
+  const tick0 = m.get('TickCounter'), sb = await enterPort(tick0, s, rnd.js), G = sb.__G, S = sb.__S;
+  if (record) { record.tick = tick0; record.snd = Buffer.from(m.ram.subarray(0, 256)).toString('base64'); record.area = m.get('AreaMusic'); }
+  G('soundDriver').v.set(m.ram.subarray(0, 256)); S('areaMusic', m.get('AreaMusic')); m.sounds = []; sb.sounds = [];
   const start = differences(stateOriginal(m), statePort(sb), skip);
   if (start.length && stop) return { step: 0, diff: start, m, sb };
   const frame = () => { try { m.frame(); return true; } catch (e) { if (m.get('Room') === 255) return false; throw e; } };      // he walked off the map
@@ -426,12 +428,11 @@ export async function play(s, { skip, stop = true, onStep, record } = {}) {
     if (s.immortal && m.get('GameMode') === 0) { heal = 8; m.set('Life', m.get('MaxLife')); G('snake').life = G('snake').maxLife; }
     m.press(BIT.filter((_, b) => k & (1 << b)));
     if (!frame()) { record?.push([4, 0, 0]); return { step: i, diff: [], ended: true }; }
-    const tick = m.get('TickCounter'); stepPort(sb, k, s.keys[i - 1] || 0, light, tick);
-    const entered = m.get('GameMode') === 1;
+    const tick = m.get('TickCounter'), entered = m.get('GameMode') === 1; stepPort(sb, k, s.keys[i - 1] || 0, light, tick, entered);
     if (entered) { if (!frame()) { record?.push([4, 0, 0]); return { step: i, diff: [], ended: true }; } newRoomPort(sb); }
-    const o = stateOriginal(m), p = statePort(sb), d = differences(o, p, skip);
+    const o = stateOriginal(m), p = statePort(sb), d = differences(o, p, skip), heard = m.sounds; if (!d.length && m.sounds.join() !== sb.sounds.join()) d.push(['sounds', m.sounds.join(), sb.sounds.join()]); m.sounds = []; sb.sounds = [];
     const ended = m.get('GameStatus') !== 5 || m.get('Room') === 255;
-    record?.push([(light ? 1 : 0) | (entered ? 2 : 0) | (ended ? 4 : 0) | heal, tick, checksum(o)]);
+    record?.push([(light ? 1 : 0) | (entered ? 2 : 0) | (ended ? 4 : 0) | heal, tick, checksum(o, heard)]);
     if (onStep) onStep(i + 1, o, p, d, k, sb);
     if (d.length && stop) return { step: i + 1, diff: d, o, p, m, sb, k };
     if (ended) return { step: i + 1, diff: [], ended: true };
@@ -442,12 +443,13 @@ export async function play(s, { skip, stop = true, onStep, record } = {}) {
 // Play our game alone against a recording of the original: the first step whose checksum differs, or 0.
 export async function replay(s, tick0, rec) {
   const rnd = randomOf(s), sb = await enterPort(tick0, s, rnd.js);
+  sb.__G('soundDriver').v.set(Buffer.from(s.snd, 'base64')); sb.__S('areaMusic', s.area); sb.sounds = [];      // the driver as the original has it here
   for (let i = 0; i < rec.length; i++) {
     const [flags, tick, sum] = rec[i]; if (flags === 4 && !tick && !sum) return 0;
     if (flags & 8) sb.__G('snake').life = sb.__G('snake').maxLife;
-    rnd.next(); stepPort(sb, s.keys[i], s.keys[i - 1] || 0, flags & 1, tick);
+    rnd.next(); stepPort(sb, s.keys[i], s.keys[i - 1] || 0, flags & 1, tick, flags & 2);
     if (flags & 2) newRoomPort(sb);
-    if (checksum(statePort(sb)) !== sum) return i + 1;
+    if (checksum(statePort(sb), sb.sounds) !== sum) return i + 1; sb.sounds = [];
   }
   return 0;
 }

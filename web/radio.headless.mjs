@@ -54,8 +54,9 @@ const test = `
 
   // Intercept the tracked ring source (no audio in the harness).
   let rings = 0, stops = 0;
-  playCallRing = () => { rings++; };
-  stopCallRing = () => { stops++; };
+  let noiseOn = 0, noiseOff = 0; const realSound = sound, ringing = (c) => (c === 3 && radioCallFlag === 1 ? 0x22 : 0);
+  sound = (id) => { if (id === 0x22) rings++; else if (id === 0x28) stops++; else if (id === 0x50) noiseOn++; else if (id === 0x5C) noiseOff++; }; soundOn = true; soundPlaying = ringing;
+  restoreMusic = () => { noiseOff++; };
 
   const skipText = () => { const t = tickCounter; for (let i = 0; i < 3000 && textBox; i++) { tickCounter = 0; textBox.grow = 99; textBox.hold = 0; dismissText(); updateTextBox(); } tickCounter = t; };   // keep pressing until it has closed
   __check('radio.json: room 0 is a call room (RoomsMusic[0] = 8)', callRooms.has(0));
@@ -66,7 +67,7 @@ const test = `
     radioCallFlag === 0 && incomingCallTimer === 32, 'flag='+radioCallFlag+' t='+incomingCallTimer);
   setRoom(7);
   __check('entering a non-call room resets to stopped (flag 2)', radioCallFlag === 2, 'flag='+radioCallFlag);
-  __check('every room entry cuts the ring SFX (SetAreaMusic6)', stops >= 2, 'stops='+stops);
+  __check('entering a room without a ring stops nothing (SetAreaMusic6 looks at the effect channel)', stops === 0, 'stops='+stops);
   setRoom(0);
   __check('re-entering room 0 re-arms', radioCallFlag === 0 && incomingCallTimer === 32);
 
@@ -132,9 +133,6 @@ const test = `
   // ================= The transceiver (RadioLogic) =================
   textsData = __texts; radiocallsData = __radiocalls;
   rooms.set(4, { img: null, collision: __coll0 });
-  let noiseOn = 0, noiseOff = 0;
-  playRadioNoise = () => { noiseOn++; };
-  stopRadioNoise = () => { noiseOff++; };
   // update() increments tickCounter first, so seed 1 -> the tick runs on an even count.
   const iter2 = (n) => { for (let i = 0; i < (n || 1); i++) { tickCounter = 1; update(); } };
 
@@ -143,11 +141,11 @@ const test = `
   __check('UpdateRadio: room 0 callers loaded + auto-tuned to 120.85',
     radioPersons.length === 1 && radioFreq === 0x85, 'freq='+radioFreq.toString(16));
   iter2(10);                                          // pending call ticking
-  stops = 0;
+  noiseOn = 0;
   openRadio();
   __check('#165 the screen is off while the radio is drawn', roomLoadTicks === 14); iter2(14);
   __check('opening the radio stops the incoming call (DrawRadio: flag 2)',
-    gameState === 'radio' && radioCallFlag === 2 && stops === 1 && noiseOn === 1);
+    gameState === 'radio' && radioCallFlag === 2 && noiseOn === 1);
   iter2(1);                                           // idle -> ChkRadioReceiv matches
   __check('auto-reply starts the signal (state 2, LED delay 0x10)',
     radioState === 2 && radioLedDelay === 0x10, 'state='+radioState);
@@ -241,7 +239,7 @@ const test = `
 
   // ===== #77 RadioIdle re-fires the hum when a SEND left a command pending =====
   {
-    let noise = 0; const realNoise = playRadioNoise; playRadioNoise = () => { noise++; };
+    let noise = 0; const realNoise = sound; sound = (id) => { if (id === 0x50) noise++; };
     gameState = 'radio'; radioState = 1; radioCmd = 1; endingStatus = 0;
     radioUpTrigger = false; radioDirTrigger = null; tickCounter = 0;
     radioTick();
@@ -250,7 +248,7 @@ const test = `
     __check('#77 with no pending command the hum is not re-fired', noise === 0, 'n=' + noise);
     noise = 0; radioCmd = 1; endingStatus = 5; tickCounter = 0; radioTick();
     __check('#77 the ending suppresses it (ld a,(EndingStatus) / call z)', noise === 0, 'n=' + noise);
-    endingStatus = 0; playRadioNoise = realNoise;
+    endingStatus = 0; sound = realNoise;
   }
 
   // ===== #43 the incoming ring is suppressed when the FIRST caller cannot answer =====

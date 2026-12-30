@@ -244,13 +244,11 @@ const test = `
   // a boss fight must silence the boss track (it used to keep playing under the death tune and
   // the GAME OVER screen), must NOT bring the area music back, and zeroes DamageDelayTimer.
   {
-    let stopped = 0;
-    bossMusicSrc = { stop() { stopped++; } };
-    areaMusicSrc = null; snake.invulnTimer = 7; gameState = 'play';
+    const real = sendSound, asked = []; sendSound = (m) => asked.push(m); soundOn = true;
+    snake.invulnTimer = 7; gameState = 'play';
     enterDead();
-    __check('dying stops the boss music (SetDead replaces the music channel)',
-      stopped === 1 && bossMusicSrc === null, 'stopped='+stopped);
-    __check('dying in a boss fight does not restart the area music', areaMusicSrc === null);
+    sendSound = real;
+    __check('dying asks for the death music 0x44 and nothing else: it takes the place of the boss music', JSON.stringify(asked) === '[{"sound":68}]', JSON.stringify(asked));
     __check('SetDead zeroes DamageDelayTimer', snake.invulnTimer === 0, 'inv='+snake.invulnTimer);
     gameState = 'play'; snake.controlMod = CONTROL_NORMAL; snake.anim = ANIM_NORMAL; snake.life = snake.maxLife;
   }

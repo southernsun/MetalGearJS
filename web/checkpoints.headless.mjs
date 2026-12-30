@@ -105,9 +105,11 @@ const test = `
   gameState = 'dead'; deadTimer = 1; continueArmed = false;
   update();
   __check('#35 the dead-timer expiry shows the GAME OVER screen', gameState === 'gameover');
-  continueArmed = true; gameOverTimer = 1; update();    // F5 armed -> continue from the checkpoint
+  continueArmed = true; gameOverTimer = 0; update();    // F5 armed -> continue from the checkpoint
   __check('#35 GAME OVER + F5 continues from the checkpoint', gameState === 'play' && currentRoom === 121);
-  gameState = 'gameover'; gameOverTimer = 1; continueArmed = false; update();   // no F5 -> reboot to title
+  gameState = 'gameover'; gameOverTimer = 0; continueArmed = false;
+  const playing = soundPlaying; soundPlaying = () => 0x44; update();
+  __check('GAME OVER stays as long as its music plays', gameState === 'gameover'); soundPlaying = playing; update();   // no F5 -> reboot to title
   __check('#35 GAME OVER with no F5 reboots to the title', gameState === 'title');
 
   // ===== The checkpoint must carry the CONTROL MODE (#125) =====

@@ -6,6 +6,9 @@ Companion to the auto-generated [sound-audit.md](sound-audit.md) (run `node Tool
 to refresh the per-room music table + the music/call/shoot-secure mismatch tallies). This file is the
 hand-curated analysis: what plays per room and per event, ROM source, and what's covered vs missing.
 
+> **Since 0.17.0** the game has no sound files: `web/sound.js` plays the original's data ([rom/sound-driver.md](rom/sound-driver.md)). The
+> `*.wav` names below are history. Which sound comes when is compared with the original by [tools/z80-compare.md](tools/z80-compare.md).
+
 ## Method
 
 `audit-sound.mjs` parses the ROM `RoomsMusic` table (`data/musicradioconfig.asm`, non-Japanese branch)

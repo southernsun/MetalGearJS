@@ -85,7 +85,7 @@ export class Msx {
     if (verify && crc !== ROM_CRC) throw new Error(`the rebuilt game has checksum ${crc.toString(16)}, expected ${ROM_CRC.toString(16)}`);
     this.rom = rom; this.labels = labels; this.vars = resolveVariables();
     this.ram = new Uint8Array(0x4000); this.bank = [0, 1, 2, 3]; this.vdp = new Vdp(); this.keys = new Uint8Array(11).fill(255);
-    this.random = 0; this.cpu = new Z80(this); this.seen = null; this.psg = [];
+    this.random = 0; this.cpu = new Z80(this); this.seen = null; this.sounds = []; this.entry = labels.SetSoundEntry.addr;
     this.boot();
   }
   read(a) {
@@ -94,8 +94,13 @@ export class Msx {
     return a === 6 || a === 7 ? 0x98 : a === 0x2D ? 1 : 0;                                  // VDP port, MSX2
   }
   write(a, v) {
-    if (a >= 0xC000) this.ram[a - 0xC000] = v;
-    else if (a >= 0x6000) this.bank[(a - 0x4000) >> 13] = v & 15;
+    if (a >= 0xC000) {
+      this.ram[a - 0xC000] = v;
+      if (v && (a === 0xC0F4 || a === 0xC0F1)) this.sounds.push(a === 0xC0F1 ? 'r' : 'f' + v.toString(16));                   // MusicToSet, RestoreSoundData
+    } else if (a >= 0x6000) {
+      this.bank[(a - 0x4000) >> 13] = v & 15;
+      if (a === 0x6000 && v === 4 && this.cpu.pc - this.entry < 32 && this.cpu.pc > this.entry) this.sounds.push('s' + this.read(this.cpu.sp + 1).toString(16));      // SetSoundEntry, with the number still on the stack
+    }
   }
   out(p, v) { if (p >= 0x98 && p <= 0x9B) this.vdp.out(p, v); }
   in(p) { return p >= 0x98 && p <= 0x9B ? this.vdp.in(p) : 255; }

@@ -37,9 +37,9 @@ This is the **whole game**, running in your browser:
 
 **How faithful?** Constants, formulas and state machines come straight from the `.asm` (each port cites its source routine).
 The original game's own code also runs next to this one, with the same keys and random numbers, and a tool compares every step and
-the pictures ([`docs/tools/z80-compare.md`](docs/tools/z80-compare.md)). Every room, the boss fights, the menus, the title and the
+the pictures and sounds ([`docs/tools/z80-compare.md`](docs/tools/z80-compare.md)). Every room, the boss fights, the menus, the title and the
 opening play the same; what differs on purpose is listed in [`docs/faithfulness-divergences.md`](docs/faithfulness-divergences.md).
-Sound has not been compared that way yet. 33 test suites with about 2,000 checks guard all this.
+The music and effects are the original's own data, played by a port of its sound driver and sound chip. 34 test suites with about 2,000 checks guard all this.
 
 ## Play it
 

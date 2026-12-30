@@ -30,7 +30,7 @@ sandbox.__check = (n, c, x) => results.push([n, !!c, x]);
 
 const test = `;(function () {
   const C = __check;
-  const sfx = []; playBuf = (b) => { sfx.push(b); };
+  const sfx = []; sound = (id) => { sfx.push(id); };
   actorsData = __A('actors.json'); doorsData = __A('doors.json'); doorTypes = __A('door-types.json');
   doorGfx = __A('door-gfx.json'); textsData = __A('texts.json'); guardsData = {};
   const enter = (n) => {
@@ -134,14 +134,8 @@ const test = `;(function () {
     C('room load times are whole iterations', [ROOM_LOAD_SAME, ...ROOM_LOAD_TILESET].every((v) => v % 2 === 0));
     const t0 = tickCounter, n = roomLoadTicks; for (let i = 0; i < n; i++) update(); C('no game logic runs while loading', tickCounter === t0 && roomLoadTicks === 0); }
 
-  // #16 looping tracks skip their intro
-  { musicLoops = __A('music-loops.json'); assets.taraBuf = { id: 'tara' }; MUSIC_LOOP_KEYS.clear();
-    const src = { buffer: { duration: 170 } }; applyMusicLoop(src, assets.taraBuf);
-    C('#16 Theme of Tara loops its body, not the intro', src.loop && src.loopStart > 70 && src.loopEnd > src.loopStart, src.loopStart + '-' + src.loopEnd);
-    C('#16 every track has a valid loop span', Object.values(musicLoops).every((l) => l.start > 0 && l.end > l.start)); assets.taraBuf = null; }
-
   // #151 lift exits load open (AddDoorsData), so leaving a lift is silent; #150 walls stop Snake between floors
-  { const lift = assets.elevatorDoorBuf = { id: '1B' }, E = __A('elevatorrooms.json'), bad = []; let entered = null, exits = 0, walls = 0;
+  { const lift = SND.elevatorDoor, E = __A('elevatorrooms.json'), bad = []; let entered = null, exits = 0, walls = 0;
     enterDoor = (d) => { entered = [d.dest, snake.x]; };
     for (const r of Object.keys(E).map(Number)) for (const y of [0x34, 0x74, 0xB4]) {
       enter(r); entered = null; snake.controlMod = CONTROL_ELEVATOR; snake.x = 104; snake.y = y;
@@ -225,8 +219,8 @@ const test = `;(function () {
     const got = [f('left'), f('right'), f(null)].join(); C('#85 floor reached: held left -> right, right -> left, none -> unchanged', got === 'right,left,up', got); }
 
   // #86 capture fades the music
-  { let fades = 0; const real = fadeOutMusic; fadeOutMusic = () => { fades++; }; enter(4); let alertStops = 0; const rs = stopAlert; stopAlert = () => { alertStops++; }; gameState = 'capture'; captureStatus = 5; captureTimer = 1; tickCounter = 0; captureTick();
-    C('#86 CaptureSetup fades the music and leaves the alert alone', captureStatus === 6 && fades === 1 && alertStops === 0, fades + '/' + alertStops); fadeOutMusic = real; stopAlert = rs; }
+  { const fades = [], real = musicTo; musicTo = (id) => { fades.push(id); }; enter(4); fades.length = 0; let alertStops = 0; const rs = stopAlarm; stopAlarm = () => { alertStops++; }; gameState = 'capture'; captureStatus = 5; captureTimer = 1; tickCounter = 0; captureTick(); captureTick();
+    C('#86 CaptureSetup fades the music and leaves the alert alone', captureStatus === 6 && fades.join() === '92' && alertStops === 0, fades + '/' + alertStops); musicTo = real; stopAlarm = rs; }
 
   // #92 ChkDogNearPlayer boxes
   { snake.x = 100; snake.y = 100; const near = (d, x, y) => dogNearPlayer({ dir: d, x, y });
@@ -238,10 +232,10 @@ const test = `;(function () {
 
   // #126 a punch 1 px short of a wall still sounds
   { enter(4); guards.length = 0; guard = null; const solid = new Array(768).fill(0); for (let y = 0; y < 24; y++) solid[y * 32 + 20] = 1;
-    assets.collision = { width: 32, height: 24, solid, tiles: new Array(768).fill(0) }; assets.punchWallBuf = { id: 9 };
+    assets.collision = { width: 32, height: 24, solid, tiles: new Array(768).fill(0) };
     snake.x = 100; snake.y = 100; hold('right'); for (let i = 0; i < 90; i++) { step(); normalControl(); }
     const x = snake.x; sfx.length = 0; punchQueued = true; step(); normalControl();
-    C('#126 punching the wall Snake is standing against plays SFX 9', sfx.includes(assets.punchWallBuf) && snake.controlMod === CONTROL_PUNCH, 'x=' + x);
+    C('#126 punching the wall Snake is standing against plays SFX 9', sfx.includes(9) && snake.controlMod === CONTROL_PUNCH, 'x=' + x);
     snake.controlMod = CONTROL_NORMAL; snake.x = 60; sfx.length = 0; punchQueued = true; step(); normalControl();
     C('#126 punching air is silent', sfx.length === 0); }
 

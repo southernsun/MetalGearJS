@@ -72,7 +72,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(file
       const record = [], r = await C.play(s, { record });
       if (r.diff.length) { process.send(`room ${room} seed ${seed} ${Object.keys(mode)} differs at step ${r.step}: ${r.diff.join(' ')}`); process.exit(1); }
       const { keys, bot, ...rest } = s; if (bot) rest.bot = true;
-      out.push([i, { ...rest, ...(mode.mission ? { mission: room } : {}), tick: record.tick, run: seed, mode: Object.keys(mode)[0] || '', steps: record.length }, record, bot ? keys.slice(0, record.length) : []]);
+      out.push([i, { ...rest, ...(mode.mission ? { mission: room } : {}), tick: record.tick, snd: record.snd, area: record.area, run: seed, mode: Object.keys(mode)[0] || '', steps: record.length }, record, bot ? keys.slice(0, record.length) : []]);
     }
     process.send(out, () => process.exit(0));
     await new Promise(() => {});

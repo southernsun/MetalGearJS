@@ -138,8 +138,7 @@ const test = `
   // ===== #55 punch SFX only on contact =====
   // chkPunch plays nothing; SFX 9 comes from ChkPunchColl on a solid probe, SFX 8 from
   // ChkPunchEnemy4 on a landed hit. An air punch is silent.
-  const sfx=[]; const realPlayBuf=playBuf; playBuf=(b)=>{ if(b) sfx.push(b); };
-  assets.punchBuf='SFX8'; assets.punchWallBuf='SFX9';
+  const sfx=[]; const realSound=sound; sound=(id)=>{ sfx.push(id); };
   reset(); currentRoom=0; guards=[]; guard=null;        // nothing to hit, open ground
   snake.x=200; snake.y=150; snake.state='idle'; snake.controlMod=CONTROL_NORMAL;
   sfx.length=0; punchQueued=true; normalControl();
@@ -153,7 +152,7 @@ const test = `
   assets.collision.solid.fill(0); invalidateCollision();
   assets.collision.solid[(150>>3)*W2 + ((200+7+2)>>3)] = 1; invalidateCollision();
   sfx.length=0; punchQueued=true; normalControl();
-  __check('#55 punching a WALL plays SFX 9 only', sfx.length===1 && sfx[0]==='SFX9',
+  __check('#55 punching a WALL plays SFX 9 only', sfx.length===1 && sfx[0]===9,
     JSON.stringify(sfx));
   // The regression this guards: an un-offset probe reports clear when Snake is stopped against the
   // wall, so nothing sounds. Put the wall ONLY where the 2px offset reaches and it must still fire.
@@ -165,15 +164,15 @@ const test = `
     assets.collision.solid[onlyAhead] = 1; invalidateCollision();
     sfx.length=0; punchQueued=true; normalControl();
     __check('#108 the wall thud uses the 2px-ahead probe (flush against a wall still sounds)',
-      sfx.includes('SFX9'), JSON.stringify(sfx));
+      sfx.includes(9), JSON.stringify(sfx));
   }
   // connecting with a guard -> SFX 8
   reset(); currentRoom=0; snake.x=200; snake.y=150; snake.dir='left';
   snake.state='idle'; snake.controlMod=CONTROL_NORMAL;
   guards=[makeGuard({x:190,y:150,dir:'right',path:[[190,150]]})]; guard=guards[0];
   sfx.length=0; punchQueued=true; normalControl(); chkTouchEnemies(); punchNow=false;
-  __check('#55 a CONNECTING punch plays SFX 8', sfx.includes('SFX8'), JSON.stringify(sfx));
-  playBuf=realPlayBuf;
+  __check('#55 a CONNECTING punch plays SFX 8', sfx.includes(8), JSON.stringify(sfx));
+  sound=realSound;
 
   // ===== #52 ladder mount/dismount need a fresh press =====
   // ChkStartClimb (:9338) reads the Up TRIGGER; ChkExitLadders (:9378) the Left/Right trigger.

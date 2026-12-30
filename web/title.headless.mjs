@@ -58,9 +58,8 @@ const test = `
   fontImg = {}; fontMeta = __fontMeta;
   konamiLogoImg = { width: 168, height: 48, __konami: true };
   metalImg = { __metal: true }; gearImg = { __gear: true };
-  assets.logoMoveBuf = 'SFX47'; assets.logoStopBuf = 'SFX4A';
   const sfx = [];
-  playBuf = (b) => sfx.push(b);
+  sound = (id) => sfx.push(id);
   const iter = (n) => { for (let i = 0; i < (n || 1); i++) { tickCounter = 1; update(); } };
 
   // --- the Konami reveal: 1 line per 2 iterations, 49 lines, then the 0x20 hold ---
@@ -87,7 +86,7 @@ const test = `
     titlePhase === 'konami-hold', 'phase='+titlePhase);
   iter(256 - 0x20);
   __check('hold elapses into the swoop', titlePhase === 'swoop' && titleCnt === 13);
-  iter(1); __check('#169 LogoSfx takes an iteration: SFX 0x47', titleCnt === 12 && sfx.includes('SFX47'));
+  iter(1); __check('#169 LogoSfx takes an iteration: SFX 0x47', titleCnt === 12 && sfx.includes(0x47));
   __tcalls.length = 0;
   iter(11);
   const steps = __tcalls.filter((c) => c.m === 'drawImage' && c.a[0].__metal);
@@ -121,7 +120,7 @@ const test = `
   titlePhase = 'konami-reveal'; titleCnt = 0; sfx.length = 0;
   titleSkip();
   __check('any key during the boot skips to the parked title + SFX 0x4A',
-    titlePhase === 'ready' && sfx.includes('SFX4A'));
+    titlePhase === 'ready' && sfx.includes(0x4A));
   __check('still in the title (arrows are inert on ready — only Fire starts)', gameState === 'title');
   // ==== GS_PlayStart: the blinking "PLAY START" before the game starts =====================
   textsData = __texts;
@@ -234,7 +233,7 @@ const test = `
   __check('the cycle advances to the radio-tutorial scene (idx 1)', demoSceneIdx === 1);
 
   demoActive = true; demoSceneIdx = 0; sfx.length = 0; endDemo(true);
-  __check('#165 a key during the demo goes to the menu with SFX 0x4A (GoToMenu)', titlePhase === 'ready' && sfx.includes('SFX4A'), titlePhase);
+  __check('#165 a key during the demo goes to the menu with SFX 0x4A (GoToMenu)', titlePhase === 'ready' && sfx.includes(0x4A), titlePhase);
 
   // ==== Radio-tutorial demo scene (idx 1) ====
   startDemo();

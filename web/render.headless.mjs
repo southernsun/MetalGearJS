@@ -402,14 +402,12 @@ S('mgImg', img('mg')); S('mgBgImg', img('mgbg')); S('mgFlashImg', img('mgflash',
 
 // ---- #163 PrintPause: a black 40x8 box at (108,88) with PAUSE on it; the audio context stops and sound 4Dh plays ----
 {
-  const log = []; const ac = (n) => ({ state: 'running', suspend: () => { log.push(n + ' stop'); return Promise.resolve(); }, resume: () => { log.push(n + ' on'); return Promise.resolve(); }, destination: {},
-    createBufferSource: () => ({ connect() {}, set buffer(b) { log.push(n + ' plays ' + b); }, start() {} }) });
-  sandbox.window.AudioContext = function () { return ac('second'); };
-  S('audioCtx', ac('game')); G('assets').pauseBuf = 'pause'; S('running', true); S('currentRoom', 95); S('gameState', 'play'); S('fontImg', img('font')); S('fontMeta', A('font.json'));
+  const log = []; const ac = (n) => ({ state: 'running', suspend: () => { log.push(n + ' stop'); return Promise.resolve(); }, resume: () => { log.push(n + ' on'); return Promise.resolve(); }, destination: {} });
+  const send = G('sendSound'); S('sendSound', (m) => log.push(JSON.stringify(m))); S('soundOn', true); S('audioCtx', ac('game')); S('running', true); S('currentRoom', 95); S('gameState', 'play'); S('fontImg', img('font')); S('fontMeta', A('font.json'));
   draws.length = 0; G('togglePause')();
   const box = draws.findIndex((c) => c.op === 'fillRect' && c.args.join() === '108,88,40,8'), last = draws.slice(box + 1).filter((c) => c.op === 'drawImage').map((c) => c.args[5] + ',' + c.args[6]).join(' ');
   check('#163 PAUSE stands at (108,88) on a black box, on top of everything', box > 0 && last === '108,88 116,88 124,88 132,88 140,88', last);
-  G('togglePause')(); check('#163 the music stops, the pause sound plays, and going on resumes it', log.join('; ') === 'game stop; second plays pause; game on', log.join('; '));
+  G('togglePause')(); check('#163 the pause sound puts the music away (0x4D), going on brings it back', log.join('; ') === '{"restore":true};{"sound":77};{"restore":true}'.replaceAll(';', '; '), log.join('; ')); S('sendSound', send);
   S('audioCtx', null); S('running', false);
 }
 

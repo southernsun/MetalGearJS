@@ -47,9 +47,8 @@ const test = `
   textsData = __texts;
   fontImg = {}; fontMeta = __fontMeta;
   gameState = 'play';
-  assets.textBuf = 'SFX23';
   const sfx = [];
-  playBuf = (b) => sfx.push(b);
+  sound = (id) => sfx.push(id);
   // Readable decode of the raw ROM char codes (font glyph chart; see export-texts.mjs).
   const R = { 0x3a:'(c)', 0x3d:'!', 0x3e:'!!', 0x40:'-', 0x5b:'?', 0x5c:'.', 0x5e:'.', 0x5f:',', 0x60:',', 0x97:"'" };
   const rd = (s) => [...s].map((c) => R[c.charCodeAt(0)] || c).join('');
@@ -76,7 +75,7 @@ const test = `
   tickCounter = 0; sfx.length = 0;
   for (let i = 0; i < 4; i++) tick();
   __check('exactly 1 char after 4 ticks (mask 3, full tick rate)', textBox.shown === 1, 'shown='+textBox.shown);
-  __check('print SFX per visible char', sfx.length === 1 && sfx[0] === 'SFX23', 'sfx='+sfx.length);
+  __check('print SFX per visible char', sfx.length === 1 && sfx[0] === 0x23, 'sfx='+sfx.length);
   for (let i = 0; i < 4 * 4; i++) tick();
   __check('5 chars after 20 ticks ("THIS "), space silent', textBox.shown === 5 && sfx.length === 4,
     'shown='+textBox.shown+' sfx='+sfx.length);
@@ -187,7 +186,7 @@ const test = `
 
   // ===== #82 STAFF roll print speed + silence =====
   { // #82 measure the actual print RATE: mask 7 must yield half the characters of mask 3
-    const realPlay = playBuf; playBuf = () => {};
+    const realPlay = sound; sound = () => {};
     const printed = (id) => {
       endingStatus = 0; setText(id); opened(); textBox.pages = [['ABCDEFGHIJKLMNOP']];
       textBox.shown = 0; textBox.wait = false; tickCounter = 0;
@@ -197,18 +196,18 @@ const test = `
     const fast = printed(1), staff = printed(45);
     __check('#82 the STAFF roll (text 45) prints at HALF speed (mask 7 vs 3)',
       staff * 2 === fast, 'normal=' + fast + ' staff=' + staff);
-    playBuf = realPlay;
+    sound = realPlay;
   }
   { // drive the printer and count SFX per tick-mask
-    const realPlay = playBuf; let blips = 0; playBuf = () => { blips++; };
-    endingStatus = 10; setText(45); opened(); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
+    const realPlay = sound; let blips = 0; sound = () => { blips++; };
+    endingStatus = 8; setText(45); opened(); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
     for (let k = 0; k < 64; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); }
-    __check('#82 the ending staff roll prints SILENTLY (EndingStatus 10)', blips === 0, 'blips='+blips);
+    __check('#82 the ending staff roll prints SILENTLY (EndingStatus 10, our 8)', blips === 0, 'blips='+blips);
     endingStatus = 0; blips = 0;
     setText(1); opened(); textBox.pages = [['ABCD']]; textBox.shown = 0; textBox.wait = false;
     for (let k = 0; k < 64; k++) { tickCounter = (tickCounter + 1) & 0xff; updateTextBox(); }
     __check('#82 a normal text still blips per character', blips > 0, 'blips='+blips);
-    playBuf = realPlay; textBox = null; gameState = 'play';
+    sound = realPlay; textBox = null; gameState = 'play';
   }
   { // DrawSnakeFrame runs with every character; TW_TextEnd closes his mouth
     setText(10); opened(); textBox.pages = [['ABCDEFGH']]; textBox.shown = 0; textBox.wait = false; tickCounter = 0; const seen = new Set();

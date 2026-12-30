@@ -147,7 +147,7 @@ const test = `
     ftKO=true; midBosses.length=0; ftFlames=[];
   }
   { // Arnold, against arnold.asm (v0.13.2)
-    itemsTaken.delete(28); snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=startBossMusic; startBossMusic=()=>{mus++;}; buildMidBosses(83); startBossMusic=om;
+    itemsTaken.delete(28); snake.x=60; snake.y=118; snake.life=200; let mus=0; const om=setBossMusic; setBossMusic=()=>{mus++;}; buildMidBosses(83); setBossMusic=om;
     const [p,q]=midBosses; roomItems=[null,null,null];
     __check('Arnolds: both start facing left (bit 6 of Y is 0), and there is NO boss music', p.face==='left' && q.face==='left' && mus===0);
     __check('Arnold: the wait is 1..47 iterations', (() => { const w=Array.from({length:8000},(_,i)=>arnoldRndWait({anim:i&255})); return Math.min(...w)===1 && Math.max(...w)===47; })());
@@ -222,9 +222,9 @@ const test = `
   { midBosses.length = 0; dozerKO = false; buildMidBosses(71); snake.x = 0x70; snake.y = 0xBA; const d = midBosses[0], stops = []; let py = -1, n = 0;
     for (let k = 0; k < 260; k++) { iter2(midBossTick, 1); if (d.y === py) n++; else { if (n > 5) stops.push(Math.floor(py)); n = 0; py = d.y; } }
     __check('the Bulldozer stops at Y 49, 73, 109 (video: 47 + 48 + 48 steps, MoveActor after the logic)', stops.join() === '49,73,109', stops.join()); }
-  { midBosses.length = 0; tankKO = false; dozerKO = false; buildMidBosses(71); const d = midBosses[0], snd = []; const real = playBuf; playBuf = (b) => snd.push(b);
-    assets.guardDeadBuf = 'dead'; assets.explosionBuf = 'boom'; d.life = 0; iter2(midBossTick, 1); playBuf = real;
-    __check('KillActor: SFX 0x16 when a big boss dies', snd.join() === 'dead', snd.join());
+  { midBosses.length = 0; tankKO = false; dozerKO = false; buildMidBosses(71); const d = midBosses[0], snd = []; const real = sound; sound = (id) => snd.push(id);
+    d.life = 0; iter2(midBossTick, 1); sound = real;
+    __check('KillActor: SFX 0x16 when a big boss dies', snd[0] === 0x16, snd.join());
     __check('the Bulldozer sets BossTank_KO at once (its KO_POINTER), its own flag at the end', tankKO && !dozerKO);
     iter2(midBossTick, 0x10); __check('...DismissActor9 -> SetBulldozerKO', dozerKO && midBosses.length === 0); dozerKO = false; tankKO = false; buildMidBosses(71); }
   // the earlier phases still stop between accelerations

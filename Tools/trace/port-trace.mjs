@@ -63,14 +63,18 @@ export async function loadPort({ random, screen } = {}) {        // screen: { ca
                      const q = screen && screen.image(path.join(webDir, String(s).split('?')[0])); if (q) { this.width = q.width; this.height = q.height; this.pixels = q.pixels; }
                      Promise.resolve().then(() => (screen && !q ? this.onerror : this.onload)?.()); } get src() { return this._src; } },
   };
-  sandbox.globalThis = sandbox;
+  sandbox.globalThis = sandbox; sandbox.atob = atob;
   const src = fs.readFileSync(path.join(webDir, 'game.js'), 'utf8').replace(/\bmain\(\);\s*$/, '\n');
   // Accessors in game.js's own lexical scope (its `let`s are not sandbox properties).
   const glue = '\n;globalThis.__G = (n) => eval(n);' +
                '\nglobalThis.__S = (n, v) => { globalThis.__v = v; eval(n + " = globalThis.__v"); };\n';
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(webDir, 'sound.js'), 'utf8'), sandbox, { filename: 'sound.js' });
   vm.runInContext(src + glue, sandbox, { filename: 'game.js' });
   await vm.runInContext('loadAssets()', sandbox);
+  // What our game asks of the sound driver, in the words of msx.mjs. The driver runs when the caller says so: sb.tickSound().
+  const G = sandbox.__G, send = G('sendSound'), hex = (n) => n.toString(16); sandbox.sounds = []; sandbox.tickSound = G('soundTick'); sandbox.__S('soundTick', () => {});
+  sandbox.__S('sendSound', (m) => { if (m.sound !== undefined) sandbox.sounds.push('s' + hex(m.sound)); if (m.fadeTo !== undefined) sandbox.sounds.push('f' + hex(m.fadeTo)); if (m.restore) sandbox.sounds.push('r'); send(m); });
   return sandbox;
 }
 

@@ -34,6 +34,8 @@ function phasePort(G) {
 }
 // name: 'title' (the logo and all four demos) or 'start' (a key in the demo, a key on the title, the intro, the first steps).
 // record: an array that gets [flags, TickCounter, checksum] for every step. replay: such a list; then our game plays alone.
+// The sounds both asked for in this step, as a piece of text for the comparison.
+const heard = (o) => { const t = o.sounds.join(); o.sounds = []; return t && ' ' + t; };
 export async function screens(name, { all = false, log = console.log, record, replay, screen, look } = {}) {      // look: called after every step, for pictures.mjs
   const r = rng(77); let R = 1; const m = replay ? null : new Msx(); if (m) m.random = () => R;
   const sb = await loadPort({ random: () => (R + 0.5) / 128, screen }), G = sb.__G, S = sb.__S; if (screen) S('WALK_LEAD', 0); G('resetGameStat')();
@@ -49,7 +51,7 @@ export async function screens(name, { all = false, log = console.log, record, re
       flags = (light ? 1 : 0) | (phaseOriginal(m) === 'intro 0' ? 4 : 0) | (m.get('GameMode') === 1 ? 2 : 0) | (phaseOriginal(m) === 'demo' && m.get('GameSubstatus') && !(m.get('DemoPlayId') & 1) ? 8 : 0);
       if (flags & 2) m.frame();
     } else [flags, tick, sum] = replay[i];
-    const hit = k & ~before, was = phasePort(G);
+    const hit = k & ~before, was = phasePort(G); sb.tickSound(); if (flags & 2) sb.tickSound();
     if (hit && G('demoActive')) G('endDemo')(true);
     else if (hit && G('gameState') === 'title') { if (G('titlePhase') === 'ready') G('titleStartGame')(); else if (G('titlePhase') !== 'playstart') G('titleSkip')(); }
     if (G('gameState') === 'text' && hit & 32) G('dismissText')();
@@ -69,9 +71,9 @@ export async function screens(name, { all = false, log = console.log, record, re
       if (phase.startsWith('intro')) st.mode = st.ctl = st.dir = 0; return { text: phase + ' ' + checksum(st), st };
     };
     const b = view(phasePort(G), () => (G('gameState') === 'title' ? null : statePort(sb)), () => [G('radioLedCnt'), G('gameState') === 'text' ? G('textBox').id : 0]);
-    if (!m) { if (hash(b.text) !== sum) return { step: i, diff: 'differs from the recording' }; continue; }
+    b.text += heard(sb); if (!m) { if (hash(b.text) !== sum) return { step: i, diff: 'differs from the recording' }; continue; }
     const a = view(phaseOriginal(m), () => (phaseOriginal(m) === 'demo' && !m.get('GameSubstatus') ? null : stateOriginal(m)), () => [m.get('RadioLedCnt'), m.get('GameMode') === 10 ? m.get('TextId') : 0]);
-    record?.push([flags, tick, hash(a.text)]);
+    a.text += heard(m); record?.push([flags, tick, hash(a.text)]);
     if (a.text === b.text) continue;
     const line = a.text + ' | ' + b.text + (a.st && b.st ? '   ' + differences(a.st, b.st).map((x) => x[0] + ': ' + x[1] + ' | ' + x[2]).join('; ') : '');
     if (line !== last) log(i + ' ' + line); last = line;
@@ -83,13 +85,13 @@ const hash = (t) => { let h = 0x811C; for (const c of t) h = Math.imul(h ^ c.cha
 
 // The ending: the step at which each thing happens.
 export async function ending({ all = false, log = console.log } = {}) {
-  const m = original(); m.load(m.start); m.random = () => 0; m.set('SelectedItem', 0); m.call('SetGameStatus', { a: 8 }); m.press([]); m.frame();
-  const sb = await loadPort({ random: () => 0 }), G = sb.__G; sb.__S('gameState', 'play'); sb.__S('tickCounter', m.get('TickCounter')); G('escapeEnding')();
+  const m = original(); m.load(m.start); m.random = () => 0; m.set('SelectedItem', 0); m.sounds = []; m.call('SetGameStatus', { a: 8 }); m.press([]); m.frame();
+  const sb = await loadPort({ random: () => 0 }), G = sb.__G; sb.__S('gameState', 'play'); sb.__S('tickCounter', m.get('TickCounter')); sb.sounds = []; G('escapeEnding')(); G('soundDriver').v.set(m.ram.subarray(0, 256));
   for (let i = 0; i < 9000; i++) {
-    m.frame(); G('update')();
+    m.frame(); sb.tickSound(); G('update')();
     const over = m.get('GameStatus') !== 8, text = G('gameState') === 'text', st = m.get('EndingStatus');
-    const a = over ? 'title' : [ENDING[st], m.get('GameMode') === 10 ? m.get('TextId') : 0, m.get('RadioFreq'), st > 4 ? m.get('RadioLedCnt') : 0, m.get('PlayerX')].join();
-    const b = G('gameState') === 'title' ? 'title' : [G('endingStatus') === 4 && !G('endingRadio') ? 4 : G('endingStatus'), text ? G('textBox').id : 0, G('radioFreq'), st > 4 ? G('radioLedCnt') : 0, Math.floor(G('snake').x)].join();
+    const a = over ? 'title' : [ENDING[st], m.get('GameMode') === 10 ? m.get('TextId') : 0, m.get('RadioFreq'), st > 4 ? m.get('RadioLedCnt') : 0, m.get('PlayerX')].join() + heard(m);
+    const b = G('gameState') === 'title' ? 'title' : [G('endingStatus') === 4 && !G('endingRadio') ? 4 : G('endingStatus'), text ? G('textBox').id : 0, G('radioFreq'), st > 4 ? G('radioLedCnt') : 0, Math.floor(G('snake').x)].join() + heard(sb);
     if (a !== b) { log(i + ' ' + a + ' | ' + b); if (!all) return { step: i, diff: a + ' | ' + b }; }
     if (over) return { step: i, diff: '' };
   }
@@ -121,10 +123,16 @@ export async function over([room, from], seed, { all = false, log = console.log 
   // everything that happened since must be gone again
   for (const [f, g] of STORY.slice(0, 14)) { const n = f.startsWith('PrisonWall') ? 7 : 1; m.set(f, n); S(g, n === 7 ? 7 : true); }
   m.set('RescuedCnt', 2); S('rescuedCnt', 2); m.set('RadioFreq', 0x48); S('radioFreq', 0x48); m.set('Class', 1); G('snake').class = 1;
-  m.set('Life', 0); m.call('SetDead'); G('snake').life = 0; G('enterDead')();
-  for (let i = 0; i < 400 && m.get('GameStatus') !== 6; i++) { m.press([]); m.frame(); } for (let i = 0; i < 400 && G('gameState') !== 'gameover'; i++) G('update')();
-  for (let i = 0; i < 3000 && m.get('GameStatus') !== 5; i++) { m.press(i === 20 ? ['f5'] : []); m.frame(); }
-  S('continueArmed', true); for (let i = 0; i < 3000 && G('gameState') !== 'play'; i++) G('update')();
+  G('soundDriver').v.set(m.ram.subarray(0, 256)); m.sounds = []; sb.sounds = []; let long = 0, ours = 0;
+  m.set('Life', 0); m.call('SetDead'); G('snake').life = 0; G('enterDead')(); sb.__S('deadTimer', 0x80);
+  for (let i = 0; i < 400 && m.get('GameStatus') !== 6; i++, long++) { m.press([]); m.frame(); } for (let i = 0; i < 400 && G('gameState') !== 'gameover'; i++, ours++) { sb.tickSound(); G('update')(); }
+  for (let i = 0; i < 3000 && m.get('GameStatus') === 6; i++, long++) { m.press(i === 20 ? ['f5'] : []); m.frame(); }
+  const a = m.sounds.join(), b0 = sb.sounds.join();
+  S('continueArmed', true); for (let i = 0; i < 3000 && G('gameState') === 'gameover'; i++, ours++) { sb.tickSound(); G('update')(); }
+  if (a !== b0 || Math.abs(long - ours) > 1) return { step: 0, diff: `game over: ${a}, ${long} iterations | ${b0}, ${ours}` };
+  for (let i = 0; i < 3000 && m.get('GameStatus') !== 5; i++) { m.press([]); m.frame(); }
+  for (let i = 0; i < 3000 && G('gameState') !== 'play'; i++) G('update')();
+  G('soundDriver').v.set(m.ram.subarray(0, 256));
   G('flushRoomEntryInit')(); S('roomLoadTicks', 0); before = 0;
   const d = check('continue'); if (d && !all) return { step: 0, diff: d };
   for (let i = 0, k = 0; i < 200; i++) { if (i % 12 === 0) k = r(5) ? 1 << r(4) : 0; if (!step(k)) break; const e = check(''); if (e) return { step: i, diff: e }; if (m.get('GameStatus') !== 5) break; }

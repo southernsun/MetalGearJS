@@ -13,6 +13,9 @@ operations you'll most likely want to perform. The original engine is documented
 [sound-driver](../rom/sound-driver.md); the byte-stream language in
 [music-format](../rom/music-format.md).
 
+> The browser game does not use this player any more (since 0.17.0). Until then its chip counted at clock / 16 instead of clock / 8, so all
+> sound was an octave too low; that is repaired here too. `web/sound.js` is the version that is checked against the original.
+
 ## File map
 
 | File | Role |

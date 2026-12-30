@@ -332,7 +332,7 @@ names and start addresses; the engine is a port of the ROM driver):
 | --- | --- | --- |
 | Rooms/collision/doors/door gfx/HUD icons/font/CALL sign/alert icons/names | `Tools/RoomViewer --export-web` (+ flags) | web/assets/* |
 | Snake / guard / prisoner sprites, Zzz, bullet | `Tools/MetalGearSpriteMover`, RoomViewer flags | snake.png, guard.png, … |
-| Music/SFX → WAV | `Tools/ThemeOfTaraPlayer --export-sfx "<name>"` | *.wav |
+| Music and effects, as the original stores them | `node Tools/export-sound.mjs` | sound-data.json |
 | Items in rooms | `node Tools/export-items.mjs` | items.json |
 | Radio-call room bit | `node Tools/export-radio.mjs` | radio.json |
 | Radio callers per room | `node Tools/export-radiocalls.mjs` (radio-answer-call change) | radiocalls.json |

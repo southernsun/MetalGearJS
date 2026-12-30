@@ -516,6 +516,19 @@ pictures had been compared.
   (`web/original.headless.mjs`). `title.headless.mjs` starts its game with a leftover figure.
 - **Rule:** when code moves into one caller, look for the other callers of the ROM routine (`grep AnimatePlayer`, `SetPlayerSpr_`).
 
+### All sound was an octave too low (#173), and some sounds did not exist (#174)
+
+- **Why it was not caught:** the sound files came from our own player, and nobody ever held them against the original. The player's chip had
+  one wrong number (clock / 16 for clock / 8), every file went through it, so all of them agreed with each other. The audit of sounds
+  (`audit-sound.mjs`) reads tables: it knows which music belongs to a room, not what is heard or when. And the comparison with the original
+  said "sound: not compared", which we wrote down and left.
+- **Evidence:** in three places of a video of the original the pitch is 0.0 semitones from what the original code asks of the chip, and 12
+  above our file. 82 of 220 rooms asked for a different sound than the original within 300 steps.
+- **Port-invented:** the sound of an arriving reinforcement. There is no such request in the ROM, so no sweep from ROM to port could find it.
+- **Now:** `sound.headless.mjs` checks the driver against a recording of the original and the chip against its data sheet; every step of
+  `original.headless.mjs` includes the sounds that were asked for; `run.mjs` and `screens.mjs` report a different sound like any other difference.
+- **Rule:** "not compared yet" in a document is an open bug. An exporter needs one check against something that is not ours.
+
 ## Actions
 
 | # | Action | State |

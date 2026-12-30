@@ -31,7 +31,7 @@ function fsFetch(src) {
 
 const results = [];
 const sandbox = {
-  console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat, String, Number, Promise, queueMicrotask, Proxy, Uint8ClampedArray, Uint8Array, Float32Array, ArrayBuffer,
+  atob, console, Math, Date, JSON, Set, Map, Array, Object, URLSearchParams, isNaN, parseInt, parseFloat, String, Number, Promise, queueMicrotask, Proxy, Uint8ClampedArray, Uint8Array, Float32Array, ArrayBuffer,
   requestAnimationFrame: () => 0, setInterval: () => 0, clearInterval: () => 0, setTimeout: () => 0, clearTimeout: () => 0,
   document: { getElementById: () => el(), addEventListener(){}, removeEventListener(){}, createElement: () => el(), body: el() },
   window: { addEventListener(){}, removeEventListener(){}, AudioContext: undefined, webkitAudioContext: undefined, location: { search:'', hash:'', href:'' } },
@@ -44,7 +44,7 @@ const sandbox = {
 sandbox.globalThis = sandbox;
 sandbox.__check = (name, cond, extra='') => results.push({ name, ok: !!cond, extra });
 
-let src = fs.readFileSync(path.join(dir, 'game.js'), 'utf8').replace(/\bmain\(\);\s*$/, '// main() stripped\n');
+let src = fs.readFileSync(path.join(dir, 'sound.js'), 'utf8') + '\n' + fs.readFileSync(path.join(dir, 'game.js'), 'utf8').replace(/\bmain\(\);\s*$/, '// main() stripped\n');
 
 const test = `
 globalThis.__run = async () => {

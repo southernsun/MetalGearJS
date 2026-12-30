@@ -19,6 +19,25 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.17.0 — 2026-12-30
+
+The sound of the original: its own sound driver and the sound chip of the MSX now run in the browser. (#173, #174)
+
+### Changed
+- **Pitch:** all music and effects were one octave too low, and noise too slow. Both are right now, and so is the balance between loud and
+  soft sounds.
+- **Music** pauses and goes on where it was after the radio and the pause, fades out before the next piece, and gives up its third voice for
+  an effect, like on the MSX.
+- **Smaller download:** 9 KB of music data instead of 41 MB of sound files.
+- **GAME OVER** and the big explosion of the ending last as long as their sound.
+
+### Fixed
+- **Extra sounds** are gone: arriving reinforcements are silent, and the alarm music no longer starts again for every guard that joins in.
+- **Missing sounds** are back: every sting of a scorpion, the ambush at the lorries, the boss music of the four guards with silencers.
+- **Radio:** when an alarm ends in a room with a call, that call comes again. The call keeps ringing at the right speed while Snake dies.
+- **Land mine:** its alarm has the red alert music.
+- **Moment:** shots, doors, hits, the title and the opening sound in exactly the same step as in the original.
+
 ## 0.16.0 — 2026-12-30
 
 More than one saved game, and Snake swims again in the opening scene. (#171, #172)

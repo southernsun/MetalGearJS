@@ -110,10 +110,9 @@ const test = `
   __check('item title row drawn at y=16', fontAt(16));
   __check('item menu has no OPTION (y=144 clear)', !fontAt(144));
 
-  // --- SFX intercept: playCursor/playUseItem route through the playBuf function binding ---
-  assets.cursorBuf = 'SFX20'; assets.useItemBuf = 'SFX21';
+  // --- every sound the game asks for goes through sound() ---
   const sfx = [];
-  playBuf = (b) => sfx.push(b);
+  sound = (id) => sfx.push(id); soundOn = true;
 
   // --- weapon grid (CtrlMenuWeapon, Banks0123.asm:11387): SelectIdx 1-7, clamps, select-on-move ---
   selectedWeapon = HAND_GUN; gameState='play'; openMenu('weapon');
@@ -123,7 +122,7 @@ const test = `
     selectIdx === 1 && selectedWeapon === HAND_GUN && sfx.length === 0, 'idx='+selectIdx);
   menuMove('down');
   __check('weapon down 1->2 selects the slot-2 weapon immediately + SFX 0x20',
-    selectIdx === 2 && selectedWeapon === menuEntries[1] && eq(sfx, ['SFX20']),
+    selectIdx === 2 && selectedWeapon === menuEntries[1] && eq(sfx, [0x20]),
     'idx='+selectIdx+' sel='+selectedWeapon);
   menuMove('right');
   __check('weapon right 2->6 (column jump) selects the slot-6 weapon',
@@ -201,7 +200,7 @@ const test = `
   snake.anim = ANIM_NORMAL;
   menuFireTrigger = true; menuTick();
   __check('ration use: heal to MaxLife + consume one + SFX 0x21',
-    snake.life === snake.maxLife && items.get(SELECTED_RATION) === 1 && eq(sfx, ['SFX21']),
+    snake.life === snake.maxLife && items.get(SELECTED_RATION) === 1 && eq(sfx, [0x21]),
     'life='+snake.life+' rations='+items.get(SELECTED_RATION));
   snake.life = 5;
   menuFireTrigger = true; menuTick();

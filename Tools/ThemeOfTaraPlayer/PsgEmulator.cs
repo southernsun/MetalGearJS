@@ -6,9 +6,9 @@ namespace ThemeOfTaraPlayer;
 /// </summary>
 public class PsgEmulator
 {
-    // PSG clock on MSX2 is 1.7897725 MHz, divided by 16 for tone generation
+    // PSG clock on MSX2 is 1.7897725 MHz, and its counters run at 1/8 of it: a tone changes sides once per period, so it sounds at clock / (16 * period)
     private const double PsgClock = 1789772.5;
-    private const double ToneDivisor = 16.0;
+    private const double ToneDivisor = 8.0;
 
     public int SampleRate { get; }
 
@@ -196,7 +196,7 @@ public class PsgEmulator
             if (!_envelopeHolding)
             {
                 int envPeriod = GetEnvelopePeriod();
-                _envelopePhase += _clocksPerSample / (envPeriod * 16.0);
+                _envelopePhase += _clocksPerSample / (envPeriod * 2.0);
 
                 while (_envelopePhase >= 1.0)
                 {

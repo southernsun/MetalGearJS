@@ -66,17 +66,15 @@ Effects of the Z80 and VDP at work, not of a rule in the code. Measured or confi
 | Broken walls of type 12 from the inside | `EraseDoorDummy` never ends `GAME_MODE_OPEN_DOOR`: blowing up the wall of room 172 or 200, or punching the one in 54, from the inside freezes the game for good | the wall opens. In a normal game these rooms are only entered through that same wall, so it is already open | `openDoor` |
 | Room loading time | the Z80 loads tiles and sprites with the screen off (`InitRoom3`-`InitRoom5`); no wait in the code | fixed spans measured from a 50 Hz video, x 60/50 (`ROOM_LOAD_SAME`, `ROOM_LOAD_TILESET`). Menus and the radio: 6, 12 and 21 frames (`SCREEN_LOAD_*`). Not applied when starting, continuing or loading a game, or in the attract demo | `changeRoom` |
 
-### Sound-driver timing we cannot observe
+### Speed and sound output
 
-Two waits in the ROM are keyed on the PSG driver reporting a track FINISHED (`SoundWorkArea+2`).
-The port plays audio through WebAudio buffers and has no equivalent signal, so both are replaced by
-a fixed span. Tracked in **#35**; they were asserted in code comments for months without a row here,
-which is exactly the gap #133 was opened for.
+| Area | Original | Port |
+| --- | --- | --- |
+| Speed | 60 Hz on a Japanese MSX, 50 Hz (everything 17% slower, music too) on a European one | always 60 Hz |
+| Loudness | the analogue output of the MSX | the same balance between the voices (3 dB per step), with a soft limit for the rare moment that everything sounds at once (`web/sound.js` `soft`) |
 
-| Area | ROM behaviour | Port | `web/game.js` |
-| --- | --- | --- | --- |
-| SFX tail before a state change | waits for the sound entry to finish | fixed span | `~169` |
-| GAME OVER screen | waits for the game-over music to finish, then RebootGames | `GAME_OVER_TICKS` (0x100) | `~6956` |
+**Cleared 2026-12-30:** GAME OVER and the ending waited a fixed time, because we could not know when a sound had ended. The original's sound
+driver now runs in our game (`web/sound.js`), so both wait for it. `GAME_OVER_TICKS` only counts when the sound data did not load. (#173)
 
 ## C. Deferred until a prerequisite system exists
 

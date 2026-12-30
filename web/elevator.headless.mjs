@@ -112,14 +112,13 @@ const test = `
   const d6top = activeDoors.find((d) => d.id === 34);
   __check('type-6 enter zone is the ROM DoorOpenEnterDat row (X+8..X+24), not the touch zone',
     d6top.enterRect.x === 224 + 8 && d6top.enterRect.w === 16, JSON.stringify(d6top.enterRect));
-  assets.doorBuf = 'SFX19'; assets.elevatorDoorBuf = 'SFX1B';
   const sfx = [];
-  playBuf = (b) => sfx.push(b);
+  sound = (id) => sfx.push(id);
   held.clear(); held.add('dir:right'); pushRecency('right');
   guard_ = 0;
   while (currentRoom === 240 && guard_++ < 600) tick(1);
   __check('#151 the floor exit is silent: AddDoorsData loads type-6 doors open',
-    !sfx.includes('SFX1B') && !sfx.includes('SFX19'), sfx.join(','));
+    !sfx.includes(0x1B) && !sfx.includes(0x19), sfx.join(','));
   __check('walking right exits through the top type-6 door into room 31',
     currentRoom === 31 && guard_ < 600, 'room='+currentRoom+' steps='+guard_);
   __check('arrival via SetPlayerInDoor (type-5 offsets): (112,40) facing down, control mode 0',

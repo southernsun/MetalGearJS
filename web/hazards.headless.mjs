@@ -273,7 +273,7 @@ const test = `
   alertRespawnTimer=2; currentRoom=200;
   iter2(respawnTick, 4);
   __check('no respawning from room 188 on', guards.length===1);
-  stopAlarm();
+  currentRoom = 0; stopAlarm();
   __check('the alarm end disarms the spawner', alertRespawnTimer===0);
 
   // ==== Guard variants + the silencer drop ====

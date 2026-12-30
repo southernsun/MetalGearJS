@@ -191,3 +191,22 @@ or 5). Volume register is derived as `((c >> 1) | 0x88) & 0x0F | 0x08` — pragm
 A→8, B→9, C→10.
 
 How the C# port mirrors this engine is in [../tools/sound-player.md](../tools/sound-player.md).
+
+## In the browser: `web/sound.js`
+
+A port of the whole driver, with its variables at the same places as in the original's memory, and of the chip. `node Tools/z80/sounds.mjs`
+runs the original beside it: all registers are the same after every one of 341,400 ticks (every sound alone, and 150 random mixes).
+
+| Subject | What the original does |
+| --- | --- |
+| Pitch | a tone of period P sounds at 1789772.5 / (16 P) Hz: the chip counts at clock / 8 and changes sides once per period. Noise: clock / (16 P). Envelope: 256 P / clock seconds for 16 steps |
+| `SetSoundEntry` | starts a sound. `SetSoundEntryChk` does so only while bit 6 of `ControlConfig` is set, which is off in the demos |
+| Effects (1-28h) | take the third voice of the music. One with a lower number than the effect that plays is ignored |
+| Music (29h and up) | three numbers per piece, one for each voice; stops the effect |
+| 4Dh pause, 59h radio | save the music (`SoundWorkArea2`); `RestoreSoundData` = 1 brings it back where it was |
+| `MusicToSet` | the music fades out in 11 steps of 3 ticks (the ending music: 14), then this one starts |
+| 50h radio noise | its pitch follows `RadioFreq` |
+| 53h Metal Gear explodes | the driver itself starts 3Bh, the music of the escape, when it is over |
+
+The game talks to it with four requests: `sound(id)`, `soundChk(id)`, `musicTo(id)`, `restoreMusic()`. The chip runs in the audio thread. A
+second driver without a chip runs in the game loop, for `soundPlaying(channel)`.

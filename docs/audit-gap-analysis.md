@@ -588,6 +588,11 @@ pictures had been compared.
   ending started it by itself, without the countdown that is always running by then, and stopped at the radio. **Rule:** test a scene
   in the state the game reaches it in, and up to its last picture.
 
+- **Dr. Madnar vanished (#183, v0.19.5).** Found before Ellen was free he was marked as rescued and never came back; the game could no
+  longer be finished without knowing the bomb order. Why not caught: the test asked the helper which text belongs to him, not whether
+  he is there on the second visit, and the test of room 193 asserted our own reading ("one rescue empties the room").
+  **Rule:** for everyone who says "come back later", test the coming back.
+
 ## Actions
 
 | # | Action | State |

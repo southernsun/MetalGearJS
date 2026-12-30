@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.19.4';
+const APP_VERSION = '0.19.5';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -3590,8 +3590,8 @@ const lorryShakeY = () =>
 // and the one it kept was the plain prisoner at (104,48), NOT Jennifer's brother at (128,84).
 //
 // The rescued flag is per ROOM, not per prisoner: InitPrisoner finds `Room` in RoomsPrisoner with
-// `cpir` and reads RescuedArray at that index, so all three of room 193's prisoners share one byte
-// and one rescue erases the room. `rescuedRooms` (keyed by room) already models that correctly.
+// `cpir` and reads RescuedArray at that index, so all three of room 193's prisoners share one byte.
+// Only Jennifer's brother sets it (ChkRescJenBro); then the whole room is empty.
 // (#134)
 function buildPrisoner(n) {
   const list = (actorsData && actorsData[n] && actorsData[n].prisoners) || [];
@@ -3637,7 +3637,9 @@ function updateOnePrisoner(p, i) {
     if (p.touched) { p.status = 'wait'; p.waitTimer = 3; }   // PrisonerIdle2: freed pose + TIMER 2, then PrisonerRescued
   } else if (p.status === 'wait' && --p.waitTimer <= 0) {
     p.status = 'rescued';                               // RescuedLogic3
-    rescuedRooms.add(currentRoom);                      // SetAsRescued
+    // SetAsRescued, except for two who count but come back (RescueAndShowTxt): Dr. Madnar as long as Ellen is not free
+    // (MadnarLogic), and the two prisoners beside Jennifer's brother (ChkRescJenBro). (#183)
+    if (!(currentRoom === 182 && !rescuedRooms.has(167)) && !(currentRoom === 193 && p.y !== 0x54)) rescuedRooms.add(currentRoom);
     incRescued();
     setText(prisonerTextId(p));                         // the room's rescue dialogue
   }

@@ -151,7 +151,7 @@ const test = `
     placePrisoner(100, y || 100); snake.x = 100; snake.y = y || 100; tick(4); };
   // #98: the room-193 prisoner (Jennifer's brother) can't be rescued until CARD8 is taken (PrisonerIdle gate)
   reset(); currentRoom = 193; items.delete(SELECTED_CARD1 + 7);
-  placePrisoner(100, 100); snake.x = 100; snake.y = 100; tick(4);
+  placePrisoner(100, 0x54); snake.x = 100; snake.y = 0x54; tick(4);
   __check('#98 room 193: no rescue without CARD8', prisoners[0] && prisoners[0].status === 'idle' && rescuedCnt === 0);
   items.set(SELECTED_CARD1 + 7, 1); tick(4);
   __check('#98 room 193: CARD8 taken -> the prisoner frees', rescuedRooms.has(193));
@@ -166,12 +166,14 @@ const test = `
     JSON.stringify(prisoners.map((p) => [p.x, p.y])));
   __check('#134 his rescue text is 140 (ChkRescJenBro), the others 131',
     prisonerTextId(prisoners[2]) === 140 && prisonerTextId(prisoners[0]) === 131);
-  // The rescued flag is per ROOM (InitPrisoner's cpir over RoomsPrisoner), so one rescue erases
-  // the room -- but each prisoner still runs its own RescuePrisoner -> IncRescued in that visit.
+  // The rescued flag is per ROOM (InitPrisoner's cpir over RoomsPrisoner), and only the brother sets it (ChkRescJenBro).
   reset(); currentRoom = 193; items.set(SELECTED_CARD1 + 7, 1); buildPrisoner(193);
   snake.x = prisoners[0].x; snake.y = prisoners[0].y; tick(4);
-  __check('#134 rescuing one credits IncRescued and marks the ROOM rescued',
-    rescuedCnt === 1 && rescuedRooms.has(193), 'cnt=' + rescuedCnt);
+  __check('#183 rescuing another than the brother credits IncRescued and leaves the ROOM as it is',
+    rescuedCnt === 1 && !rescuedRooms.has(193), 'cnt=' + rescuedCnt);
+  textBox = null; gameState = 'play'; buildPrisoner(193);
+  __check('#183 on re-entry all three are there again', prisoners.length === 3, 'n=' + prisoners.length);
+  snake.x = prisoners[2].x; snake.y = prisoners[2].y; tick(4); __check('#134 the brother marks the ROOM rescued', rescuedRooms.has(193)); textBox = null; gameState = 'play';
   buildPrisoner(193);
   __check('#134 on re-entry the whole room is empty (shared RescuedArray byte)',
     prisoners.length === 0, 'n=' + prisoners.length);

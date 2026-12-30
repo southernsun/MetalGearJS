@@ -44,6 +44,13 @@ const test = `
   rescuedRooms.add(167);
   __check('after Ellen: the Metal Gear briefing (125)', prisonerTextId(prisoners[0])===125);
 
+  // #183 MadnarLogic: only SetAsRescued once Ellen is free, so he is still there when Snake comes back with her saved
+  { const visit = () => { textBox=null; gameState='play'; buildPrisoner(182); if (!prisoners.length) return 0; snake.x=prisoners[0].x; snake.y=prisoners[0].y;
+      chkTouchEnemies(); iter2(updatePrisoner, 5); return textBox && textBox.id; };
+    rescuedRooms.clear(); const before=visit(), again=visit(); rescuedRooms.add(167); const after=visit(), gone=visit();
+    __check('#183 the doctor waits until Ellen is free', [before,again,after,gone].join()==='124,124,125,0', [before,again,after,gone].join());
+    textBox=null; gameState='play'; rescuedRooms.clear(); rescuedRooms.add(167); }
+
   // ==== Fake Madnar (189): the trap ====
   fakeMadnarDone=false; currentRoom=189; buildFakeMadnar(189); buildPitfalls(189);
   __check('the fake doctor waits in room 189', fakeMadnar!==null);

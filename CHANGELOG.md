@@ -19,6 +19,12 @@ Issue numbers link to [the tracker](https://github.com/southernsun/MetalGearJS/i
 
 ---
 
+## 0.19.5 — 2026-12-30
+
+### Fixed
+- Dr. Madnar stays in his cell when you find him before saving Ellen; he was gone for good, with the order of the bombs. In Coward
+  Duck's room the prisoners come back until Jennifer's brother is saved. (#183)
+
 ## 0.19.4 — 2026-12-30
 
 ### Fixed

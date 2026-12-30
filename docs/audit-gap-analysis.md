@@ -501,6 +501,18 @@ Shot Gunner / MGK / Bulldozer / Big Boss status flags and their area-music resto
 dispatch table is an exhaustive list — every actor is in it exactly once, so nothing can be
 "not thought of". Contrast the grep-by-name approach that missed #132.
 
+## Every check starts with fresh files, a player does not (2026-12-30, #179)
+
+On another computer the prisoner in room 146 was green.
+
+**Why we didn't catch this.** The game was right: 1,800 pictures of that room are the same as the original, and going to 146 from 223 other rooms
+changes nothing. But our tests read the files from disk, and the browser checks use a new, empty browser. A returning player may still have
+files of an older version: `guard-palettes.json` from before 0.13.2 has no colours for 97 rooms, and without them the green in which the figures
+are stored stays, without any warning.
+
+**What we did.** Every file is asked for by version, so old and new cannot mix. `hud.headless.mjs` checks the loaders and the script tags.
+A report of wrong colours that we cannot repeat: first ask for the version at the bottom of the page.
+
 ## The pictures were checked, the sound after them was not (2026-12-30, #178)
 
 After P and the window with the saved games, the sound stayed off for good; after typing SAVE or LOAD the music did not come back.

@@ -5,7 +5,8 @@ exactly which build they were running.
 
 ## Where it lives
 
-`web/game.js`, at the top, is the **only** source of truth:
+`web/game.js`, at the top, is the source of truth. The two script tags in `web/index.html` carry the same number (`game.js?v=...`),
+and the game asks for all its other files that way, so a browser never mixes two versions (#179):
 
 ```js
 const APP_VERSION = '0.9.0';

@@ -1399,6 +1399,11 @@ Issues #173 and #174. The driver itself: [rom/sound-driver.md](rom/sound-driver.
 | `EndingLogic` | radio noise after the report, silence before the news and before the last words; no printing sound in the staff roll (status 10) |
 | `GS_GameOver`, `EndingLogic4` | wait until the music, or the explosion, is over |
 
+# Batch 22 (2026-12-30): files by version (0.19.1)
+
+Issue #179. `versioned()` adds `?v=APP_VERSION` to every picture, data file and the sound worklet; `index.html` does it for the two scripts, so
+**a version bump also changes the two script tags** (`hud.headless.mjs` checks it).
+
 # Batch 21 (2026-12-30): one key for saving and loading (0.19.0)
 
 Issue #178, asked for by the user. `[` (or the button) → `openSaves`: the game stops in any state and the window shows Save game, Load game

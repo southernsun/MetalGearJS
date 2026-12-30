@@ -27,7 +27,7 @@
 // is hand-maintained rather than injected. Bump it in the same commit as the change it describes:
 //   PATCH  fixes only          MINOR  new behaviour/systems          MAJOR  reserved for 1.0
 // APP_BUILD is the date of that bump — it is what tells you whether the server has the newest copy.
-const APP_VERSION = '0.19.0';
+const APP_VERSION = '0.19.1';
 const APP_BUILD = '2026-12-30';
 const APP_VERSION_FULL = `v${APP_VERSION} (${APP_BUILD})`;
 
@@ -447,16 +447,19 @@ let deadTimer = 0;            // counts down in the dead state (DeadTimer)
 let gameOverTimer = 0;        // GS_GameOver: counts down the time to continue after the dead animation (#35)
 let continueArmed = false;    // RestoreGameFlag — C (the ROM's F5) pressed on the GAME OVER screen -> continue
 
+// Every file is asked for by version: a browser that keeps its files a while would otherwise mix the pictures of one version with the
+// colours of another (a green prisoner in room 146, #179). index.html does the same for the scripts.
+const versioned = (src) => (/^http/.test(location.protocol || '') ? src + '?v=' + APP_VERSION : src);
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('Failed to load image: ' + src));
-    img.src = src;
+    img.src = versioned(src);
   });
 }
 const loadJSON = (src) =>
-  fetch(src).then(r => { if (!r.ok) throw new Error('Failed to load ' + src + ' (' + r.status + ')'); return r.json(); });
+  fetch(versioned(src)).then(r => { if (!r.ok) throw new Error('Failed to load ' + src + ' (' + r.status + ')'); return r.json(); });
 
 async function loadAssets() {
   const [sheet, atlas, mani, conns, dData, dTypes, dGfx, iData] = await Promise.all([
@@ -3806,7 +3809,7 @@ function soundTick() {                                           // UpdateSound,
 async function startSound() {                                    // the browser allows sound only after a key or a click
   if (!soundData) return;
   try {
-    await audioCtx.audioWorklet.addModule('sound.js');
+    await audioCtx.audioWorklet.addModule(versioned('sound.js'));
     soundNode = new AudioWorkletNode(audioCtx, 'mg-sound', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { data: soundData } });
     soundNode.connect(audioOut());
   } catch (e) {                                                  // no audio thread: only https and localhost have it

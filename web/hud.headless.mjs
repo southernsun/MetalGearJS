@@ -42,6 +42,7 @@ const sandbox = {
 };
 sandbox.__H = H;           // captured window keydown listeners (see the input checks below)
 sandbox.__D = D;           // captured document listeners (visibilitychange, #148)
+sandbox.__page = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 sandbox.globalThis = sandbox;
 
 let src = fs.readFileSync(path.join(dir, 'game.js'), 'utf8');
@@ -208,6 +209,12 @@ const test = `
     press('5');
     __check('EquipRemoved blocks weapon selection', selectedWeapon === 1, 'sel='+selectedWeapon);
     equipRemoved = false;
+    // #179 a browser may keep files of an older version: every file is asked for by version, the scripts of the page too
+    { const was = location.protocol, urls = [], f = fetch, I = Image; fetch = (u) => { urls.push(u); return Promise.reject(new Error('no')); }; Image = class { set src(u) { urls.push(u); } };
+      location.protocol = 'https:'; loadJSON('assets/guard-palettes.json').catch(() => {}); loadImage('assets/prisoner.png').catch(() => {}); location.protocol = was; fetch = f; Image = I;
+      __check('#179 pictures and data are asked for by version', urls.join() === ['guard-palettes.json', 'prisoner.png'].map((n) => 'assets/' + n + '?v=' + APP_VERSION).join(), urls.join());
+      const tags = [...__page.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+      __check('#179 the page asks for the scripts of this version', tags.length === 2 && tags.every((t) => t.endsWith('.js?v=' + APP_VERSION)), tags.join()); }
     // N toggles the room readout; ?showroom sets the same flag at boot.
     const r0 = devShowRoom;
     press('n'); __check('N toggles the room-number readout', devShowRoom === !r0);
